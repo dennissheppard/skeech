@@ -13,14 +13,12 @@ export class LoginManager {
 
     private async checkRememberedUser() {
         const remembered = getRememberedName();
-            console.log('[Login] remembered?', !!remembered);
         if (remembered) {
             return await this.repo.getUserByName(remembered);            
         }
     }
 
     async initLoginFlow() : Promise<IUser> {
-        console.log('[Login] init');
           // First check for remembered user
         const rememberedUser = await this.checkRememberedUser();
         if (rememberedUser) {
@@ -61,7 +59,6 @@ export class LoginManager {
             const warn = this.loginDlg.querySelector<HTMLDivElement>('#guestWarn')!;
 
             const setCurrentUser = (u: IUser) => {
-                console.log('[Login] useUser', u ? u.userName : 'Guest');
                 this.currentUser = u; // null means Guest
                 hide();
                 resolve(this.currentUser);
@@ -76,7 +73,6 @@ export class LoginManager {
             // });
 
             form.onsubmit = async (e) => {
-                console.log('[Login] submit');
                 e.preventDefault();
                 
                 const name = uname.value.trim();

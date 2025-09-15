@@ -892,11 +892,9 @@ export class Renderer {
   public showModal(opts: { title:string; body:string; button?:string; onClose?:()=>void }) {
     const { title, body, button="OK", onClose } = opts;
     
-    console.log("[showModal] Called with:", { title, body, button });
     
     // Ensure overlay exists and is attached to DOM
     if (!this.overlay || !document.body.contains(this.overlay)) {
-      console.log("[showModal] Overlay missing or not attached, recreating...");
       this.overlay = document.createElement("div");
       this.overlay.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.8);z-index:9999";
       document.body.appendChild(this.overlay);
@@ -914,12 +912,10 @@ export class Renderer {
     this.modalOpen = true;
     this.handlers.pauseTimer?.();
     
-    console.log("[showModal] Modal should be visible now. Overlay display:", this.overlay.style.display);
     
     const btn = this.overlay.querySelector<HTMLButtonElement>("#modalBtn");
     if (btn) {
       btn.onclick = () => {
-        console.log("[showModal] Button clicked, hiding modal");
         this.overlay.style.display = "none";
         this.modalOpen = false;
         this.handlers.resumeTimer?.();
@@ -1134,10 +1130,6 @@ export class Renderer {
     this.lobbyInviteBtn.disabled = !canInvite;
   }
 
-  // public buildLobbyList(users: PresenceMeta[]) {
-  //   console.log('building the lobby list!');
-  //   this.showLobby(users);
-  // }
 
   public showIncomingInvite(fromUserName: string, onAccept: () => void, onDecline: () => void) {
   const html = `

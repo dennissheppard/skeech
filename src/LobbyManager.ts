@@ -49,7 +49,6 @@ export class LobbyManager {
 
   async userJoin(user: IUser) {
     this.currentUser = user;
-    console.log('user joined: ' + this.currentUser.userName);
     this.lobby.subscribe(async (status) => {
       if (status === 'SUBSCRIBED') {
         await this.lobby.track({
@@ -139,19 +138,15 @@ export class LobbyManager {
     room.on('presence', 
             { event: 'leave' },
             ({ key, leftPresences }: { key: string, leftPresences: PresenceMeta[] }) => {
-              console.log('[Room Leave] Someone left the match room:', { key, leftPresences, myUserId: this.currentUser.id });
               // Check if the person who left is the opponent (not me)
               const leftUser = leftPresences?.[0] as PresenceMeta;
               if (leftUser && leftUser.userId !== this.currentUser.id) {
-                console.log('[Room Leave] Opponent left:', leftUser.userName, 'calling onUserLeft handler');
                 this.handlers.onUserLeft?.(leftUser.userName);
-              } else {
-                console.log('[Room Leave] Either no user data or it was me who left:', { leftUser, myUserId: this.currentUser.id });
               }
             }).on('broadcast', { event:'room' }, ({ payload }) => {
               const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync;
               if(m.kind === 'start_round') {
-                console.log('starting round 1');
+                // Start round message received
               } else if (m.kind === 'roll_input') {
                 this.handlers.onOpponentRoll?.(m);
               } else if (m.kind === 'turn_ack') {

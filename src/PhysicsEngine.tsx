@@ -127,7 +127,6 @@ export class PhysicsEngine {
     const drift = b.spin * (len(b.vel) / 200) * this.spinK;
     b.vel.x += drift * dt;
     b.vel.x += this.tiltX * dt;
-    //console.log('THE TILT: + '+ this.tiltX + ' and the vel.x ' + b.vel.x);
     b.vel = applyFriction(b.vel, this.frictionK, dt);
     b.pos = add(b.pos, mul(b.vel, dt));
 
@@ -139,19 +138,6 @@ export class PhysicsEngine {
     const topHit    = (b.pos.y - b.r) <= moat.y;
     const bottomHit = (b.pos.y + b.r) >= (moat.y + moat.h);
     
-    // Debug edge detection
-    if (leftHit || rightHit || topHit || bottomHit) {
-      console.log('[Physics] Edge hit detected:', {
-        ballPos: b.pos,
-        ballR: b.r,
-        moatBounds: moat,
-        leftHit, rightHit, topHit, bottomHit,
-        leftTest: b.pos.x - b.r,
-        rightTest: b.pos.x + b.r,
-        topTest: b.pos.y - b.r,
-        bottomTest: b.pos.y + b.r
-      });
-    }
     
     if (leftHit || rightHit || topHit || bottomHit) {
       let cx = b.pos.x, cy = b.pos.y;
