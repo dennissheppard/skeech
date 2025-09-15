@@ -1,0 +1,84 @@
+// Lobby messages
+export type LobbyInvite = {
+  kind: 'invite';
+  matchId: string;
+  from: { userId: string; userName: string };
+  to:   { userId: string; userName: string };
+};
+
+export type LobbyInviteResponse = {
+  kind: 'invite_response';
+  matchId: string;
+  to: { userId: string, userName: string }; // inviter userId
+  from: { userId: string, userName: string }; // invitee userId
+  accept: boolean;
+};
+
+export type LobbyInviteCancel = {
+  kind: 'invite_cancel';
+  from: { userId: string; userName: string };
+  to: { userId: string; userName: string };
+};
+
+// Room messages (match:<id>)
+export type RoomHello = {
+  kind: 'hello';
+  matchId: string;
+  userId: string;
+  roundSeed: number; // base RNG seed for the whole match (optional)
+};
+
+export type StartRound = {
+  kind: 'start_round';
+  round: number;
+  tiltX: number;      // per-round tilt (authoritative: P1 generates)
+  seed: number;       // per-round seed (for any randomness you add later)
+};
+
+export type RollInput = {
+  kind: 'roll_input';
+  round: number;
+  ballIndex: number;  // 0..3
+  start: { x:number; y:number };
+  velFracPerSec:     { x:number; y:number }; // flick velocity
+  tiltX: number;
+  spin:  number;                  // from estimateSpin
+  t0:    number;                  // performance.now() origin (latency debugging)
+};
+
+export type TurnAck = {
+  kind: 'turn_ack';
+  round: number;
+  userId: string;
+};
+
+export type RollResult =
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'hole'; holeId: number; pts:number; cx:number; cy:number; gameState: GameStateSync }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'ditch'; gameState: GameStateSync }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'stop'; gameState: GameStateSync }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'timeout'; gameState: GameStateSync };
+
+export type GameStateSync = {
+  scores: [number, number];      // both players' scores
+  ballsLeft: number;             // balls remaining in current turn
+  currentPlayer: number;         // whose turn it is (0 or 1)
+  round: number;                 // current round
+  turnHits: number[];           // points scored this turn
+};
+
+export type ReadyForNext = {
+  kind: 'ready_for_next';
+  round: number;
+  ballIndex: number;
+  userId: string;
+};
+
+// Optional hash check to detect drift
+export type StateHash = { kind:'hash'; round:number; h:string };
+
+export type StateSync = {
+  kind: 'state_sync';
+  pos: { x: number; y: number };
+  vel: { x: number; y: number };
+  spin: number;
+};

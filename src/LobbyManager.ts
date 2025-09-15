@@ -1,0 +1,241 @@
+import { RealtimeChannel } from '@supabase/supabase-js';
+
+import { RepoAsync } from './repoToggle';
+import { v4 } from 'uuid';
+import { IUser } from './IUser';
+import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse, ReadyForNext, RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync, TurnAck } from './MultiPlayerModel';
+import { baseTiltX } from './PhysicsEngine';
+
+
+export type PresenceMeta = {
+  userId:string;
+  userName:string;
+  mode:'waiting'|'solo'|'in_match';
+  wins: number;
+  losses: number;
+  avgPPR: number;
+};
+
+export type LobbyHandlers = {
+  showLobby?: (peers: PresenceMeta[]) => void;
+  showInvite?: (fromName: string, accept: ()=> void, reject: ()=> void) => void;
+  showInviteCancelled?: (fromName: string) => void;
+  showInviteDeclined?: (fromName: string) => void;
+  startMatch?: (matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) => void;
+  onOpponentRoll?: (rollInput: RollInput) => void;
+  onOpponentRollResult?: (rollResult: RollResult) => void;
+  onUserLeft?: (userName: string) => void;
+  onTurnAck?: (ack: TurnAck) => void;
+  onReadyForNext?: (ready: ReadyForNext) => void;
+  onStateSync?: (sync: StateSync) => void;
+};
+
+export class LobbyManager {
+  currentUser!: IUser;
+  lobby!: RealtimeChannel;
+  repo: RepoAsync;
+  private synced = false;
+  private currentPresenceKey: string;
+  private handlers: LobbyHandlers = {};
+  setHandlers(h: LobbyHandlers) { this.handlers = h; }
+  buildLobbyList!: (users: PresenceMeta[])=> void;
+  isGameHost = false;
+
+  constructor(repo: RepoAsync) {
+    this.repo = repo;    
+    this.currentPresenceKey = `observer:${v4()}`;
+    this.init();
+  }
+
+  async userJoin(user: IUser) {
+    this.currentUser = user;
+    console.log('user joined: ' + this.currentUser.userName);
+    this.lobby.subscribe(async (status) => {
+      if (status === 'SUBSCRIBED') {
+        await this.lobby.track({
+          userId: this.currentUser.id,
+          userName: this.currentUser.userName,
+          mode: 'waiting',
+          wins: this.currentUser.wins,
+          losses: this.currentUser.losses,
+          avgPPR: this.currentUser.avgPPR
+        });
+      }
+    });
+  }
+
+  async init() {
+    this.lobby  = await this.repo.createLobby('lobby', this.currentPresenceKey);    
+    this.lobby.on('presence', { event: 'sync' }, () => {
+      this.synced = true;
+      const state = this.lobby.presenceState() as Record<string, PresenceMeta[]>;
+      const peers = Object.values(state).flat();//.filter(p => p.userId !== "0"); // user.id);
+      // we don't want to show the lobby if we're in a game room!      
+      const me = this.getSelf();
+      if(me?.mode === "waiting") this.handlers.showLobby?.(peers);
+    })
+      .on('broadcast', { event: 'lobby' }, ({ payload }) => {
+        const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel;
+        if (msg.kind === 'invite' && msg.to.userId === this.currentUser.id) {
+          this.handlers.showInvite?.(
+            msg.from.userName,
+            () => {
+              // we are accepting the invite
+              this.lobby.send({ 
+                type:'broadcast',
+                event:'lobby',
+                payload: <LobbyInviteResponse>{ 
+                  kind:'invite_response',
+                  matchId: msg.matchId,
+                  to: {userId: msg.from.userId, userName: msg.from.userName },
+                  from: { userId: msg.to.userId, userName: msg.to.userName },
+                  accept: true 
+                }});
+              this.handlers.startMatch?.(msg.matchId, { userId: this.currentUser.id, userName: this.currentUser.userName }, { userId: msg.from.userId, userName: msg.from.userName });
+            }, 
+            () => {
+              // we are rejecting the invite
+              this.lobby.send({
+                type: 'broadcast',
+                event: 'lobby',
+                payload: <LobbyInviteResponse>{
+                  kind: 'invite_response',
+                  matchId: msg.matchId,
+                  to: { userId: msg.from.userId, userName: msg.from.userName },
+                  from: { userId: msg.to.userId, userName: msg.to.userName },
+                  accept: false
+                }
+              });
+
+            });
+        } else if (msg.kind === 'invite_response' && msg.to.userId === this.currentUser.id) {
+          if (msg.accept) {
+            this.isGameHost = true;
+            this.handlers.startMatch?.(msg.matchId, { userId: msg.from.userId, userName: msg.from.userName }, { userId: msg.to.userId, userName: msg.to.userName });
+          } else {
+            this.handlers.showInviteDeclined?.(this.currentUser.userName);
+          }
+        } else if (msg.kind === 'invite_cancel' && msg.to.userId === this.currentUser.id) {
+          this.handlers.showInviteCancelled?.(msg.from.userName);
+          //else toast('Declined');
+        }
+      });
+
+  }
+
+
+  async startMatch(matchId:string) {
+    // mark in-match
+    this.lobby.track({
+      userId:this.currentUser.id,
+      userName:this.currentUser.userName,
+      mode:'in_match',
+      wins: this.currentUser.wins,
+      losses: this.currentUser.losses,
+      avgPPR: this.currentUser.avgPPR
+    });
+
+    const room = await this.repo.createLobby(`match:${matchId}`, this.currentPresenceKey);
+    room.on('presence', 
+            { event: 'leave' },
+            ({ key, leftPresences }: { key: string, leftPresences: PresenceMeta[] }) => {
+              console.log('[Room Leave] Someone left the match room:', { key, leftPresences, myUserId: this.currentUser.id });
+              // Check if the person who left is the opponent (not me)
+              const leftUser = leftPresences?.[0] as PresenceMeta;
+              if (leftUser && leftUser.userId !== this.currentUser.id) {
+                console.log('[Room Leave] Opponent left:', leftUser.userName, 'calling onUserLeft handler');
+                this.handlers.onUserLeft?.(leftUser.userName);
+              } else {
+                console.log('[Room Leave] Either no user data or it was me who left:', { leftUser, myUserId: this.currentUser.id });
+              }
+            }).on('broadcast', { event:'room' }, ({ payload }) => {
+              const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync;
+              if(m.kind === 'start_round') {
+                console.log('starting round 1');
+              } else if (m.kind === 'roll_input') {
+                this.handlers.onOpponentRoll?.(m);
+              } else if (m.kind === 'turn_ack') {
+                this.handlers.onTurnAck?.(m);
+              } else if (m.kind === 'roll_result') {
+                this.handlers.onOpponentRollResult?.(m);
+              } else if (m.kind === 'ready_for_next') {
+                this.handlers.onReadyForNext?.(m);
+              } else if (m.kind === 'state_sync') {
+                this.handlers.onStateSync?.(m);
+              }
+            }).subscribe(async status => {
+            if (status === 'SUBSCRIBED') {
+              // Track presence in the match room so leave events can be detected
+              await room.track({
+                userId: this.currentUser.id,
+                userName: this.currentUser.userName,
+                mode: 'in_match',
+                wins: this.currentUser.wins,
+                losses: this.currentUser.losses,
+                avgPPR: this.currentUser.avgPPR
+              });
+              room.send({ type:'broadcast', event:'room',
+                payload: <RoomHello>{ kind:'hello', matchId, userId:this.currentUser.id, roundSeed: Math.floor(Math.random()*1e9) }});
+              if (this.isGameHost) {
+                const tiltX =  baseTiltX + (Math.random()*2.4 - 1.2);
+                room.send({ type:'broadcast', event:'room',
+                  payload: <StartRound>{ kind:'start_round', round:1, tiltX, seed: Math.floor(Math.random()*1e9) }});
+              }
+            }
+      });
+
+    // expose a small API the controller can call
+    return {
+      sendRollInput: (msg: RollInput) => room.send({ type:'broadcast', event:'room', payload: msg }),
+      sendRollResult:(msg: RollResult) => room.send({ type:'broadcast', event:'room', payload: msg }),
+      sendStartRound:(msg: StartRound) => room.send({ type:'broadcast', event:'room', payload: msg }),
+      sendTurnAck:   (msg: TurnAck)    => room.send({ type:'broadcast', event:'room', payload: msg }),
+      sendReadyForNext: (msg: ReadyForNext) => room.send({ type:'broadcast', event:'room', payload: msg }),
+      sendStateSync: (msg: StateSync) => room.send({ type:'broadcast', event:'room', payload: msg }),
+      close: async () => { 
+        try { await room.untrack(); } catch {}
+        await room.unsubscribe(); 
+      }
+    };
+
+
+  }  
+
+  async updateMode(mode: PresenceMeta['mode']) {
+    // update just the mode; presence merges on key
+    const state = this.getSelf();
+    if (!state) return;
+    await this.lobby.track({ ...state, mode });
+  }
+
+  // /** Call this when leaving lobby or on logout */
+  async leaveLobby() {
+    try { await this.lobby.untrack(); } catch {}
+    try { await this.lobby.unsubscribe(); } catch {}
+  }
+
+  // /** Fire an invite through the lobby broadcast */
+  async sendInvite(payload: any) {
+    await this.lobby.send({ type: 'broadcast', event: 'lobby', payload });
+  }
+
+  // /** Read current presence list (valid after first sync) */
+  getList(): PresenceMeta[] {
+    const raw = this.lobby.presenceState() as Record<string, PresenceMeta[]>;
+    return Object.values(raw).flat();
+  }
+
+  // /** Convenience: find our own meta by key */
+  private getSelf(): PresenceMeta | null {
+    const raw = this.lobby.presenceState() as Record<string, PresenceMeta[]>;
+    const arr = raw[this.currentPresenceKey];
+    return (arr && arr[0]) || null;
+  }
+
+  private getSelfFromRoom(room: RealtimeChannel): PresenceMeta | null {
+    const raw = room.presenceState() as Record<string, PresenceMeta[]>;
+    const arr = raw[this.currentPresenceKey];
+    return (arr && arr[0]) || null;
+  }
+
+}
