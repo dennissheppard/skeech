@@ -49,6 +49,7 @@ export class Renderer {
   round: number = 1;
   raf = 0;
   world!: WorldSpace;
+  private lastTime = 0;
   // ---------------------------
   // Canvas & UI
   // ---------------------------
@@ -360,6 +361,23 @@ export class Renderer {
           border-radius: 8px;
           padding: 8px;
           margin-bottom: 12px;
+        }
+
+        @keyframes rainbow-shimmer {
+          0%, 100% { border-color: #ffadad; box-shadow: 0 0 7px #ffadad; }
+          15% { border-color: #ffd6a5; box-shadow: 0 0 7px #ffd6a5; }
+          30% { border-color: #fdffb6; box-shadow: 0 0 7px #fdffb6; }
+          45% { border-color: #caffbf; box-shadow: 0 0 7px #caffbf; }
+          60% { border-color: #9bf6ff; box-shadow: 0 0 7px #9bf6ff; }
+          75% { border-color: #a0c4ff; box-shadow: 0 0 7px #a0c4ff; }
+          90% { border-color: #bdb2ff; box-shadow: 0 0 7px #bdb2ff; }
+        }
+
+        .player-card.active-turn {
+          border-width: 2px;
+          border-style: solid;
+          padding: 7px; /* Adjust padding to keep size consistent */
+          animation: rainbow-shimmer 3s linear infinite;
         }
         
         .player-card-title {
@@ -721,8 +739,21 @@ export class Renderer {
     this.canvas.addEventListener("pointerup", e => this.handleUp(e));
     this.canvas.addEventListener("pointercancel", e => this.handleUp(e));
 
-    const step = () => { 
-      this.handlers.update?.(1/60);
+    this.lastTime = 0;
+    const step = (now: number) => { 
+      if (this.lastTime === 0) {
+        this.lastTime = now;
+        this.raf = requestAnimationFrame(step);
+        return;
+      }
+
+      const dt = (now - this.lastTime) / 1000;
+      this.lastTime = now;
+
+      // Cap dt to prevent physics glitches on long frames
+      const maxDt = 1 / 30;
+      this.handlers.update?.(Math.min(dt, maxDt));
+
       this.draw(this.ctx, this.dpr, this.canvas, this.ball);
       this.raf = requestAnimationFrame(step); 
     };
@@ -784,22 +815,20 @@ export class Renderer {
       this.updateBallDots(ballsContainer);
     }
 
-    // Update player cards
-    const leftPanel = document.getElementById("skeech-left-panel");
-    const rightPanel = document.getElementById("skeech-right-panel");
-    
-    if (leftPanel && rightPanel) {
-      // Update left panel (Player 1)
-      const leftCard = leftPanel.querySelector(".player-card-name");
-      if (leftCard) {
-        leftCard.textContent = p1Name || "Waiting...";
-      }
-      
-      // Update right panel (Player 2)
-      const rightCard = rightPanel.querySelector(".player-card-name");
-      if (rightCard) {
-        rightCard.textContent = p2Name || "Waiting...";
-      }
+    // Update player cards and apply active turn indicator
+    const leftCard = document.getElementById("skeech-left-panel")?.querySelector('.player-card');
+    const rightCard = document.getElementById("skeech-right-panel")?.querySelector('.player-card');
+
+    if (leftCard) {
+        const nameEl = leftCard.querySelector('.player-card-name');
+        if (nameEl) nameEl.textContent = p1Name || "Waiting...";
+        leftCard.classList.toggle('active-turn', currentPlayer === 0);
+    }
+
+    if (rightCard) {
+        const nameEl = rightCard.querySelector('.player-card-name');
+        if (nameEl) nameEl.textContent = p2Name || "Waiting...";
+        rightCard.classList.toggle('active-turn', currentPlayer === 1);
     }
 
     // Update abacus scores

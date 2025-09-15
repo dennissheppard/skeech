@@ -224,7 +224,7 @@ class Skeech {
 
           // Define a threshold. This will need tuning. 
           // Let's start with a fraction of the ball's radius.
-          const correctionThreshold = this.ball.r * .1; 
+          const correctionThreshold = this.ball.r * 10.1; 
 
           if (errorDistance > correctionThreshold) {
             // The error is significant, so apply a gentle nudge.
@@ -796,9 +796,9 @@ class Skeech {
     if (vy >= -20 || this.ball.rolling) { this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName); return; }
 
     const spin = estimateSpin(pts);
-    const speedScale = 0.65;
+    
 
-    const vScaled = { x: vx * speedScale, y: vy * speedScale };
+    const vScaled = { x: vx * this.physics.speedScale, y: vy * this.physics.speedScale };
 
     // Normalize to play rect units
     
@@ -807,8 +807,8 @@ class Skeech {
     const { play:playW  } = this.world.worldRects();
 
     const velW = {
-      x: (vx * speedScale) * (playW.w / playPx.w),
-      y: (vy * speedScale) * (playW.w / playPx.w), // use width scale consistently
+      x: (vx * this.physics.speedScale) * (playW.w / playPx.w),
+      y: (vy * this.physics.speedScale) * (playW.w / playPx.w), // use width scale consistently
     };
     this.ball.pos = startW;
     this.ball.vel = velW;

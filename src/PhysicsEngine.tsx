@@ -43,6 +43,7 @@ export class PhysicsEngine {
   tiltX     = baseTiltX;
   stopSpeed = 10;       // stop threshold (px/s)
   dropSpeed = 260;      // max speed to allow a drop
+  speedScale = 1.25;
   amountOfRandomTilt = (Math.random() * 2.4 - 1.2);
 
   // --- Rim behavior (realistic, less fussy) ---
@@ -55,7 +56,7 @@ export class PhysicsEngine {
   rimStraightCos     = 0.985; // treat near‑straight approaches as clean sinks
 
   // --- Lip / rim impact (fast skim) ---
-  lipRestitution   = 0.55; // how bouncy the rim is (applied to radial component)
+  lipRestitution   = 0.25; // how bouncy the rim is (applied to radial component)
   lipSpinKick      = 80;   // spin → extra tangential kick on pop
   lipNudge         = 1.3;  // slight outward position nudge (px) to avoid re-triggering
   lipCooldownMs    = 20;  // min time between pops on any one hole
@@ -75,6 +76,9 @@ export class PhysicsEngine {
   }
 
   public setupPhysicsEngineForDevice() {
+    // This logic breaks deterministic physics across devices with different screen sizes.
+    // The physics parameters should be constant in world space.
+    /*
     const canvas = document.querySelector('canvas') as HTMLCanvasElement;
     const dpr = Math.max(1, (window as any).devicePixelRatio || 1);
     const { play } = { play: { w: canvas ? ((canvas.width / dpr) - 40) : 300 } };
@@ -87,6 +91,7 @@ export class PhysicsEngine {
     this.rimInwardPull= 140 * screenWidthRatio;
     this.rimTangentialBoost= 30 * screenWidthRatio;
     this.rimOuterEject = 60 * screenWidthRatio;
+    */
   }
   
   resetTilt() { 
