@@ -379,6 +379,76 @@ export class Renderer {
           padding: 7px; /* Adjust padding to keep size consistent */
           animation: rainbow-shimmer 3s linear infinite;
         }
+
+        .skeech-tracker-card {
+            display: none; /* Hidden by default */
+            flex-direction: column;
+            gap: 4px;
+            background: rgba(255,255,255,0.06);
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 8px;
+            margin-bottom: 12px;
+        }
+        .skeech-tracker-card.visible {
+            display: flex;
+        }
+        .skeech-tracker-label {
+            font-size: 10px;
+            font-weight: bold;
+            text-align: center;
+            opacity: 0.7;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        @keyframes melt-out {
+            from { opacity: 1; transform: scaleY(1); }
+            to { opacity: 0; transform: scaleY(0); }
+        }
+        .skeech-tracker-card.hiding {
+            display: flex; /* Make it visible for the animation */
+            animation: melt-out 0.4s ease-out forwards;
+            transform-origin: top;
+        }
+
+        @keyframes skeech-explode {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(2.5); opacity: 0; }
+        }
+
+        .skeech-tracker-card.success .skeech-tracker-hole.lit {
+            animation: skeech-explode 0.6s ease-in-out forwards;
+        }
+
+        .skeech-tracker {
+          display: flex;
+          justify-content: space-around;
+          align-items: center;
+          background: rgba(0,0,0,0.2);
+          border-radius: 6px;
+          padding: 5px;
+          margin-top: 4px;
+          border: 1px solid rgba(255,255,255,0.1);
+        }
+        .skeech-tracker-hole {
+          width: 20px;
+          height: 20px;
+          border-radius: 50%;
+          background: #333;
+          color: #666;
+          font-size: 11px;
+          font-weight: bold;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          transition: all 0.3s ease;
+          border: 1px solid #222;
+        }
+        .skeech-tracker-hole.lit {
+          color: #111;
+          background: #fff;
+          box-shadow: 0 0 10px #fff, 0 0 5px #fff inset;
+        }
         
         .player-card-title {
           font-size: 11px;
@@ -635,9 +705,10 @@ export class Renderer {
     }
   }
 
-  private createPlayerCard(title: string, playerName: string): HTMLDivElement {
+  private createPlayerCard(title: string, playerName: string, playerIndex: number): HTMLDivElement {
     const card = document.createElement("div");
     card.className = "player-card";
+    card.id = `player-card-${playerIndex}`;
     
     const cardTitle = document.createElement("div");
     cardTitle.className = "player-card-title";
@@ -651,6 +722,22 @@ export class Renderer {
     card.appendChild(cardName);
     
     return card;
+  }
+
+  private createSkeechTracker(playerIndex: number): HTMLDivElement {
+    const trackerContainer = document.createElement("div");
+    trackerContainer.id = `skeech-tracker-card-${playerIndex}`;
+    trackerContainer.className = "skeech-tracker-card hidden"; // Initially hidden via CSS
+
+    trackerContainer.innerHTML = `
+      <div class="skeech-tracker-label">Skeech-Tracker</div>
+      <div class="skeech-tracker">
+        <div class="skeech-tracker-hole hole-1">1</div>
+        <div class="skeech-tracker-hole hole-3">3</div>
+        <div class="skeech-tracker-hole hole-5">5</div>
+      </div>
+    `;
+    return trackerContainer;
   }
 
   private createAbacusSection(playerId: string): HTMLDivElement {
@@ -702,17 +789,23 @@ export class Renderer {
     centerCol.appendChild(frame);
 
     // --- Player cards for side panels ---
-    const leftPlayerCard = this.createPlayerCard("Player 1", "");
+    const leftPlayerCard = this.createPlayerCard("Player 1", "", 0);
     leftPanel.appendChild(leftPlayerCard);
     
     const leftAbacus = this.createAbacusSection("Player 1");
     leftPanel.appendChild(leftAbacus);
+
+    const leftSkeechTracker = this.createSkeechTracker(0);
+    leftPanel.appendChild(leftSkeechTracker);
     
-    const rightPlayerCard = this.createPlayerCard("Player 2", "");
+    const rightPlayerCard = this.createPlayerCard("Player 2", "", 1);
     rightPanel.appendChild(rightPlayerCard);
     
     const rightAbacus = this.createAbacusSection("Player 2");
     rightPanel.appendChild(rightAbacus);
+
+    const rightSkeechTracker = this.createSkeechTracker(1);
+    rightPanel.appendChild(rightSkeechTracker);
     
     // Stats drawer (will be shown in modal instead)
     this.statsDrawer = document.createElement("div");
@@ -802,7 +895,7 @@ export class Renderer {
     } catch (e) { console.error('Self-test failed', e); throw e; }
   }
 
-  updateHUD(currentPlayer: number, scores: number[], p1Name?: string, p2Name?: string) {
+  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, p1Name?: string, p2Name?: string) {
     // Update top bar round info
     const roundInfo = document.getElementById("topbar-round");
     if (roundInfo) {
@@ -816,8 +909,8 @@ export class Renderer {
     }
 
     // Update player cards and apply active turn indicator
-    const leftCard = document.getElementById("skeech-left-panel")?.querySelector('.player-card');
-    const rightCard = document.getElementById("skeech-right-panel")?.querySelector('.player-card');
+    const leftCard = document.getElementById("player-card-0");
+    const rightCard = document.getElementById("player-card-1");
 
     if (leftCard) {
         const nameEl = leftCard.querySelector('.player-card-name');
@@ -829,6 +922,43 @@ export class Renderer {
         const nameEl = rightCard.querySelector('.player-card-name');
         if (nameEl) nameEl.textContent = p2Name || "Waiting...";
         rightCard.classList.toggle('active-turn', currentPlayer === 1);
+    }
+
+    // --- Update Skeech Trackers ---
+    for (let i = 0; i < 2; i++) {
+        const trackerCard = document.getElementById(`skeech-tracker-card-${i}`);
+        if (!trackerCard) continue;
+
+        const isCurrentPlayer = (currentPlayer === i);
+        const shouldBeVisible = isCurrentPlayer && isSkeechPossible;
+        const isCurrentlyVisible = trackerCard.classList.contains('visible');
+
+        if (i === currentPlayer) {
+            console.log(`[DEBUG] Renderer Tracker ${i}: isCurrentPlayer=${isCurrentPlayer}, isSkeechPossible=${isSkeechPossible}, shouldBeVisible=${shouldBeVisible}, isCurrentlyVisible=${isCurrentlyVisible}`);
+        }
+
+        if (shouldBeVisible) {
+            trackerCard.classList.remove('hidden', 'hiding');
+            trackerCard.classList.add('visible');
+
+            const hits = turnHits;
+            trackerCard.querySelector('.hole-1')?.classList.toggle('lit', hits.includes(1));
+            trackerCard.querySelector('.hole-3')?.classList.toggle('lit', hits.includes(3));
+            trackerCard.querySelector('.hole-5')?.classList.toggle('lit', hits.includes(5));
+
+            if (isSkeechSuccess) {
+                trackerCard.classList.add('success');
+            }
+
+        } else if (isCurrentlyVisible) {
+            trackerCard.classList.remove('visible');
+            trackerCard.classList.add('hiding');
+            trackerCard.addEventListener('animationend', () => {
+                trackerCard.classList.add('hidden');
+                trackerCard.classList.remove('hiding', 'success');
+                trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+            }, { once: true });
+        }
     }
 
     // Update abacus scores

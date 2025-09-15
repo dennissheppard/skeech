@@ -100,7 +100,6 @@ export class Renderer {
     // Scale ball by board width
     const { play } = this.board.rects(this.canvas, this.dpr);
     this.baseBallR = Math.max(6, play.w * this.ballRadiusFrac);
-    console.debug('[Resize] play.w=%o, baseBallR=%o', play.w, this.baseBallR);
     if (!this.physics.sink.active && !this.ball.rolling) {
       this.ball.r = this.baseBallR;
     }

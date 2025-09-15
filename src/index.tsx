@@ -62,6 +62,9 @@ class Skeech {
 
   // Per-turn bookkeeping
   turnHits: number[] = [];
+  isSkeechPossible = false;
+  skeechSuccess = false;
+  turnHasFailed = false; // Track if any ball has ditched/stopped this turn
   rollsThisGame = 0;
   skeechOccurredThisGame = false;
 
@@ -215,11 +218,10 @@ class Skeech {
           
           // Update UI with current state
           this.renderer.ballsLeft = this.ballsLeft;
-          this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+          this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
           
           // Reset ball after every opponent roll (not just turn ends)
           this.resetBall();
-          console.log('[DEBUG] RIGHT AFTER resetBall() in onOpponentRollResult - r:', this.ball.r, 'pos:', JSON.stringify(this.ball.pos));
           
           // If this is the end of the opponent's turn and it's now my turn, show notification and set up
           const isTurnEnd = this.opponentRollResult.gameState.ballsLeft === this.ballsPerTurn && this.isMyTurn;
@@ -237,12 +239,10 @@ class Skeech {
           }
           
           if (shouldNotify) {
-            console.log('[DEBUG] Turn notification - BEFORE reset:', { ballsLeft: this.ballsLeft, currentPlayer: this.currentPlayer, isMyTurn: this.isMyTurn });
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
             this.renderer.ballsLeft = this.ballsLeft;
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
             this.resetBall(); // CRITICAL: Reset ball for new turn (size, position, etc.)
-            console.log('[DEBUG] Turn notification - AFTER reset:', { ballsLeft: this.ballsLeft, currentPlayer: this.currentPlayer, isMyTurn: this.isMyTurn });
             
             const playerName = this.currentUser.userName;
             this.renderer.showModal({
@@ -329,7 +329,7 @@ class Skeech {
     this.renderer.buildDOM();
     const ballRefFromRenderer = this.renderer['ball'];
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.currentUser.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.currentUser.userName);
   }
   
   matchControls: any = null;
@@ -362,7 +362,7 @@ class Skeech {
     this.matchControls = await this.lobbyManager.startMatch(matchId);
     
     // Update HUD to show turn status
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1.userName, this.player2.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1.userName, this.player2.userName);
     
     // Show initial turn notification modal
     const firstPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -397,8 +397,22 @@ class Skeech {
     if (!this.isMultiplayer || this.isMyTurn) {
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {      
-      onDitch: () => { this.myRollResult.result = 'ditch'; this.nextBall(); },
-      onStopped: () => { this.myRollResult.result = 'stop'; this.nextBall(); },
+      onDitch: () => {
+        console.log('[DEBUG] DITCH - Before:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible, turnHits: this.turnHits });
+        this.turnHasFailed = true;
+        this.isSkeechPossible = false;
+        console.log('[DEBUG] DITCH - After:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
+        this.myRollResult.result = 'ditch';
+        this.nextBall();
+      },
+      onStopped: () => {
+        console.log('[DEBUG] STOP - Before:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible, turnHits: this.turnHits });
+        this.turnHasFailed = true;
+        this.isSkeechPossible = false;
+        console.log('[DEBUG] STOP - After:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
+        this.myRollResult.result = 'stop';
+        this.nextBall();
+      },
       onSink: (_cx,_cy,_r, pts) => { 
         this.myRollResult.result = "hole";
         if(this.myRollResult.result === "hole") {
@@ -417,13 +431,11 @@ class Skeech {
       });
     } else {
       // Waiting player - run physics for visual display with callbacks that sync to authoritative result
-      console.log('[DEBUG] About to run physics.step for passive player. Ball r:', this.ball.r, 'sink.active:', this.physics.sink.active);
       this.physics.step(dt, {
         onDitch: () => { this.syncWithOpponentResult('ditch'); },
         onStopped: () => { this.syncWithOpponentResult('stop'); },
         onSink: (_cx, _cy, _r, pts) => { this.syncWithOpponentResult('hole', pts, _cx, _cy); }
-      });
-      console.log('[DEBUG] After physics.step for passive player. Ball r:', this.ball.r, 'sink.active:', this.physics.sink.active);
+      });      
     }
 
     // const playW_world = this.world.worldRects().play.w;
@@ -441,7 +453,7 @@ class Skeech {
         if (sec !== this.lastRemainSec) {
           this.lastRemainSec = sec;
           if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
           }
         }
         if (remain <= 0) { 
@@ -462,18 +474,43 @@ class Skeech {
   }
 
   onScore(pts: number) {
+    console.log('[DEBUG] SCORE - Before:', { ballIndex: this.ballsLeft, pts, turnHits: this.turnHits, turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
+
     // Don't show floater here - it's handled in the physics callback
     this.scores[this.currentPlayer] += pts;
     this.turnHits.push(pts);
+
+    // Update skeech possibility based on current turn state
+    if (this.turnHasFailed) {
+        // If any ball has failed this turn, skeech is definitely not possible
+        this.isSkeechPossible = false;
+        console.log('[DEBUG] SCORE - Setting skeech possible to FALSE (turn has failed)');
+    } else if (this.turnHits.length === 1 && pts > 0) {
+        // Only set skeech possible if this is the first ball AND it scored
+        this.isSkeechPossible = true;
+        console.log('[DEBUG] SCORE - Setting skeech possible to TRUE (first ball scored)');
+    } else if (this.turnHits.length > 1) {
+        // For subsequent balls, skeech is only possible if we're still tracking it
+        // (it should remain true unless a ball fails)
+        console.log('[DEBUG] SCORE - Subsequent ball scored, keeping skeech state:', this.isSkeechPossible);
+    }
+
+    console.log('[DEBUG] SCORE - After:', { turnHits: this.turnHits, turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
     if (isSkeechTurn(this.turnHits)) {
       console.warn('[Score] SKEECH detected this turn');
       if (!this.skeechOccurredThisGame) {
+        this.skeechSuccess = true;
         this.skeechOccurredThisGame = true;            // only once per game
         this.scores[this.currentPlayer] = this.target; // auto-set to 21
         this.phase = 'over';
-        this.finishGameSave();
-        const winner = this.currentUser;
-        this.renderer.endGame(winner);        
+
+        this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+
+        setTimeout(() => {
+            this.finishGameSave();
+            const winner = this.currentUser;
+            this.renderer.endGame(winner);        
+        }, 2000);
         return;
       }
     }
@@ -489,12 +526,11 @@ class Skeech {
       this.renderer.endGame(winner);
     }
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
   }
   
   // End of ball / turn handling
   nextBall() {
-    console.log('[DEBUG] nextBall() called - BEFORE:', { ballsLeft: this.ballsLeft, currentPlayer: this.currentPlayer, isMyTurn: this.isMyTurn, isMultiplayer: this.isMultiplayer });
     this.ballsLeft--;
     const left = this.ballsLeft;
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
@@ -535,12 +571,6 @@ class Skeech {
         turnHits: [...this.turnHits]
       };
       
-      console.log('[Send State] Turn end - sending roll result with state:', {
-        ballsLeft: this.ballsLeft,
-        currentPlayer: this.currentPlayer,
-        isMyTurn: this.isMyTurn
-      });
-      
       this.matchControls.sendRollResult(this.myRollResult);
       
       // Only show round summary in solo mode or when both players have completed the round
@@ -560,12 +590,6 @@ class Skeech {
         round: this.round,
         turnHits: [...this.turnHits]
       };
-      
-      console.log('[Send State] Mid-turn - sending roll result with state:', {
-        ballsLeft: this.ballsLeft,
-        currentPlayer: this.currentPlayer,
-        isMyTurn: this.isMyTurn
-      });
       
       this.matchControls.sendRollResult(this.myRollResult);
       
@@ -590,11 +614,14 @@ class Skeech {
         }
       }
     }
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
   }
 
   private handleTurnTransition() {
+    this.isSkeechPossible = false;
+    this.skeechSuccess = false;
     this.turnHits = [];
+    this.turnHasFailed = false;
     
     if (this.isMultiplayer) {
       // In multiplayer: switch between player 0 and player 1
@@ -633,7 +660,7 @@ class Skeech {
     
     // Update renderer's ball count before updating HUD
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
     
     // Reset ball for new turn/round
     this.resetBall();
@@ -802,6 +829,9 @@ class Skeech {
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;
     this.turnHits = [];
+    this.isSkeechPossible = false;
+    this.skeechSuccess = false;
+    this.turnHasFailed = false;
     this.phase = 'normal';
     this.rollsThisGame = 0;
     this.skeechOccurredThisGame = false;    
@@ -810,17 +840,13 @@ class Skeech {
     this.physics.jitterTilt();
     this.setRollDeadline();
     this.renderer.round = 1;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.currentUser.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.currentUser.userName);
     this.renderer.resize();
   }
 
-  resetBall() {
-    console.log('[RESETBALL] BEFORE - r:', this.ball.r, 'pos:', JSON.stringify(this.ball.pos), 'rolling:', this.ball.rolling);
-    console.log('[RESETBALL] Physics sink active:', this.physics.sink.active);
-    
+  resetBall() {    
     // CRITICAL: Stop any active sink animation that would override ball size/position
     if (this.physics.sink.active) {
-      console.log('[RESETBALL] Clearing active sink animation!');
       this.physics.sink.active = false;
     }
     
@@ -835,14 +861,8 @@ class Skeech {
     this.ball.pos = { x: WP.x + WP.w/2, y: WP.y + WP.h - launchMarginW };
     this.ball.vel = { x: 0, y: 0 };
     this.ball.spin = 0;
-    this.ball.rolling = false;
-    console.log('[RESETBALL] AFTER - r:', this.ball.r, 'pos:', JSON.stringify(this.ball.pos), 'rolling:', this.ball.rolling);
+    this.ball.rolling = false;  
     
-    // Check if renderer has same ball reference
-    console.log('[RESETBALL] Renderer ball same reference?', this.renderer.ball === this.ball);
-    if (this.renderer.ball && this.renderer.ball !== this.ball) {
-      console.log('[RESETBALL] WARNING: Renderer has different ball object! Renderer ball r:', this.renderer.ball.r);
-    }
   }
 
 

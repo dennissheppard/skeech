@@ -119,7 +119,7 @@ class SupabaseRepoAdapter implements RepoAsync {
 
 export function createRepo(): RepoAsync {
   if (USE_SUPABASE) {
-    try { console.log("[Repo] Using Supabase"); return new SupabaseRepoAdapter(); }
+    try { return new SupabaseRepoAdapter(); }
     catch (e) { console.warn("[Repo] Supabase unavailable, falling back to Local", e); }
   }
   console.log("[Repo] Using Local");

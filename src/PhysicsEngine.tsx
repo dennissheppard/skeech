@@ -117,7 +117,15 @@ export class PhysicsEngine {
       const t = clamp(this.sink.t, 0, 1);
       const e = t * t; // ease-in
       b.pos.x = this.sink.cx; b.pos.y = this.sink.cy; b.r = Math.max(1, this.sink.r * (1 - e));
-      if (t >= 1) { this.sink.active = false; ctx.onSink(this.sink.cx, this.sink.cy, this.sink.r, this.sink.pts); }
+      if (t >= 1) {
+        this.sink.active = false;
+        // Distinguish between actual sinks (scoring holes) and ditches (moat falls)
+        if (this.sink.pts > 0) {
+          ctx.onSink(this.sink.cx, this.sink.cy, this.sink.r, this.sink.pts);
+        } else {
+          ctx.onDitch();
+        }
+      }
       return;
     }
 
