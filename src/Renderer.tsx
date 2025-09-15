@@ -735,6 +735,7 @@ export class Renderer {
         <div class="skeech-tracker-hole hole-1">1</div>
         <div class="skeech-tracker-hole hole-3">3</div>
         <div class="skeech-tracker-hole hole-5">5</div>
+        <div class="skeech-tracker-hole hole-wild">?</div>
       </div>
     `;
     return trackerContainer;
@@ -925,40 +926,46 @@ export class Renderer {
     }
 
     // --- Update Skeech Trackers ---
-    for (let i = 0; i < 2; i++) {
-        const trackerCard = document.getElementById(`skeech-tracker-card-${i}`);
-        if (!trackerCard) continue;
+    const trackerCard = document.getElementById(`skeech-tracker-card-${currentPlayer}`);
+    if (!trackerCard) return;
 
         const isCurrentPlayer = (currentPlayer === i);
         const shouldBeVisible = isCurrentPlayer && isSkeechPossible;
-        const isCurrentlyVisible = trackerCard.classList.contains('visible');
+    const isCurrentlyVisible = trackerCard.classList.contains('visible');
 
-        if (i === currentPlayer) {
-            console.log(`[DEBUG] Renderer Tracker ${i}: isCurrentPlayer=${isCurrentPlayer}, isSkeechPossible=${isSkeechPossible}, shouldBeVisible=${shouldBeVisible}, isCurrentlyVisible=${isCurrentlyVisible}`);
-        }
+    if (isSkeechPossible && turnHits.length > 0) {
+        trackerCard.classList.remove('hidden', 'hiding');
+        trackerCard.classList.add('visible');
 
-        if (shouldBeVisible) {
-            trackerCard.classList.remove('hidden', 'hiding');
-            trackerCard.classList.add('visible');
+        const hits = turnHits;
+        trackerCard.querySelector('.hole-1')?.classList.toggle('lit', hits.includes(1));
+        trackerCard.querySelector('.hole-3')?.classList.toggle('lit', hits.includes(3));
+        trackerCard.querySelector('.hole-5')?.classList.toggle('lit', hits.includes(5));
 
-            const hits = turnHits;
-            trackerCard.querySelector('.hole-1')?.classList.toggle('lit', hits.includes(1));
-            trackerCard.querySelector('.hole-3')?.classList.toggle('lit', hits.includes(3));
-            trackerCard.querySelector('.hole-5')?.classList.toggle('lit', hits.includes(5));
-
-            if (isSkeechSuccess) {
-                trackerCard.classList.add('success');
+        const wildCardEl = trackerCard.querySelector('.hole-wild');
+        if (wildCardEl) {
+            if (wildcardHit) {
+                wildCardEl.classList.add('lit');
+                wildCardEl.textContent = wildcardHit.toString();
+            } else {
+                wildCardEl.classList.remove('lit');
+                wildCardEl.textContent = '?';
             }
-
-        } else if (isCurrentlyVisible) {
-            trackerCard.classList.remove('visible');
-            trackerCard.classList.add('hiding');
-            trackerCard.addEventListener('animationend', () => {
-                trackerCard.classList.add('hidden');
-                trackerCard.classList.remove('hiding', 'success');
-                trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
-            }, { once: true });
         }
+
+        if (isSkeechSuccess) {
+            trackerCard.classList.add('success');
+        }
+
+    } else if (isCurrentlyVisible) {
+        trackerCard.classList.remove('visible');
+        trackerCard.classList.add('hiding');
+        trackerCard.addEventListener('animationend', () => {
+            trackerCard.classList.add('hidden');
+            trackerCard.classList.remove('hiding', 'success');
+            trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+        }, { once: true });
+        
     }
 
     // Update abacus scores

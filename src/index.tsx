@@ -3,10 +3,10 @@ import { v4 } from 'uuid';
 import { createRepo, type RepoAsync, rememberUserLocal, forgetUserLocal, getRememberedName } from "./repoToggle";
 import { IUser, IGame } from "./IUser";
 import { LocalRepo } from "./LocalRepo";         
-import { isSkeechTurn } from "./rulesManager";
+import { isSkeechTurn, getSkeechWildcard } from "./rulesManager";
 import { recalcAverages } from "./statsManager";
 import { BoardModel } from './BoardModel';
-import { Renderer } from './Renderer';
+import { Renderer, HUDState } from './Renderer';
 import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
@@ -58,8 +58,6 @@ class Skeech {
   private opponentReady = false;
   private waitingForOpponentReady = false;
 
-  // Turn acknowledgement state - REMOVED to simplify
-
   // Per-turn bookkeeping
   turnHits: number[] = [];
   isSkeechPossible = false;
@@ -104,6 +102,15 @@ class Skeech {
       }
   };
   opponentRollResult!: RollResult;
+
+  private getHUDState(): HUDState {
+      return {
+          turnHits: this.turnHits,
+          isSkeechPossible: !this.turnHasFailed,
+          isSkeechSuccess: this.skeechSuccess,
+          wildcardHit: this.wildcardHit,
+      };
+  }
 
   async init() {
     this.renderer.setHandlers({
@@ -226,17 +233,6 @@ class Skeech {
           // If this is the end of the opponent's turn and it's now my turn, show notification and set up
           const isTurnEnd = this.opponentRollResult.gameState.ballsLeft === this.ballsPerTurn && this.isMyTurn;
           const shouldNotify = isTurnEnd;
-          
-          // Debug: Log the turn transition logic
-          if (isTurnEnd) {
-            console.log('[Turn Debug]', {
-              isHost: this.isHost,
-              currentPlayer: this.currentPlayer,
-              isMyTurn: this.isMyTurn,
-              ballsLeft: this.opponentRollResult.gameState.ballsLeft,
-              shouldNotify
-            });
-          }
           
           if (shouldNotify) {
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
@@ -438,12 +434,6 @@ class Skeech {
       });      
     }
 
-    // const playW_world = this.world.worldRects().play.w;
-    // const playW_px    = this.board.rects(this.renderer.canvas, this.renderer.dpr).play.w;
-    // console.debug('[spaces] world play.w=', playW_world, ' screen play.w=', playW_px);
-
-    //console.debug('[spaces] ball.pos(world)=', this.ball.pos, ' playPx.w=', this.world.worldRects().play.w);
-
     // Idle timer for starting a roll - ONLY for active player
     if (ROLL_TIMER_ENABLED && !b.rolling && this.phase === 'normal' && !this.isAiming && (!this.isMultiplayer || this.isMyTurn)) {
       if (this.rollDeadline > 0) {
@@ -468,38 +458,19 @@ class Skeech {
 
   startSinkHandledByPhysics(pts:number) {
     // mirrors afterSink flow
-    if(pts) { this.onScore(pts); }
+    if(pts > 0) { this.onScore(pts); } else { this.turnHasFailed = true; }
     this.ball.rolling = false;
     this.nextBall();
   }
 
   onScore(pts: number) {
-    console.log('[DEBUG] SCORE - Before:', { ballIndex: this.ballsLeft, pts, turnHits: this.turnHits, turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
-
-    // Don't show floater here - it's handled in the physics callback
     this.scores[this.currentPlayer] += pts;
     this.turnHits.push(pts);
 
-    // Update skeech possibility based on current turn state
-    if (this.turnHasFailed) {
-        // If any ball has failed this turn, skeech is definitely not possible
-        this.isSkeechPossible = false;
-        console.log('[DEBUG] SCORE - Setting skeech possible to FALSE (turn has failed)');
-    } else if (this.turnHits.length === 1 && pts > 0) {
-        // Only set skeech possible if this is the first ball AND it scored
-        this.isSkeechPossible = true;
-        console.log('[DEBUG] SCORE - Setting skeech possible to TRUE (first ball scored)');
-    } else if (this.turnHits.length > 1) {
-        // For subsequent balls, skeech is only possible if we're still tracking it
-        // (it should remain true unless a ball fails)
-        console.log('[DEBUG] SCORE - Subsequent ball scored, keeping skeech state:', this.isSkeechPossible);
-    }
-
-    console.log('[DEBUG] SCORE - After:', { turnHits: this.turnHits, turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
     if (isSkeechTurn(this.turnHits)) {
-      console.warn('[Score] SKEECH detected this turn');
       if (!this.skeechOccurredThisGame) {
         this.skeechSuccess = true;
+        this.wildcardHit = getSkeechWildcard(this.turnHits);
         this.skeechOccurredThisGame = true;            // only once per game
         this.scores[this.currentPlayer] = this.target; // auto-set to 21
         this.phase = 'over';
@@ -620,6 +591,7 @@ class Skeech {
   private handleTurnTransition() {
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
+    this.wildcardHit = null;
     this.turnHits = [];
     this.turnHasFailed = false;
     
@@ -829,9 +801,10 @@ class Skeech {
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;
     this.turnHits = [];
+    this.turnHasFailed = false;
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
-    this.turnHasFailed = false;
+    this.wildcardHit = null;
     this.phase = 'normal';
     this.rollsThisGame = 0;
     this.skeechOccurredThisGame = false;    
