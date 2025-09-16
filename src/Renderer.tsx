@@ -1331,7 +1331,6 @@ export class Renderer {
   /** Show lobby and hide the board grid */
   public showLobby(users: PresenceMeta[]) {
     // Defensive guard: Ensure lobby and board are mutually exclusive
-    console.log('showLobby');
     const root = document.getElementById('skeech-root');
     if (root) root.style.display = 'none';
 
@@ -1344,7 +1343,6 @@ export class Renderer {
     if (root && root.style.display !== 'none') {
       root.style.display = 'none';
     }
-
     this.renderLobbyList(users);
   }
 
@@ -1357,7 +1355,6 @@ export class Renderer {
     if (this.lobbyRoot.style.display !== 'none') {
       this.lobbyRoot.style.display = 'none';
     }
-
     this.buildBoard();
 
     // Ensure board is visible after hiding lobby

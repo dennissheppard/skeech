@@ -67,6 +67,9 @@ export type GameStateSync = {
   isSkeechPossible?: boolean;    // whether a skeech is possible this turn
   skeechSuccess?: boolean;       // whether a skeech was just achieved
   wildcardHit?: number | null;   // wildcard hole value (duplicate or non-standard)
+  phase?: 'normal' | 'over' | 'retribution' | 'sudden_death';  // current game phase
+  suddenDeathScores?: [number, number];  // sudden death round scores
+  suddenDeathRound?: number;     // sudden death round number
 };
 
 export type ReadyForNext = {

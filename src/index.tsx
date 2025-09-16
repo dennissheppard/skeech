@@ -1,7 +1,7 @@
 import { v4 } from 'uuid';
 import { createRepo, type RepoAsync, rememberUserLocal, forgetUserLocal, getRememberedName } from "./repoToggle";
 import { IUser, IGame, uuid } from "./IUser";
-import { LocalRepo } from "./LocalRepo";         
+import { LocalRepo } from "./LocalRepo";
 import { isSkeechTurn, getSkeechWildcard } from "./rulesManager";
 import { recalcAverages } from "./statsManager";
 import { BoardModel } from './BoardModel';
@@ -12,6 +12,7 @@ import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
 import { ReadyForNext, RollInput, RollResult, StateSync } from './MultiPlayerModel';
 import { WorldSpace } from './WorldSpace';
+import { BallsLeftValidator } from './ballsLeftValidator';
 sw.register();
 
 export {};
@@ -19,7 +20,7 @@ export {};
 // Config toggles
 const ROLL_TIMER_ENABLED = false; // Set to true to enable 10s roll timer, false to disable for testing
 
-type Phase = 'normal' | 'over';
+type Phase = 'normal' | 'over' | 'retribution' | 'sudden_death';
 
 class Skeech {  
   // Repo & user
@@ -36,8 +37,12 @@ class Skeech {
   bustTo = 15;                 // overshoot penalty
   ballsPerTurn = 4;            // balls per player's turn
   ballsLeft = this.ballsPerTurn;
-  round = 1;                   // UI only  
+  round = 1;                   // UI only
   phase: Phase = 'normal';
+
+  // Sudden death state
+  suddenDeathScores: number[] = [0, 0];  // sudden death round scores
+  suddenDeathRound = 1;                  // sudden death round counter
 
   // Multiplayer turn management
   isMultiplayer = false;       // true when in a match
@@ -205,17 +210,74 @@ class Skeech {
                          rollResult.gameState.scores[1] >= this.target;
 
         if (gameEnded || !this.isMyTurn) {
+          console.log("received a roll result from passive player");
           this.opponentRollResult = rollResult;          
           // Don't interrupt local physics - let it complete naturally
           // The local physics callbacks will check and sync with this result
           
           // Always sync state from authoritative result after each opponent roll
           this.scores = [rollResult.gameState.scores[0], rollResult.gameState.scores[1]];
-          this.ballsLeft = rollResult.gameState.ballsLeft;
+
+          // Don't sync ballsLeft when entering retribution/sudden death or when it becomes my turn
+          // as those phases reset ballsLeft to full turn count
+          const willBeMyTurn = (this.isHost && rollResult.gameState.currentPlayer === 1) ||
+                              (!this.isHost && rollResult.gameState.currentPlayer === 0);
+          const isEnteringSpecialPhase = rollResult.gameState.phase === 'retribution' ||
+                                        rollResult.gameState.phase === 'sudden_death';
+
+          if (!willBeMyTurn && !isEnteringSpecialPhase) {
+            this.ballsLeft = rollResult.gameState.ballsLeft;
+            BallsLeftValidator.validate({
+              current: this.ballsLeft,
+              expected: rollResult.gameState.ballsLeft,
+              context: "Network Sync (Passive Player)",
+              phase: this.phase,
+              isActivePlayer: false
+            });
+          }
+
           this.currentPlayer = rollResult.gameState.currentPlayer;
           this.round = rollResult.gameState.round;
           this.turnHits = [...rollResult.gameState.turnHits];
           this.renderer.round = this.round;
+
+          // Sync phase and sudden death information
+          const previousPhase = this.phase;
+          if (rollResult.gameState.phase) {
+            this.phase = rollResult.gameState.phase;
+          }
+
+          // Handle phase transitions for passive player
+          if (previousPhase !== this.phase) {
+            if (this.phase === 'retribution') {
+              // Passive player entering retribution - set up UI and show modal if they're now active
+              this.ballsLeft = this.ballsPerTurn; // Reset ball count for display
+              this.renderer.ballsLeft = this.ballsLeft;
+              this.resetBall();
+
+              if (this.isMyTurn) {
+                // Show retribution modal to the retribution player
+                const retributionPlayerName = this.currentUser.userName;
+                this.renderer.showModal({
+                  title: "Retribution Round!",
+                  body: `<strong>${retributionPlayerName}</strong> gets one final turn to tie the game at 21!`,
+                  button: "Got it",
+                  onClose: () => {
+                    this.setRollDeadline();
+                  }
+                });
+              }
+
+              // Update UI for all players in retribution
+              this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+            }
+          }
+          if (rollResult.gameState.suddenDeathScores) {
+            this.suddenDeathScores = [rollResult.gameState.suddenDeathScores[0], rollResult.gameState.suddenDeathScores[1]];
+          }
+          if (rollResult.gameState.suddenDeathRound) {
+            this.suddenDeathRound = rollResult.gameState.suddenDeathRound;
+          }
 
           // Sync skeech-related state
           if (rollResult.gameState.isSkeechPossible !== undefined) {
@@ -231,9 +293,31 @@ class Skeech {
           // Update turn flags
           this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
           
-          // Check for game end conditions after state sync
-          if (this.skeechSuccess || this.scores[0] >= this.target || this.scores[1] >= this.target) {
-            this.phase = 'over';
+          // Check for game end conditions after state sync - determine phase transitions
+          const hasWinCondition = this.skeechSuccess || this.scores[0] >= this.target || this.scores[1] >= this.target;
+
+          if (hasWinCondition) {
+            // Determine phase transition based on current phase and multiplayer status
+            if (this.phase === 'normal') {
+              // Normal game, someone just won -> enter retribution
+              this.phase = 'retribution';
+              this.ballsLeft = this.ballsPerTurn;
+              this.startRetributionPhase();
+            } else if (this.phase === 'retribution') {
+              // Don't show retribution notification repeatedly - it should only show once
+              // This is handled by the active player when retribution starts
+              console.log('Passive player: In retribution phase, but notification already handled');
+            } else if (this.phase === 'sudden_death') {
+              // Don't show sudden death notification repeatedly - it should only show once
+              // This is handled by the active player when sudden death starts
+              console.log('Passive player: In sudden death phase, but notification already handled');
+            }
+            // Note: For retribution and sudden_death phases, the active player determines
+            // the outcome and sends the final phase to passive player
+          }
+
+          // Only end the game immediately if phase is actually 'over'
+          if (this.phase === 'over') {
             // Determine winner and loser
             const winner = this.skeechSuccess
               ? (this.currentPlayer === 0 ? this.player1 : this.player2)
@@ -247,9 +331,54 @@ class Skeech {
             return;
           }
 
+          // Handle phase transitions when receiving updated state from active player
+          const receivedPhase = rollResult.gameState.phase;
+          if (receivedPhase === 'sudden_death' && this.phase !== 'sudden_death') {
+            // Active player determined retribution was a tie -> enter sudden death
+            console.log('Passive player: Received sudden death phase, starting sudden death');
+            this.startSuddenDeath();
+          } else if (receivedPhase === 'over' && this.phase === 'retribution') {
+            // Active player determined retribution failed -> passive player wins
+            console.log('Passive player: Received game over from retribution failure');
+
+            const originalWinner = this.scores[0] === 21 ? 0 : 1;
+            const winner = originalWinner === 0 ? this.player1 : this.player2;
+            const loser = originalWinner === 0 ? this.player2 : this.player1;
+
+            const isIWinner = winner?.userId === this.currentUser.id;
+            this.renderer.showModal({
+              title: isIWinner ? "You Win!" : "Game Over",
+              body: isIWinner
+                ? `<strong>${winner?.userName}</strong> wins! Retribution failed.`
+                : `<strong>${winner?.userName}</strong> wins! Retribution failed.`,
+              button: "Continue",
+              onClose: () => {
+                this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+              }
+            });
+          } else if (receivedPhase === 'over' && this.phase === 'sudden_death') {
+            // Active player determined sudden death winner
+            console.log('Passive player: Received game over from sudden death');
+
+            const winnerPlayer = this.suddenDeathScores[0] > this.suddenDeathScores[1] ? 0 : 1;
+            const winner = winnerPlayer === 0 ? this.player1 : this.player2;
+            const loser = winnerPlayer === 0 ? this.player2 : this.player1;
+
+            this.renderer.showModal({
+              title: "Sudden Death Victory!",
+              body: `<strong>${winner?.userName}</strong> wins sudden death with ${winnerPlayer === 0 ? this.suddenDeathScores[0] : this.suddenDeathScores[1]} points!`,
+              button: "Game Over",
+              onClose: () => {
+                this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+              }
+            });
+          }
+
           // Update UI with current state
           this.renderer.ballsLeft = this.ballsLeft;
-          this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+          // Use appropriate scores based on game phase
+          const displayScores = this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
+          this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
           // Reset ball after every opponent roll (not just turn ends)
           this.resetBall();
@@ -487,7 +616,12 @@ class Skeech {
   }
 
   onScore(pts: number) {
-    this.scores[this.currentPlayer] += pts;
+    // Update appropriate scores based on game phase
+    if (this.phase === 'sudden_death') {
+      this.suddenDeathScores[this.currentPlayer] += pts;
+    } else {
+      this.scores[this.currentPlayer] += pts;
+    }
     this.turnHits.push(pts);
 
     // Set skeech possible if this is the first ball and it scored and no balls have failed
@@ -514,33 +648,54 @@ class Skeech {
         this.skeechSuccess = true;
         this.wildcardHit = getSkeechWildcard(this.turnHits);
         this.skeechOccurredThisGame = true;            // only once per game
-        this.scores[this.currentPlayer] = this.target; // auto-set to 21
-        this.phase = 'over';
 
-        // Send final roll result to notify passive player of game end
+        // Auto-set to 21 (or for sudden death, just ensure we have a high score)
+        if (this.phase === 'sudden_death') {
+          this.suddenDeathScores[this.currentPlayer] = this.target; // Skeech in sudden death = 21 points
+        } else {
+          this.scores[this.currentPlayer] = this.target; // Normal game
+        }
+
+        // Check if we should enter retribution phase (multiplayer only, and only from normal phase)
+        if (this.isMultiplayer && this.phase === 'normal') {
+          this.phase = 'retribution';
+        } else if (this.phase === 'normal') {
+          this.phase = 'over';
+        }
+
+        // Handle different phases FIRST
+        if (this.phase === 'over') {
+          // Solo game - end immediately with delay for skeech animation
+          setTimeout(() => {
+              this.finishGameSave();
+              const winner = this.currentUser;
+              const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
+              this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
+          }, 2000);
+        } else if (this.phase === 'retribution') {
+          // Multiplayer - start retribution phase FIRST
+          this.startRetributionPhase();
+        }
+
+        // Send final roll result to notify passive player AFTER phase setup
         if (this.isMultiplayer) {
           this.myRollResult.gameState = {
             scores: [this.scores[0], this.scores[1]],
-            ballsLeft: this.ballsLeft,
+            ballsLeft: this.ballsLeft,  // Now contains correct value after startRetributionPhase
             currentPlayer: this.currentPlayer,
             round: this.round,
             turnHits: [...this.turnHits],
             isSkeechPossible: this.isSkeechPossible,
             skeechSuccess: this.skeechSuccess,
-            wildcardHit: this.wildcardHit
+            wildcardHit: this.wildcardHit,
+            phase: this.phase,
+            suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+            suddenDeathRound: this.suddenDeathRound
           };
           this.matchControls.sendRollResult(this.myRollResult);
         }
 
         this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
-
-        // Delay for skeech wins to let the animation play
-        setTimeout(() => {
-            this.finishGameSave();
-            const winner = this.currentUser;
-            const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
-            this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
-        }, 2000);
         return;
       }
     }
@@ -550,31 +705,247 @@ class Skeech {
     }
 
     if (this.scores[this.currentPlayer] === this.target) {
-      this.phase = 'over';
+      // Check if we should enter retribution phase (multiplayer only)
+      if (this.isMultiplayer) {
+        this.phase = 'retribution';
+      } else {
+        this.phase = 'over';
+      }
 
-      // Send final roll result to notify passive player of game end
+      // Handle different phases FIRST
+      if (this.phase === 'over') {
+        // Solo game - end immediately
+        this.finishGameSave();
+        const winner = this.currentUser;
+        const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
+        this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
+      } else if (this.phase === 'retribution') {
+        // Multiplayer - start retribution phase FIRST
+        this.startRetributionPhase();
+      }
+
+      // Send final roll result to notify passive player AFTER phase setup
       if (this.isMultiplayer) {
         this.myRollResult.gameState = {
           scores: [this.scores[0], this.scores[1]],
-          ballsLeft: this.ballsLeft,
+          ballsLeft: this.ballsLeft,  // Now contains correct value after startRetributionPhase
           currentPlayer: this.currentPlayer,
           round: this.round,
           turnHits: [...this.turnHits],
           isSkeechPossible: this.isSkeechPossible,
           skeechSuccess: this.skeechSuccess,
-          wildcardHit: this.wildcardHit
+          wildcardHit: this.wildcardHit,
+          phase: this.phase,
+          suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+          suddenDeathRound: this.suddenDeathRound
         };
         this.matchControls.sendRollResult(this.myRollResult);
       }
-
-      this.finishGameSave();
-      const winner = this.currentUser;
-      const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
-      // No delay for regular wins - show dialog immediately
-      this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
     }
 
     this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+  }
+
+  private startRetributionPhase() {
+    // One player has reached 21, now give the opponent a chance to tie
+    console.log('Starting retribution phase - opponent gets one turn to tie');
+
+    // Switch to the opponent
+    this.currentPlayer = this.currentPlayer === 0 ? 1 : 0;
+
+    // Update turn flags for multiplayer BEFORE setting ballsLeft
+    this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+
+    this.ballsLeft = this.ballsPerTurn;
+    BallsLeftValidator.validateRetributionStart(this.ballsLeft, this.isMyTurn);
+    console.log("ballsLeft " + this.ballsLeft);
+    this.turnHits = [];
+    this.turnHasFailed = false;
+    this.isSkeechPossible = false;
+    this.skeechSuccess = false;
+    this.wildcardHit = null;
+
+    // Turn flags already updated above
+
+    // Reset ball for retribution turn
+    this.resetBall();
+
+    // Update UI to show retribution phase
+    this.renderer.ballsLeft = this.ballsLeft;
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+
+    // Show retribution notification
+    const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
+    this.renderer.showModal({
+      title: "Retribution Round!",
+      body: `<strong>${retributionPlayerName}</strong> gets one final turn to tie the game at 21!`,
+      button: "Got it",
+      onClose: () => {
+        if (this.isMyTurn) {
+          this.setRollDeadline();
+        }
+      }
+    });
+  }
+
+  private endRetributionPhase() {
+    console.log('Ending retribution phase - evaluating outcome');
+
+    // Check the final scores after retribution
+    const player0Score = this.scores[0];
+    const player1Score = this.scores[1];
+
+    // Determine original winner (who reached 21 first) and retribution player
+    const originalWinner = player0Score === 21 ? 0 : 1;
+    const retributionPlayer = originalWinner === 0 ? 1 : 0;
+    const retributionScore = this.scores[retributionPlayer];
+
+    console.log(`Original winner: Player ${originalWinner}, Retribution player: Player ${retributionPlayer} scored ${retributionScore}`);
+
+    if (retributionScore === 21) {
+      // Tie! Enter sudden death
+      console.log('TIE! Both players at 21 - entering sudden death');
+      this.phase = 'sudden_death';
+      this.startSuddenDeath();
+    } else {
+      // Original winner wins!
+      console.log(`Original winner (Player ${originalWinner}) wins! Retribution failed.`);
+      this.phase = 'over';
+      this.finishGameSave();
+
+      const winner = originalWinner === 0 ? this.player1 : this.player2;
+      const loser = originalWinner === 0 ? this.player2 : this.player1;
+
+      // Show result modal to both players
+      const isIWinner = winner?.userId === this.currentUser.id;
+      this.renderer.showModal({
+        title: isIWinner ? "You Win!" : "Game Over",
+        body: isIWinner
+          ? `<strong>${winner?.userName}</strong> wins! Retribution failed.`
+          : `<strong>${winner?.userName}</strong> wins! Retribution failed.`,
+        button: "Continue",
+        onClose: () => {
+          this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+        }
+      });
+    }
+  }
+
+  private startSuddenDeath() {
+    console.log(`Starting sudden death round ${this.suddenDeathRound}`);
+
+    // Reset sudden death scores for this round
+    this.suddenDeathScores = [0, 0];
+
+    // Start with player 0 (host)
+    this.currentPlayer = 0;
+
+    // Update turn flags for multiplayer BEFORE setting ballsLeft
+    this.isMyTurn = (this.isHost && this.currentPlayer === 0) || (!this.isHost && this.currentPlayer === 1);
+
+    this.ballsLeft = this.ballsPerTurn;
+    BallsLeftValidator.validateSuddenDeathStart(this.ballsLeft, this.isMyTurn);
+    this.turnHits = [];
+    this.turnHasFailed = false;
+    this.isSkeechPossible = false;
+    this.skeechSuccess = false;
+    this.wildcardHit = null;
+
+    // Turn flags already updated above
+
+    // Reset ball for sudden death
+    this.resetBall();
+
+    // Update UI to show sudden death
+    this.renderer.ballsLeft = this.ballsLeft;
+    this.renderer.updateHUD(this.currentPlayer, this.suddenDeathScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+
+    // Show sudden death notification
+    const currentPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
+    this.renderer.showModal({
+      title: `Sudden Death Round ${this.suddenDeathRound}!`,
+      body: `Both players tied at 21! <strong>${currentPlayerName}</strong> starts sudden death - highest score wins!`,
+      button: "Let's Go!",
+      onClose: () => {
+        if (this.isMyTurn) {
+          this.setRollDeadline();
+        }
+      }
+    });
+  }
+
+  private handleSuddenDeathTransition() {
+    console.log(`Handling sudden death transition. Current player: ${this.currentPlayer}`);
+
+    if (this.currentPlayer === 0) {
+      // Player 0 just finished, switch to Player 1
+      this.currentPlayer = 1;
+      this.ballsLeft = this.ballsPerTurn;
+      this.turnHits = [];
+      this.turnHasFailed = false;
+      this.isSkeechPossible = false;
+      this.skeechSuccess = false;
+      this.wildcardHit = null;
+
+      // Update turn flags for multiplayer
+      this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+
+      // Reset ball for next player
+      this.resetBall();
+
+      // Update UI
+      this.renderer.ballsLeft = this.ballsLeft;
+      this.renderer.updateHUD(this.currentPlayer, this.suddenDeathScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+
+      // Show notification for Player 1's turn
+      const player1Name = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
+      this.renderer.showModal({
+        title: `Sudden Death Round ${this.suddenDeathRound}`,
+        body: `<strong>${player1Name}</strong>, your turn! Beat ${this.suddenDeathScores[0]} points.`,
+        button: "Roll!",
+        onClose: () => {
+          if (this.isMyTurn) {
+            this.setRollDeadline();
+          }
+        }
+      });
+    } else {
+      // Player 1 just finished, evaluate sudden death round
+      this.evaluateSuddenDeathRound();
+    }
+  }
+
+  private evaluateSuddenDeathRound() {
+    console.log(`Evaluating sudden death round ${this.suddenDeathRound}. Scores: P0=${this.suddenDeathScores[0]}, P1=${this.suddenDeathScores[1]}`);
+
+    const player0Score = this.suddenDeathScores[0];
+    const player1Score = this.suddenDeathScores[1];
+
+    if (player0Score === player1Score) {
+      // Another tie! Continue to next sudden death round
+      console.log('Another tie in sudden death - continuing to next round');
+      this.suddenDeathRound += 1;
+      this.startSuddenDeath(); // This will reset scores and start with player 0 again
+    } else {
+      // We have a winner!
+      const winnerPlayer = player0Score > player1Score ? 0 : 1;
+      const winner = winnerPlayer === 0 ? this.player1 : this.player2;
+      const loser = winnerPlayer === 0 ? this.player2 : this.player1;
+
+      console.log(`Sudden death winner: Player ${winnerPlayer} (${winner?.userName}) with ${winnerPlayer === 0 ? player0Score : player1Score} points`);
+
+      this.phase = 'over';
+      this.finishGameSave();
+
+      this.renderer.showModal({
+        title: "Sudden Death Victory!",
+        body: `<strong>${winner?.userName}</strong> wins sudden death with ${winnerPlayer === 0 ? player0Score : player1Score} points!`,
+        button: "Game Over",
+        onClose: () => {
+          this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+        }
+      });
+    }
   }
 
   private updateWildcardDuringTurn() {
@@ -610,7 +981,14 @@ class Skeech {
 
   // End of ball / turn handling
   nextBall() {
+    console.log("next ball called!");
+    console.trace("Next ball, who called? ");
     this.ballsLeft--;
+    BallsLeftValidator.validateAfterBallThrown(
+      this.ballsLeft,
+      this.ballsLeft, // After throwing a ball, expected should equal current
+      this.phase
+    );
     const left = this.ballsLeft;
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
     this.myRollResult.kind = "roll_result";
@@ -650,7 +1028,10 @@ class Skeech {
         turnHits: [...this.turnHits],
         isSkeechPossible: this.isSkeechPossible,
         skeechSuccess: this.skeechSuccess,
-        wildcardHit: this.wildcardHit
+        wildcardHit: this.wildcardHit,
+        phase: this.phase,
+        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+        suddenDeathRound: this.suddenDeathRound
       };
       
       this.matchControls.sendRollResult(this.myRollResult);
@@ -673,7 +1054,10 @@ class Skeech {
         turnHits: [...this.turnHits],
         isSkeechPossible: this.isSkeechPossible,
         skeechSuccess: this.skeechSuccess,
-        wildcardHit: this.wildcardHit
+        wildcardHit: this.wildcardHit,
+        phase: this.phase,
+        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+        suddenDeathRound: this.suddenDeathRound
       };
       
       this.matchControls.sendRollResult(this.myRollResult);
@@ -703,6 +1087,52 @@ class Skeech {
   }
 
   private handleTurnTransition() {
+    // Check if this is the end of retribution phase
+    if (this.phase === 'retribution') {
+      const wasRetribution = true;
+      this.endRetributionPhase();
+      // Send final game state to passive player after retribution ends      
+      this.myRollResult.gameState = {
+        scores: [this.scores[0], this.scores[1]],
+        ballsLeft: this.ballsLeft,
+        currentPlayer: this.currentPlayer,
+        round: this.round,
+        turnHits: [...this.turnHits],
+        isSkeechPossible: this.isSkeechPossible,
+        skeechSuccess: this.skeechSuccess,
+        wildcardHit: this.wildcardHit,
+        phase: this.phase,
+        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+        suddenDeathRound: this.suddenDeathRound
+      };
+      this.matchControls.sendRollResult(this.myRollResult);      
+      return;
+    }
+
+    // Check if this is during sudden death
+    if (this.phase === 'sudden_death') {
+      this.handleSuddenDeathTransition();
+
+      // Send updated game state to passive player during sudden death transitions
+      if (this.isMultiplayer) {
+        this.myRollResult.gameState = {
+          scores: [this.scores[0], this.scores[1]],
+          ballsLeft: this.ballsLeft,
+          currentPlayer: this.currentPlayer,
+          round: this.round,
+          turnHits: [...this.turnHits],
+          isSkeechPossible: this.isSkeechPossible,
+          skeechSuccess: this.skeechSuccess,
+          wildcardHit: this.wildcardHit,
+          phase: this.phase,
+          suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+          suddenDeathRound: this.suddenDeathRound
+        };
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
+      return;
+    }
+
     this.turnHasFailed = false;
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
@@ -710,7 +1140,7 @@ class Skeech {
     this.turnHits = [];
 
     this.renderer.resetTrackers();
-    
+
     if (this.isMultiplayer) {
       // In multiplayer: switch between player 0 and player 1
       const wasPlayer0Turn = this.currentPlayer === 0;
@@ -722,6 +1152,7 @@ class Skeech {
         // If I'm the guest, I'm player 0, so when it's player 1's turn, it's NOT my turn
         this.isMyTurn = this.isHost;
         this.ballsLeft = this.ballsPerTurn;
+        BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
         const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
       } else {
         // Player 1 (host) finished, round is complete - start new round with Player 0 (guest)
@@ -729,6 +1160,7 @@ class Skeech {
         this.round += 1;
         this.isMyTurn = !this.isHost;
         this.ballsLeft = this.ballsPerTurn;
+        BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
         this.renderer.round = this.round;
         const p0Name = this.isHost ? this.opponent?.userName : this.currentUser?.userName;
         this.physics.jitterTilt();
@@ -738,6 +1170,7 @@ class Skeech {
       const isP1Turn = this.players === 2 && this.currentPlayer === 0;
       this.currentPlayer = isP1Turn ? 1 : 0;
       this.ballsLeft = this.ballsPerTurn;
+      BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, true);
       if (!isP1Turn) {          
         this.round += 1;
         this.renderer.round = this.round;          
@@ -912,10 +1345,11 @@ class Skeech {
     this.matchControls.sendRollInput(rollInput);
   }
 
-  resetGame() {   
+  resetGame() {
 
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;
+    BallsLeftValidator.validateGameStart(this.ballsLeft);
     this.turnHits = [];
     this.turnHasFailed = false;
     this.isSkeechPossible = false;
@@ -982,10 +1416,19 @@ class Skeech {
     }
   }
 
-  returnToLobby() {
+  async returnToLobby() {
     if (this.isMultiplayer) {
-      this.lobbyManager.leaveLobby();      
-    } 
+      // Close the match room first
+      if (this.matchControls) {
+        await this.matchControls.close();
+        this.matchControls = null;
+      }
+
+      // Update mode to waiting and reset multiplayer state
+      await this.lobbyManager.updateMode('waiting');
+      this.isMultiplayer = false;
+      this.players = 1;
+    }
     this.renderer.hideLobby();
     this.renderer.showLobby(this.lobbyManager.getList());
   }
