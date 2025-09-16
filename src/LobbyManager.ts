@@ -71,6 +71,7 @@ export class LobbyManager {
       const peers = Object.values(state).flat();//.filter(p => p.userId !== "0"); // user.id);
       // we don't want to show the lobby if we're in a game room!      
       const me = this.getSelf();
+      console.log("my mode: " + me?.mode);
       if(me?.mode === "waiting") this.handlers.showLobby?.(peers);
     })
       .on('broadcast', { event: 'lobby' }, ({ payload }) => {

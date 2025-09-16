@@ -24,10 +24,13 @@ export type RendererHandlers = {
   startTimer?: () => void;   // start countdown for the current ball
   pauseTimer?: () => void;   // pause during modals
   resumeTimer?: () => void;  // resume when modal closes
-    // Lobby actions
+  // Lobby actions
   lobbyInvite?: (user: PresenceMeta) => void;  // when Invite clicked with a selected user
   lobbySolo?: () => void;                      // when Solo Game is chosen
-  // input is grouped so we don’t clutter
+  // End-game actions
+  requestRematch?: () => void;                 // when Rematch button is clicked
+  returnToLobby?: () => void;                  // when Return to Lobby button is clicked
+  // input is grouped so we don't clutter
   input?: {
     down?: (p: {x:number;y:number}, time: number) => void;
     move?: (p: {x:number;y:number}, time: number) => void;
@@ -1197,28 +1200,97 @@ export class Renderer {
     }
   }
 
-  public endGame(winner: IUser) {
-    this.ensureWinOverlay();
+  public endGame(winner: IUser | { userId: string; userName: string }, loser?: IUser | { userId: string; userName: string } | null, scores?: [number, number], currentUser?: IUser) {
+    this.ensureWinOverlay(winner, loser, scores, currentUser);
     this.showOverlay();
   }
 
-  private ensureWinOverlay() {    
+  private ensureWinOverlay(winner: IUser | { userId: string; userName: string }, loser?: IUser | { userId: string; userName: string } | null, scores?: [number, number], currentUser?: IUser) {
+    const winnerId = 'userId' in winner ? winner.userId : winner.id;
+    const isWinner = currentUser?.id === winnerId;
+    const isMultiplayer = loser !== undefined && loser !== null;
+
+    // Map scores correctly - scores array is [player0Score, player1Score]
+    // We need to figure out which player won and map scores accordingly
+    const winnerScore = 21; // Winner always has 21 (hit target)
+    const loserScore = isMultiplayer && scores ? (scores[0] === 21 ? scores[1] : scores[0]) : 0;
+
+    const title = isWinner ? 'Victory!' : 'Game Over';
+    const subtitle = isWinner
+      ? (isMultiplayer ? `You beat ${loser?.userName}!` : 'You hit 21!')
+      : `${winner.userName} wins!`;
+
+    const scoreDisplay = isMultiplayer
+      ? `<div style="margin:12px 0;color:#ccc;font-size:14px">
+           ${winner.userName}: ${winnerScore} - ${loser!.userName}: ${loserScore}
+         </div>`
+      : '';
+
     this.overlay.innerHTML = `
-      <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-        <div id="ovText" style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff">Congrats!</div>
-        <div id="ovSub" style="opacity:.85;margin-bottom:14px">You hit 21, Game over!</div>
-        <button id="ovBtn" class="skeech-btn" style="width:auto">Play again</button>
+      <div style="background:#111;padding:24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
+        <div id="ovText" style="font-weight:700;font-size:24px;margin-bottom:8px;color:${isWinner ? '#4CAF50' : '#ff6b6b'}">${title}</div>
+        <div id="ovSub" style="opacity:.85;margin-bottom:8px;font-size:16px">${subtitle}</div>
+        ${scoreDisplay}
+        <div style="display:flex;gap:12px;justify-content:center;margin-top:20px">
+          ${isMultiplayer ? '<button id="rematchBtn" class="skeech-btn" style="width:auto">Rematch</button>' : ''}
+          <button id="playAgainBtn" class="skeech-btn" style="width:auto">${isMultiplayer ? 'New Game' : 'Play Again'}</button>
+          ${isMultiplayer ? '<button id="lobbyBtn" class="skeech-btn" style="width:auto;background:#666">Return to Lobby</button>' : ''}
+        </div>
       </div>`;
-    const btn = this.overlay.querySelector<HTMLButtonElement>('#ovBtn')!;
-    btn.onclick = () => { this.overlay.style.display = 'none'; this.handlers.resetGame?.(); };    
+
+    this.setupEndGameButtons(isMultiplayer);
+  }
+
+  private setupEndGameButtons(isMultiplayer: boolean) {
+    const playAgainBtn = this.overlay.querySelector<HTMLButtonElement>('#playAgainBtn')!;
+    playAgainBtn.onclick = () => {
+      this.overlay.style.display = 'none';
+      this.handlers.resetGame?.();
+    };
+
+    if (isMultiplayer) {
+      playAgainBtn.style.display = 'none';
+      const rematchBtn = this.overlay.querySelector<HTMLButtonElement>('#rematchBtn');
+      const lobbyBtn = this.overlay.querySelector<HTMLButtonElement>('#lobbyBtn');
+
+      if (rematchBtn) {
+        rematchBtn.onclick = () => {
+          this.overlay.style.display = 'none';
+          this.handlers.requestRematch?.();
+        };
+      }
+
+      if (lobbyBtn) {
+        lobbyBtn.onclick = () => {
+          this.overlay.style.display = 'none';
+          this.handlers.returnToLobby?.();
+        };
+      }
+    }
   }
 
   showOverlay(msg?: string, buttonText?: string, overlayButtonHandler?: ()=>void) {
     if (!document.body.contains(this.overlay)) document.body.appendChild(this.overlay);
+
+    // If we're trying to show a custom overlay but the current HTML doesn't have the expected structure,
+    // rebuild it with the standard overlay structure
+    if (msg || buttonText) {
+      const existingBtn = this.overlay.querySelector<HTMLButtonElement>('#ovBtn');
+      if (!existingBtn) {
+        // Rebuild the overlay with the standard structure
+        this.overlay.innerHTML = `
+          <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
+            <div id="ovText" style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff"></div>
+            <div id="ovSub" style="opacity:.85;margin-bottom:14px"></div>
+            <button id="ovBtn" class="skeech-btn" style="width:auto">OK</button>
+          </div>`;
+      }
+    }
+
     if(msg) {
       const txt = this.overlay.querySelector<HTMLDivElement>('#ovText')!;
       txt.textContent = msg;
-    }    
+    }
     if(buttonText) {
       const btn = this.overlay.querySelector<HTMLButtonElement>('#ovBtn')!;
       btn.textContent = buttonText;
@@ -1258,21 +1330,48 @@ export class Renderer {
 
   /** Show lobby and hide the board grid */
   public showLobby(users: PresenceMeta[]) {
-    // hide board root grid, show lobby
+    // Defensive guard: Ensure lobby and board are mutually exclusive
+    console.log('showLobby');
     const root = document.getElementById('skeech-root');
     if (root) root.style.display = 'none';
+
+    if (!document.getElementById('skeech-lobby')) {
+      this.buildDOM();
+    }
     this.lobbyRoot.style.display = 'block';
+
+    // Double-check board is hidden after showing lobby
+    if (root && root.style.display !== 'none') {
+      root.style.display = 'none';
+    }
+
     this.renderLobbyList(users);
   }
 
   /** Hide lobby and show the board grid */
   public hideLobby() {
+    // Defensive guard: Ensure lobby and board are mutually exclusive
     this.lobbyRoot.style.display = 'none';
+
+    // Double-check lobby is hidden before showing board
+    if (this.lobbyRoot.style.display !== 'none') {
+      this.lobbyRoot.style.display = 'none';
+    }
+
     this.buildBoard();
+
+    // Ensure board is visible after hiding lobby
+    const root = document.getElementById('skeech-root');
+    if (root) {
+      root.style.display = 'grid';
+    }
     this.showBoard();    
   }
 
   public showBoard() {
+    // Defensive guard: Ensure lobby and board are mutually exclusive
+    this.lobbyRoot.style.display = 'none';
+
     const el = document.getElementById('skeech-root');
     if (el) {
       el.style.display = 'grid';

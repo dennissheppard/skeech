@@ -167,6 +167,8 @@ class Skeech {
       startTimer: () => { if (ROLL_TIMER_ENABLED) this.setRollDeadline(); },     // start on first touch
       pauseTimer: () => { if (ROLL_TIMER_ENABLED) this.rollDeadline = 0; },  // simplest pause: clear deadline
       resumeTimer: () => { if (ROLL_TIMER_ENABLED && !this.ball.rolling) this.setRollDeadline(); },
+      requestRematch: () => this.requestRematch(),
+      returnToLobby: () => this.returnToLobby(),
       input: {
         down: (p, t) => this.onDownFromRenderer(p, t),
         move: (p, t) => this.onMoveFromRenderer(p, t),
@@ -196,7 +198,13 @@ class Skeech {
       },
       onOpponentRollResult: (rollResult: RollResult) => {
         // Store the opponent's result for comparison, but let local physics complete
-        if (this.isMultiplayer && !this.isMyTurn) {
+
+        // Always check for game end in multiplayer regardless of whose turn it is
+        const gameEnded = rollResult.gameState.skeechSuccess ||
+                         rollResult.gameState.scores[0] >= this.target ||
+                         rollResult.gameState.scores[1] >= this.target;
+
+        if (gameEnded || !this.isMyTurn) {
           this.opponentRollResult = rollResult;          
           // Don't interrupt local physics - let it complete naturally
           // The local physics callbacks will check and sync with this result
@@ -223,10 +231,26 @@ class Skeech {
           // Update turn flags
           this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
           
+          // Check for game end conditions after state sync
+          if (this.skeechSuccess || this.scores[0] >= this.target || this.scores[1] >= this.target) {
+            this.phase = 'over';
+            // Determine winner and loser
+            const winner = this.skeechSuccess
+              ? (this.currentPlayer === 0 ? this.player1 : this.player2)
+              : (this.scores[0] >= this.target ? this.player1 : this.player2);
+            const loser = winner === this.player1 ? this.player2 : this.player1;
+
+            // Show end game dialog for both players
+            setTimeout(() => {
+              this.renderer.endGame(winner!, loser!, [this.scores[0], this.scores[1]], this.currentUser);
+            }, this.skeechSuccess ? 1000 : 0);
+            return;
+          }
+
           // Update UI with current state
           this.renderer.ballsLeft = this.ballsLeft;
           this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
-          
+
           // Reset ball after every opponent roll (not just turn ends)
           this.resetBall();
           
@@ -332,10 +356,13 @@ class Skeech {
 
   async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
     this.renderer.hideLobby();
-    
+
+    // Reset game state for fresh start (important for rematches)
+    this.resetGame();
+
     // Set user mode to 'in_match' for presence detection
     await this.lobbyManager.updateMode('in_match');
-    
+
     // Initialize multiplayer state
     this.isMultiplayer = true;
     this.players = 2;
@@ -490,12 +517,29 @@ class Skeech {
         this.scores[this.currentPlayer] = this.target; // auto-set to 21
         this.phase = 'over';
 
+        // Send final roll result to notify passive player of game end
+        if (this.isMultiplayer) {
+          this.myRollResult.gameState = {
+            scores: [this.scores[0], this.scores[1]],
+            ballsLeft: this.ballsLeft,
+            currentPlayer: this.currentPlayer,
+            round: this.round,
+            turnHits: [...this.turnHits],
+            isSkeechPossible: this.isSkeechPossible,
+            skeechSuccess: this.skeechSuccess,
+            wildcardHit: this.wildcardHit
+          };
+          this.matchControls.sendRollResult(this.myRollResult);
+        }
+
         this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
+        // Delay for skeech wins to let the animation play
         setTimeout(() => {
             this.finishGameSave();
             const winner = this.currentUser;
-            this.renderer.endGame(winner);        
+            const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
+            this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
         }, 2000);
         return;
       }
@@ -505,11 +549,29 @@ class Skeech {
       this.scores[this.currentPlayer] = this.bustTo;      
     }
 
-    if (this.scores[this.currentPlayer] === this.target) { 
+    if (this.scores[this.currentPlayer] === this.target) {
       this.phase = 'over';
+
+      // Send final roll result to notify passive player of game end
+      if (this.isMultiplayer) {
+        this.myRollResult.gameState = {
+          scores: [this.scores[0], this.scores[1]],
+          ballsLeft: this.ballsLeft,
+          currentPlayer: this.currentPlayer,
+          round: this.round,
+          turnHits: [...this.turnHits],
+          isSkeechPossible: this.isSkeechPossible,
+          skeechSuccess: this.skeechSuccess,
+          wildcardHit: this.wildcardHit
+        };
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
+
       this.finishGameSave();
       const winner = this.currentUser;
-      this.renderer.endGame(winner);
+      const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
+      // No delay for regular wins - show dialog immediately
+      this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
     }
 
     this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
@@ -861,14 +923,71 @@ class Skeech {
     this.wildcardHit = null;
     this.phase = 'normal';
     this.rollsThisGame = 0;
-    this.skeechOccurredThisGame = false;    
+    this.skeechOccurredThisGame = false;
+
+    // Reset multiplayer state that might interfere with ball physics
+    this.opponentRollResult = null as any;
+    this.opponentReady = false;
+
     this.resetBall();
     this.physics.resetTilt();
     this.physics.jitterTilt();
     this.setRollDeadline();
     this.renderer.round = 1;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players);
+    this.renderer.ballsLeft = this.ballsLeft; // Ensure renderer shows correct balls left
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
     this.renderer.resize();
+  }
+
+  requestRematch() {
+    if (this.players === 1) {
+      // For solo games, just reset the game
+      this.resetGame();
+    } else {
+      // For multiplayer, reuse the invite logic to send a rematch request
+      const opponent = this.currentUser.id === this.player1?.userId ? this.player2 : this.player1;
+      if (!opponent) {
+        console.error("Cannot request rematch, opponent not found.");
+        return;
+      }
+
+      const from = { userId: this.currentUser?.id, userName: this.currentUser?.userName };
+      const to = { userId: opponent.userId, userName: opponent.userName };
+
+      if (!from.userId || !from.userName) {
+        console.error("Cannot send rematch request, current user is not defined.");
+        return;
+      }
+
+      // Send rematch invitation (reusing the invite system)
+      this.lobbyManager.sendInvite({
+        kind: 'invite',
+        matchId: v4(),
+        from: from,
+        to: to
+      });
+
+      // Show waiting overlay with rematch-specific messaging
+      this.renderer.showOverlay(`Requesting rematch with ${opponent.userName}...`, "Cancel", () => {
+        // Send cancellation message
+        this.lobbyManager.sendInvite({
+          kind: 'invite_cancel',
+          from: from,
+          to: to
+        });
+        // Cancel and return to lobby
+        this.renderer.hideOverlay();
+        this.returnToLobby();
+      });
+    }
+  }
+
+  returnToLobby() {
+    if (this.isMultiplayer) {
+      this.lobbyManager.leaveLobby();      
+    } 
+    this.renderer.hideLobby();
+    this.renderer.showLobby(this.lobbyManager.getList());
   }
 
   resetBall() {    
