@@ -271,7 +271,7 @@ class Skeech {
               }
 
               // Update UI for all players in retribution
-              this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+              this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
             }
           }
           if (rollResult.gameState.suddenDeathScores) {
@@ -389,7 +389,7 @@ class Skeech {
           if (shouldNotify) {
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
             this.renderer.ballsLeft = this.ballsLeft;
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
             this.resetBall(); // CRITICAL: Reset ball for new turn (size, position, etc.)
             
             const playerName = this.currentUser.userName;
@@ -477,7 +477,7 @@ class Skeech {
     this.renderer.buildDOM();
     const ballRefFromRenderer = this.renderer['ball'];
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players);
   }
   
   matchControls: any = null;
@@ -514,7 +514,7 @@ class Skeech {
     this.matchControls = await this.lobbyManager.startMatch(matchId);
     
     // Update HUD to show turn status
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players);
     
     // Show initial turn notification modal
     const firstPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -530,6 +530,10 @@ class Skeech {
 
     });
   }
+  private getDisplayScores(): number[] {
+    return this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
+  }
+
   // Core physics + rules
   update(dt: number) {
     const now = performance.now();
@@ -593,7 +597,7 @@ class Skeech {
         if (sec !== this.lastRemainSec) {
           this.lastRemainSec = sec;
           if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
           }
         }
         if (remain <= 0) { 
@@ -696,7 +700,7 @@ class Skeech {
           this.matchControls.sendRollResult(this.myRollResult);
         }
 
-        this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
         return;
       }
     }
@@ -763,7 +767,7 @@ class Skeech {
       }
     }
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
   }
 
   private startRetributionPhase() {
@@ -793,7 +797,7 @@ class Skeech {
 
     // Update UI to show retribution phase
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
     // Show retribution notification
     const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -858,11 +862,12 @@ class Skeech {
     // Reset sudden death scores for this round
     this.suddenDeathScores = [0, 0];
 
-    // Start with player 0 (host)
+    // Start with player 0 (guest)
     this.currentPlayer = 0;
 
     // Update turn flags for multiplayer BEFORE setting ballsLeft
-    this.isMyTurn = (this.isHost && this.currentPlayer === 0) || (!this.isHost && this.currentPlayer === 1);
+    // Player 0 is the guest. If I am not the host, it is my turn.
+    this.isMyTurn = !this.isHost;
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.ballsLeft = this.ballsPerTurn;
@@ -880,7 +885,7 @@ class Skeech {
 
     // Update UI to show sudden death
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.suddenDeathScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
     // Show sudden death notification
     const currentPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -918,7 +923,7 @@ class Skeech {
 
       // Update UI
       this.renderer.ballsLeft = this.ballsLeft;
-      this.renderer.updateHUD(this.currentPlayer, this.suddenDeathScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
       // Show notification for Player 1's turn
       const player1Name = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -1099,7 +1104,7 @@ class Skeech {
         }
       }
     }
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
   }
 
   private handleTurnTransition() {
@@ -1199,7 +1204,7 @@ class Skeech {
     
     // Update renderer's ball count before updating HUD
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
     
     // Reset ball for new turn/round
     this.resetBall();
@@ -1387,7 +1392,7 @@ class Skeech {
     this.setRollDeadline();
     this.renderer.round = 1;
     this.renderer.ballsLeft = this.ballsLeft; // Ensure renderer shows correct balls left
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
     this.renderer.resize();
   }
 
