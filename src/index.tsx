@@ -1,12 +1,11 @@
 import { v4 } from 'uuid';
-
 import { createRepo, type RepoAsync, rememberUserLocal, forgetUserLocal, getRememberedName } from "./repoToggle";
-import { IUser, IGame } from "./IUser";
+import { IUser, IGame, uuid } from "./IUser";
 import { LocalRepo } from "./LocalRepo";         
 import { isSkeechTurn, getSkeechWildcard } from "./rulesManager";
 import { recalcAverages } from "./statsManager";
 import { BoardModel } from './BoardModel';
-import { Renderer, HUDState } from './Renderer';
+import { Renderer } from './Renderer';
 import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
@@ -16,8 +15,6 @@ import { WorldSpace } from './WorldSpace';
 sw.register();
 
 export {};
-
-export function uuid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
 
 // Config toggles
 const ROLL_TIMER_ENABLED = false; // Set to true to enable 10s roll timer, false to disable for testing
@@ -60,9 +57,10 @@ class Skeech {
 
   // Per-turn bookkeeping
   turnHits: number[] = [];
-  isSkeechPossible = false;
-  skeechSuccess = false;
-  turnHasFailed = false; // Track if any ball has ditched/stopped this turn
+  turnHasFailed = false; // If true, a skeech is impossible this turn
+  isSkeechPossible = false; // True if skeech is possible this turn
+  skeechSuccess = false; // True if a skeech was just achieved
+  wildcardHit: number | null = null;
   rollsThisGame = 0;
   skeechOccurredThisGame = false;
 
@@ -102,15 +100,6 @@ class Skeech {
       }
   };
   opponentRollResult!: RollResult;
-
-  private getHUDState(): HUDState {
-      return {
-          turnHits: this.turnHits,
-          isSkeechPossible: !this.turnHasFailed,
-          isSkeechSuccess: this.skeechSuccess,
-          wildcardHit: this.wildcardHit,
-      };
-  }
 
   async init() {
     this.renderer.setHandlers({
@@ -219,13 +208,24 @@ class Skeech {
           this.round = rollResult.gameState.round;
           this.turnHits = [...rollResult.gameState.turnHits];
           this.renderer.round = this.round;
+
+          // Sync skeech-related state
+          if (rollResult.gameState.isSkeechPossible !== undefined) {
+            this.isSkeechPossible = rollResult.gameState.isSkeechPossible;
+          }
+          if (rollResult.gameState.skeechSuccess !== undefined) {
+            this.skeechSuccess = rollResult.gameState.skeechSuccess;
+          }
+          if (rollResult.gameState.wildcardHit !== undefined) {
+            this.wildcardHit = rollResult.gameState.wildcardHit;
+          }
           
           // Update turn flags
           this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
           
           // Update UI with current state
           this.renderer.ballsLeft = this.ballsLeft;
-          this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+          this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
           
           // Reset ball after every opponent roll (not just turn ends)
           this.resetBall();
@@ -237,7 +237,7 @@ class Skeech {
           if (shouldNotify) {
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
             this.renderer.ballsLeft = this.ballsLeft;
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
             this.resetBall(); // CRITICAL: Reset ball for new turn (size, position, etc.)
             
             const playerName = this.currentUser.userName;
@@ -325,7 +325,7 @@ class Skeech {
     this.renderer.buildDOM();
     const ballRefFromRenderer = this.renderer['ball'];
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.currentUser.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players);
   }
   
   matchControls: any = null;
@@ -358,7 +358,7 @@ class Skeech {
     this.matchControls = await this.lobbyManager.startMatch(matchId);
     
     // Update HUD to show turn status
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1.userName, this.player2.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players);
     
     // Show initial turn notification modal
     const firstPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -394,18 +394,14 @@ class Skeech {
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {      
       onDitch: () => {
-        console.log('[DEBUG] DITCH - Before:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible, turnHits: this.turnHits });
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
-        console.log('[DEBUG] DITCH - After:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
         this.myRollResult.result = 'ditch';
         this.nextBall();
       },
       onStopped: () => {
-        console.log('[DEBUG] STOP - Before:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible, turnHits: this.turnHits });
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
-        console.log('[DEBUG] STOP - After:', { turnHasFailed: this.turnHasFailed, isSkeechPossible: this.isSkeechPossible });
         this.myRollResult.result = 'stop';
         this.nextBall();
       },
@@ -443,7 +439,7 @@ class Skeech {
         if (sec !== this.lastRemainSec) {
           this.lastRemainSec = sec;
           if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+            this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
           }
         }
         if (remain <= 0) { 
@@ -467,6 +463,25 @@ class Skeech {
     this.scores[this.currentPlayer] += pts;
     this.turnHits.push(pts);
 
+    // Set skeech possible if this is the first ball and it scored and no balls have failed
+    if (this.turnHits.length === 1 && pts > 0 && !this.turnHasFailed) {
+      this.isSkeechPossible = true;
+    }
+
+    // Check for duplicate hits to light up wildcard during the turn
+    this.updateWildcardDuringTurn();
+
+    // Check for triple duplicate failure (e.g., 1,1,1)
+    const counts = new Map<number, number>();
+    for (const hit of this.turnHits) {
+      counts.set(hit, (counts.get(hit) || 0) + 1);
+    }
+    const hasTripleDuplicate = Array.from(counts.values()).some(count => count >= 3);
+    if (hasTripleDuplicate) {
+      this.isSkeechPossible = false;
+      this.wildcardHit = null;
+    }
+
     if (isSkeechTurn(this.turnHits)) {
       if (!this.skeechOccurredThisGame) {
         this.skeechSuccess = true;
@@ -475,7 +490,7 @@ class Skeech {
         this.scores[this.currentPlayer] = this.target; // auto-set to 21
         this.phase = 'over';
 
-        this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+        this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
 
         setTimeout(() => {
             this.finishGameSave();
@@ -497,9 +512,40 @@ class Skeech {
       this.renderer.endGame(winner);
     }
 
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
   }
-  
+
+  private updateWildcardDuringTurn() {
+    if (this.turnHits.length < 2) {
+      this.wildcardHit = null;
+      return;
+    }
+
+    const counts = new Map<number, number>();
+    for (const hit of this.turnHits) {
+      counts.set(hit, (counts.get(hit) || 0) + 1);
+    }
+
+    // Find the first duplicate
+    for (const [value, count] of Array.from(counts.entries())) {
+      if (count >= 2) {
+        this.wildcardHit = value;
+        return;
+      }
+    }
+
+    // If no duplicates but we have a non-skeech hole (not 1, 3, or 5), that becomes the wildcard
+    const required = new Set([1, 3, 5]);
+    for (const hit of this.turnHits) {
+      if (!required.has(hit)) {
+        this.wildcardHit = hit;
+        return;
+      }
+    }
+
+    this.wildcardHit = null;
+  }
+
   // End of ball / turn handling
   nextBall() {
     this.ballsLeft--;
@@ -539,7 +585,10 @@ class Skeech {
         ballsLeft: this.ballsLeft,
         currentPlayer: this.currentPlayer,
         round: this.round,
-        turnHits: [...this.turnHits]
+        turnHits: [...this.turnHits],
+        isSkeechPossible: this.isSkeechPossible,
+        skeechSuccess: this.skeechSuccess,
+        wildcardHit: this.wildcardHit
       };
       
       this.matchControls.sendRollResult(this.myRollResult);
@@ -559,7 +608,10 @@ class Skeech {
         ballsLeft: this.ballsLeft,
         currentPlayer: this.currentPlayer,
         round: this.round,
-        turnHits: [...this.turnHits]
+        turnHits: [...this.turnHits],
+        isSkeechPossible: this.isSkeechPossible,
+        skeechSuccess: this.skeechSuccess,
+        wildcardHit: this.wildcardHit
       };
       
       this.matchControls.sendRollResult(this.myRollResult);
@@ -585,15 +637,17 @@ class Skeech {
         }
       }
     }
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
   }
 
   private handleTurnTransition() {
+    this.turnHasFailed = false;
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
     this.wildcardHit = null;
     this.turnHits = [];
-    this.turnHasFailed = false;
+
+    this.renderer.resetTrackers();
     
     if (this.isMultiplayer) {
       // In multiplayer: switch between player 0 and player 1
@@ -632,7 +686,7 @@ class Skeech {
     
     // Update renderer's ball count before updating HUD
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.player1?.userName, this.player2?.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players);
     
     // Reset ball for new turn/round
     this.resetBall();
@@ -813,7 +867,7 @@ class Skeech {
     this.physics.jitterTilt();
     this.setRollDeadline();
     this.renderer.round = 1;
-    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.currentUser.userName);
+    this.renderer.updateHUD(this.currentPlayer, this.scores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players);
     this.renderer.resize();
   }
 

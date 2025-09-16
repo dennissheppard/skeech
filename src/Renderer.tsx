@@ -39,10 +39,7 @@ export class Renderer {
   currentUser: IUser | null;
   players: number;
   canvas!: HTMLCanvasElement;
-  // hud!: HTMLDivElement;      // scores under the board
-  // statusEl removed - no longer using status text
-  overlay!: HTMLDivElement;  // end-of-game modal
-  // status property removed - no longer using status text
+  overlay!: HTMLDivElement;
   ball: { pos:Vec; vel:Vec; r:number; spin:number; rolling:boolean };
   ballsLeft: number;
   baseBallR = 10; // starting ball size
@@ -50,17 +47,10 @@ export class Renderer {
   raf = 0;
   world!: WorldSpace;
   private lastTime = 0;
-  // ---------------------------
-  // Canvas & UI
-  // ---------------------------
   ctx!: CanvasRenderingContext2D;
   dpr = Math.max(1, (window as any).devicePixelRatio || 1);  
-  
-  // Button references removed - now in dropdown menu
   statsDrawer!: HTMLDivElement;
   statsOpen: boolean = false;
-
-    // Lobby UI refs/state
   private lobbyRoot!: HTMLDivElement;
   private lobbyListEl!: HTMLDivElement;
   private lobbyInviteBtn!: HTMLButtonElement;
@@ -78,14 +68,11 @@ export class Renderer {
     this.floaters.push({ x, y, pts, born: performance.now(), dur: pts===5 ? 900 : 650 });
   }
 
-  // call once, when you create HUD/controls in Renderer (or expose a setter)
   attachStatsDrawer(el: HTMLDivElement) { this.statsDrawer = el; }
 
-  // Skeech will call this to toggle (Renderer decides whether to fetch)
   toggleStats() {
     if (!this.statsOpen) {
       this.statsOpen = true;
-      // ask controller for data; controller will call renderStats()
       this.handlers.requestStats && this.handlers.requestStats();
       if (this.statsDrawer) this.statsDrawer.style.display = 'block';
     } else {
@@ -110,7 +97,6 @@ export class Renderer {
     this.world.playPad        = this.board.playPad;
     this.world.slabHeightRatio= this.board.slabHeightRatio;
     this.board.resize(this.canvas, this.ctx, this.dpr);
-    //this.updateHUD();
   }
 
   private drawFloaters(ctx: CanvasRenderingContext2D, now:number) {
@@ -119,8 +105,8 @@ export class Renderer {
       const t = (now - f.born) / f.dur;
       if (t >= 1) { this.floaters.splice(i,1); continue; }
       const alpha = 1 - t;
-      const dy = -40 * t; // rise up
-      const scale = f.pts===5 ? (1 + 0.15*Math.sin(t*8*Math.PI)) : 1; // subtle flair for +5
+      const dy = -40 * t;
+      const scale = f.pts===5 ? (1 + 0.15*Math.sin(t*8*Math.PI)) : 1;
       ctx.save();
       ctx.globalAlpha = alpha*0.9;
       ctx.fillStyle = "#fff";
@@ -130,7 +116,6 @@ export class Renderer {
       ctx.restore();
     }
   }
-
 
   draw(ctx: CanvasRenderingContext2D, dpr: number, canvas: HTMLCanvasElement, ball: BallView) {
     const { frame, moat, play, slab } = this.board.rects(canvas, dpr);
@@ -178,8 +163,6 @@ export class Renderer {
     ctx.strokeStyle = '#f2ede5'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(play.x + play.w * 0.08, play.y + play.h - 18); ctx.lineTo(play.x + play.w * 0.92, play.y + play.h - 18); ctx.stroke();
 
-    // Ball (metallic) - BACK TO SIMPLE: Direct screen coordinates 
-    // Ball (metallic) - Convert from world coordinates to screen coordinates
     const { play:playW } = this.world.worldRects();
     const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
     const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
@@ -188,7 +171,6 @@ export class Renderer {
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
-    // ...after drawing the ball
     this.drawFloaters(ctx, performance.now());
   }
 
@@ -205,7 +187,6 @@ export class Renderer {
       style.textContent = `
         html, body { height:100%; margin:0; padding:0; background:#111; color:#eee; }
 
-        /* New layout: top bar + side panels with center board */
         #skeech-root {
           width:100vw;
           height:100dvh;
@@ -221,7 +202,6 @@ export class Renderer {
           overflow:hidden;
         }
         
-        /* Top bar spans all columns */
         #skeech-topbar {
           grid-column: 1 / -1;
           grid-row: 1;
@@ -234,15 +214,16 @@ export class Renderer {
           z-index: 100;
         }
         
-        /* Main game area layout */
-        #skeech-left-panel {
-          grid-column: 1;
+        #skeech-left-panel, #skeech-right-panel {
           grid-row: 2;
           background: #0f0f0f;
           display: flex;
           flex-direction: column;
           padding: 8px;
+          gap: 8px;
         }
+        #skeech-left-panel { grid-column: 1; }
+        #skeech-right-panel { grid-column: 3; }
         
         #skeech-center {
           grid-column: 2;
@@ -252,26 +233,7 @@ export class Renderer {
           justify-content: center;
           background: transparent;
         }
-        
-        #skeech-right-panel {
-          grid-column: 3;
-          grid-row: 2;
-          background: #0f0f0f;
-          display: flex;
-          flex-direction: column;
-          padding: 8px;
-        }
 
-        /* Vertical rails – skinny; trim padding so center gets more width */
-        .skeech-rail {
-          display:flex; flex-direction:column; align-items:stretch; gap:8px;
-          width:100%; height:100%; overflow:auto;
-          padding:4px;           /* was 6px */
-          box-sizing:border-box;
-          background:#0f0f0f;
-        }
-
-        /* Top bar elements */
         .topbar-section {
           display: flex;
           align-items: center;
@@ -289,9 +251,7 @@ export class Renderer {
           font-size: 11px;
         }
         
-        .topbar-menu-btn:hover {
-          background: #444;
-        }
+        .topbar-menu-btn:hover { background: #444; }
         
         .topbar-info {
           color: #ccc;
@@ -313,7 +273,6 @@ export class Renderer {
           box-shadow: 0 0 0 1px rgba(255,255,255,0.15) inset;
         }
         
-        /* Menu dropdown */
         .menu-dropdown {
           position: absolute;
           top: 100%;
@@ -327,9 +286,7 @@ export class Renderer {
           min-width: 120px;
         }
         
-        .menu-dropdown.visible {
-          display: block;
-        }
+        .menu-dropdown.visible { display: block; }
         
         .menu-item {
           padding: 8px 12px;
@@ -342,25 +299,15 @@ export class Renderer {
           font-size: 13px;
         }
         
-        .menu-item:hover {
-          background: #333;
-        }
+        .menu-item:hover { background: #333; }
+        .menu-item:first-child { border-radius: 8px 8px 0 0; }
+        .menu-item:last-child { border-radius: 0 0 8px 8px; }
         
-        .menu-item:first-child {
-          border-radius: 8px 8px 0 0;
-        }
-        
-        .menu-item:last-child {
-          border-radius: 0 0 8px 8px;
-        }
-        
-        /* Player cards on side panels */
-        .player-card {
+        .player-card, .abacus-container, .skeech-tracker-card {
           background: rgba(255,255,255,0.06);
           border: 1px solid #333;
           border-radius: 8px;
           padding: 8px;
-          margin-bottom: 12px;
         }
 
         @keyframes rainbow-shimmer {
@@ -375,7 +322,6 @@ export class Renderer {
 
         .player-card.active-turn {
           border-width: 2px;
-          border-style: solid;
           padding: 7px; /* Adjust padding to keep size consistent */
           animation: rainbow-shimmer 3s linear infinite;
         }
@@ -384,15 +330,8 @@ export class Renderer {
             display: none; /* Hidden by default */
             flex-direction: column;
             gap: 4px;
-            background: rgba(255,255,255,0.06);
-            border: 1px solid #333;
-            border-radius: 8px;
-            padding: 8px;
-            margin-bottom: 12px;
         }
-        .skeech-tracker-card.visible {
-            display: flex;
-        }
+        .skeech-tracker-card.visible { display: flex; }
         .skeech-tracker-label {
             font-size: 10px;
             font-weight: bold;
@@ -449,6 +388,93 @@ export class Renderer {
           background: #fff;
           box-shadow: 0 0 10px #fff, 0 0 5px #fff inset;
         }
+
+        /* Progressive brightness levels - slot machine vibes! */
+        .skeech-tracker-hole.lit.dim {
+          background: #888;
+          color: #333;
+          box-shadow: 0 0 5px #888, 0 0 2px #888 inset;
+        }
+
+        .skeech-tracker-hole.lit.bright {
+          background: #fff;
+          color: #111;
+          box-shadow: 0 0 15px #fff, 0 0 8px #fff inset;
+        }
+
+        .skeech-tracker-hole.lit.blazing {
+          background: #fff;
+          color: #111;
+          box-shadow: 0 0 25px #fff, 0 0 15px #fff inset, 0 0 35px rgba(255,255,255,0.8);
+          animation: blazing-pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes blazing-pulse {
+          0%, 100% {
+            box-shadow: 0 0 25px #fff, 0 0 15px #fff inset, 0 0 35px rgba(255,255,255,0.8);
+            transform: scale(1);
+          }
+          50% {
+            box-shadow: 0 0 35px #fff, 0 0 20px #fff inset, 0 0 50px rgba(255,255,255,1);
+            transform: scale(1.05);
+          }
+        }
+
+        /* Anticipation border for next hole */
+        .skeech-tracker-hole.next-up {
+          border: 2px solid #ffd700;
+          animation: anticipation-spin 2s linear infinite;
+          box-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+        }
+
+        @keyframes anticipation-spin {
+          0% {
+            border-color: #ffd700;
+            box-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+          }
+          25% {
+            border-color: #ff6b6b;
+            box-shadow: 0 0 8px rgba(255, 107, 107, 0.6);
+          }
+          50% {
+            border-color: #4ecdc4;
+            box-shadow: 0 0 8px rgba(78, 205, 196, 0.6);
+          }
+          75% {
+            border-color: #45b7d1;
+            box-shadow: 0 0 8px rgba(69, 183, 209, 0.6);
+          }
+          100% {
+            border-color: #ffd700;
+            box-shadow: 0 0 8px rgba(255, 215, 0, 0.6);
+          }
+        }
+
+        /* Jackpot ready state - all holes ready for final one */
+        .skeech-tracker.jackpot-ready .skeech-tracker-hole:not(.lit) {
+          animation: jackpot-anticipation 1s ease-in-out infinite;
+        }
+
+        @keyframes jackpot-anticipation {
+          0%, 100% {
+            border-color: #ffd700;
+            box-shadow: 0 0 10px rgba(255, 215, 0, 0.5);
+          }
+          50% {
+            border-color: #ff6b6b;
+            box-shadow: 0 0 20px rgba(255, 107, 107, 0.8);
+          }
+        }
+
+        @keyframes wildcard-fade {
+          0% { opacity: 0; transform: scale(0.8); }
+          50% { opacity: 0.5; transform: scale(1.1); }
+          100% { opacity: 1; transform: scale(1); }
+        }
+
+        .skeech-tracker-hole.wildcard-animate {
+          animation: wildcard-fade 0.6s ease-out;
+        }
         
         .player-card-title {
           font-size: 11px;
@@ -464,13 +490,8 @@ export class Renderer {
           color: #fff;
         }
         
-        /* Abacus scoring sections */
         .abacus-container {
-          background: rgba(255,255,255,0.04);
-          border: 1px solid #333;
-          border-radius: 8px;
-          padding: 8px;
-          margin-bottom: 8px;
+          margin-bottom: 0;
         }
         
         .abacus-title {
@@ -493,7 +514,6 @@ export class Renderer {
           border:none; border-radius:0; box-shadow:none; overflow:hidden; padding:0; margin:0;
         }
 
-        /* Narrow vertical buttons */
         .skeech-btn {
           width:100%; padding:8px 10px; border-radius:12px;
           background:#222; border:1px solid #444; color:#eee; cursor:pointer;
@@ -501,21 +521,8 @@ export class Renderer {
         }
         .skeech-btn:active { transform:translateY(1px); }
 
-        /* Cards */
         .skeech-card { background:rgba(255,255,255,0.06); border:1px solid #333; border-radius:12px; padding:8px 10px; }
-        /* HUD cards */
-        .skeech-hud-card { padding: 8px 10px; }
-        .skeech-hud-title { font-size: 12px; opacity: .8; letter-spacing: .02em; margin-bottom: 4px; }
-        .skeech-hud-body  { font-size: 14px; line-height: 1.2; }
 
-        /* small dots row inside balls card */
-        .skeech-ball-dots { display: flex; gap: 6px; align-items: center; }
-        .skeech-ball-dot {
-          width: 12px; height: 12px; border-radius: 50%;
-          background: radial-gradient(circle at 30% 30%, #fff 0%, #d0d0d0 30%, #8e8e8e 70%, #5a5a5a 100%);
-          box-shadow: 0 0 0 1px rgba(255,255,255,0.15) inset, 0 0 2px rgba(0,0,0,0.6);
-        }
-          /* Lobby */
         #skeech-lobby {
           position: fixed; inset: 0; display: none;
           background: #0f0f0f; color: #eee;
@@ -896,7 +903,24 @@ export class Renderer {
     } catch (e) { console.error('Self-test failed', e); throw e; }
   }
 
-  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, p1Name?: string, p2Name?: string) {
+  public resetTrackers() {
+    for (let i = 0; i < this.players; i++) {
+        const trackerCard = document.getElementById(`skeech-tracker-card-${i}`);
+        if (!trackerCard) continue;
+
+        trackerCard.classList.remove('visible', 'hiding', 'success');
+        trackerCard.classList.add('hidden');
+
+        // Reset lights
+        trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+        const wildCardEl = trackerCard.querySelector('.hole-wild');
+        if (wildCardEl) {
+            wildCardEl.textContent = '?';
+        }
+    }
+  }
+
+  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number) {
     // Update top bar round info
     const roundInfo = document.getElementById("topbar-round");
     if (roundInfo) {
@@ -926,46 +950,123 @@ export class Renderer {
     }
 
     // --- Update Skeech Trackers ---
-    const trackerCard = document.getElementById(`skeech-tracker-card-${currentPlayer}`);
-    if (!trackerCard) return;
+    // Show the CURRENT PLAYER's tracker under BOTH player HUDs in multiplayer
+    // This way both players can see the active player's skeech potential
+    for (let i = 0; i < 2; i++) {
+        const trackerCard = document.getElementById(`skeech-tracker-card-${i}`);
+        if (!trackerCard) continue;
 
-        const isCurrentPlayer = (currentPlayer === i);
-        const shouldBeVisible = isCurrentPlayer && isSkeechPossible;
-    const isCurrentlyVisible = trackerCard.classList.contains('visible');
+        const isCurrentPlayerTracker = (currentPlayer === i);
+        // Show tracker when skeech is possible and there are hits
+        // In solo: only show current player's tracker
+        // In multiplayer: show both trackers (so both players can see the skeech potential)
+        const players = playerCount ?? this.players; // Use passed playerCount or fallback to this.players
+        const shouldBeVisible = isSkeechPossible && turnHits.length > 0 && (
+            (players === 1 && isCurrentPlayerTracker) || // Solo: only current player's tracker
+            (players === 2 && isCurrentPlayerTracker) // Multiplayer: only show current player's tracker (but on both screens)
+        );
 
-    if (isSkeechPossible && turnHits.length > 0) {
-        trackerCard.classList.remove('hidden', 'hiding');
-        trackerCard.classList.add('visible');
 
-        const hits = turnHits;
-        trackerCard.querySelector('.hole-1')?.classList.toggle('lit', hits.includes(1));
-        trackerCard.querySelector('.hole-3')?.classList.toggle('lit', hits.includes(3));
-        trackerCard.querySelector('.hole-5')?.classList.toggle('lit', hits.includes(5));
+        const isCurrentlyVisible = trackerCard.classList.contains('visible');
 
-        const wildCardEl = trackerCard.querySelector('.hole-wild');
-        if (wildCardEl) {
-            if (wildcardHit) {
-                wildCardEl.classList.add('lit');
-                wildCardEl.textContent = wildcardHit.toString();
-            } else {
-                wildCardEl.classList.remove('lit');
-                wildCardEl.textContent = '?';
+        if (shouldBeVisible) {
+            trackerCard.classList.remove('hidden', 'hiding');
+            trackerCard.classList.add('visible');
+
+            const hits = turnHits;
+            const hole1 = trackerCard.querySelector('.hole-1');
+            const hole3 = trackerCard.querySelector('.hole-3');
+            const hole5 = trackerCard.querySelector('.hole-5');
+            const tracker = trackerCard.querySelector('.skeech-tracker');
+
+            // Count total lit holes (including wildcard if present)
+            const requiredHits = [1, 3, 5].filter(val => hits.includes(val));
+            const totalLit = requiredHits.length + (wildcardHit ? 1 : 0);
+
+            // Clear all previous classes
+            [hole1, hole3, hole5].forEach(hole => {
+                hole?.classList.remove('lit', 'dim', 'bright', 'blazing', 'next-up');
+            });
+            tracker?.classList.remove('jackpot-ready');
+
+            // Apply progressive lighting - all lit holes have same brightness based on total progress
+            let brightnessLevel = 'dim';
+            if (totalLit >= 2) brightnessLevel = 'bright';
+            if (totalLit >= 3) brightnessLevel = 'blazing';
+
+            // Light up all hit holes with current brightness level
+            [1, 3, 5].forEach(val => {
+                const hole = trackerCard.querySelector(`.hole-${val}`);
+                if (hits.includes(val)) {
+                    hole?.classList.add('lit', brightnessLevel);
+                }
+            });
+
+            // Only show spinning borders when 3 holes are lit (waiting for the 4th)
+            if (totalLit === 3) {
+                // Add jackpot-ready state for anticipation
+                tracker?.classList.add('jackpot-ready');
+
+                // Find which holes are still unlit and give them the spinning border
+                [1, 3, 5].forEach(val => {
+                    if (!hits.includes(val)) {
+                        const hole = trackerCard.querySelector(`.hole-${val}`);
+                        hole?.classList.add('next-up');
+                    }
+                });
+
+                // Add border to wildcard if no wildcard hit yet
+                if (!wildcardHit) {
+                    const wildCardEl = trackerCard.querySelector('.hole-wild');
+                    wildCardEl?.classList.add('next-up');
+                }
             }
-        }
 
-        if (isSkeechSuccess) {
-            trackerCard.classList.add('success');
-        }
+            const wildCardEl = trackerCard.querySelector('.hole-wild');
+            if (wildCardEl) {
+                // Clear wildcard classes
+                wildCardEl.classList.remove('lit', 'dim', 'bright', 'blazing', 'wildcard-animate');
 
-    } else if (isCurrentlyVisible) {
-        trackerCard.classList.remove('visible');
-        trackerCard.classList.add('hiding');
-        trackerCard.addEventListener('animationend', () => {
-            trackerCard.classList.add('hidden');
-            trackerCard.classList.remove('hiding', 'success');
-            trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
-        }, { once: true });
-        
+                if (wildcardHit) {
+                    const wasQuestion = wildCardEl.textContent === '?';
+                    wildCardEl.textContent = wildcardHit.toString();
+
+                    // Apply same brightness level as other lit holes
+                    wildCardEl.classList.add('lit', brightnessLevel);
+
+                    // Trigger animation if changing from ? to number
+                    if (wasQuestion) {
+                        wildCardEl.classList.remove('wildcard-animate');
+                        // Force reflow to restart animation
+                        void (wildCardEl as HTMLElement).offsetHeight;
+                        wildCardEl.classList.add('wildcard-animate');
+                        // Remove animation class after animation completes
+                        setTimeout(() => {
+                            wildCardEl.classList.remove('wildcard-animate');
+                        }, 600);
+                    }
+                } else {
+                    wildCardEl.textContent = '?';
+                    // If we have 3 required holes, make the wildcard pulsate with anticipation
+                    if (totalLit === 3) {
+                        // This is handled by the jackpot-ready class on the tracker
+                    }
+                }
+            }
+
+            if (isSkeechSuccess) {
+                trackerCard.classList.add('success');
+            }
+
+        } else if (isCurrentlyVisible) {
+            trackerCard.classList.remove('visible');
+            trackerCard.classList.add('hiding');
+            trackerCard.addEventListener('animationend', () => {
+                trackerCard.classList.add('hidden');
+                trackerCard.classList.remove('hiding', 'success');
+                trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
+            }, { once: true });
+        }
     }
 
     // Update abacus scores

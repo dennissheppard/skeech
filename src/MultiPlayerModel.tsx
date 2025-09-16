@@ -64,6 +64,9 @@ export type GameStateSync = {
   currentPlayer: number;         // whose turn it is (0 or 1)
   round: number;                 // current round
   turnHits: number[];           // points scored this turn
+  isSkeechPossible?: boolean;    // whether a skeech is possible this turn
+  skeechSuccess?: boolean;       // whether a skeech was just achieved
+  wildcardHit?: number | null;   // wildcard hole value (duplicate or non-standard)
 };
 
 export type ReadyForNext = {
