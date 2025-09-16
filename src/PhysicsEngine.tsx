@@ -37,12 +37,12 @@ export const baseTiltX = -10;      // constant slight left tilt; jittered per ro
 
 export class PhysicsEngine {
   // --- Baseline physics (reset to sane defaults) ---
-  frictionK = 0.35;     // rolling resistance
-  spinK     = 130;      // swipe spin → lateral drift strength
+  frictionK = 0.25;     // rolling resistance
+  spinK     = 230;      // swipe spin → lateral drift strength
   
   tiltX     = baseTiltX;
   stopSpeed = 10;       // stop threshold (px/s)
-  dropSpeed = 260;      // max speed to allow a drop
+  dropSpeed = 350;      // max speed to allow a drop
   speedScale = 1.25;
   amountOfRandomTilt = (Math.random() * 2.4 - 1.2);
 

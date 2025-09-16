@@ -40,6 +40,7 @@ export type RendererHandlers = {
 
 export class Renderer {
   currentUser: IUser | null;
+  isMyTurn: boolean = false;
   players: number;
   canvas!: HTMLCanvasElement;
   overlay!: HTMLDivElement;
@@ -64,6 +65,8 @@ export class Renderer {
 
   private handlers: RendererHandlers = {};
   setHandlers(h: RendererHandlers) { this.handlers = h; }
+
+  setIsMyTurn(isMyTurn: boolean) { this.isMyTurn = isMyTurn; }
   
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
   private addFloater(x:number, y:number, pts:number) {
@@ -561,6 +564,16 @@ export class Renderer {
         }
         .skeech-btn[disabled] { opacity:.5; cursor:not-allowed; }
 
+        .next-ball-btn {
+          width:100%; padding:10px 12px; border-radius:12px;
+          background:#1a4a72; border:1px solid #2d5aa0; color:#fff; cursor:pointer;
+          font-size:14px; font-weight:600; line-height:1.1;
+          margin-top: auto; /* Push to bottom of flex container */
+          transition: background 0.2s ease;
+        }
+        .next-ball-btn:hover { background:#225585; }
+        .next-ball-btn:active { transform:translateY(1px); background:#1a4a72; }
+
         @media (max-width: 500px) {
           #skeech-root {
             grid-template-columns: 90px 1fr 90px; /* Narrower side panels */
@@ -670,7 +683,6 @@ export class Renderer {
     const menuItems = [
       { label: "Stats", handler: () => { this.toggleStats(); this.hideMenu(); } },
       { label: "Reset", handler: () => { this.handlers.resetGame?.(); this.hideMenu(); } },
-      { label: "Next Ball", handler: () => { this.handlers.nextBall?.(); this.hideMenu(); } },
       { label: "Logout", handler: () => { this.handlers.forgetUserLocal?.(); window.location.reload(); } }
     ];
     
@@ -817,7 +829,14 @@ export class Renderer {
 
     const rightSkeechTracker = this.createSkeechTracker(1);
     rightPanel.appendChild(rightSkeechTracker);
-    
+
+    // Next Ball button at bottom of right panel
+    const nextBallButton = document.createElement("button");
+    nextBallButton.textContent = "Next Ball";
+    nextBallButton.className = "next-ball-btn";
+    nextBallButton.onclick = () => this.handlers.nextBall?.();
+    rightPanel.appendChild(nextBallButton);
+
     // Stats drawer (will be shown in modal instead)
     this.statsDrawer = document.createElement("div");
     this.statsDrawer.className = "skeech-card";
@@ -876,6 +895,7 @@ export class Renderer {
   }
 
   private handleDown(e: PointerEvent) {
+    if (!this.isMyTurn) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     if (!this.touchedThisBall) {
@@ -885,11 +905,13 @@ export class Renderer {
     this.handlers.input?.down?.(p, performance.now());
   }
   private handleMove(e: PointerEvent) {
+    if (!this.isMyTurn) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.move?.(p, performance.now());
   }
   private handleUp(e: PointerEvent) {
+    if (!this.isMyTurn) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.up?.(p, performance.now());

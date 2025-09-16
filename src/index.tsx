@@ -131,7 +131,7 @@ class Skeech {
         });
       },
       resetGame: () => this.resetGame(),
-      nextBall: () => this.nextBall(),
+      nextBall: () => this.nextBall('ditch'),
       forgetUserLocal: () => {
         forgetUserLocal();
         this.lobbyManager.leaveLobby();
@@ -222,8 +222,12 @@ class Skeech {
           // as those phases reset ballsLeft to full turn count
           const willBeMyTurn = (this.isHost && rollResult.gameState.currentPlayer === 1) ||
                               (!this.isHost && rollResult.gameState.currentPlayer === 0);
-          const isEnteringSpecialPhase = rollResult.gameState.phase === 'retribution' ||
-                                        rollResult.gameState.phase === 'sudden_death';
+          
+          const previousPhase = this.phase;
+          if (rollResult.gameState.phase) {
+            this.phase = rollResult.gameState.phase;
+          }
+          const isEnteringSpecialPhase = previousPhase !== this.phase && (this.phase === 'retribution' || this.phase === 'sudden_death');
 
           if (!willBeMyTurn && !isEnteringSpecialPhase) {
             this.ballsLeft = rollResult.gameState.ballsLeft;
@@ -241,11 +245,9 @@ class Skeech {
           this.turnHits = [...rollResult.gameState.turnHits];
           this.renderer.round = this.round;
 
-          // Sync phase and sudden death information
-          const previousPhase = this.phase;
-          if (rollResult.gameState.phase) {
-            this.phase = rollResult.gameState.phase;
-          }
+          // Update turn flags
+          this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+          this.renderer.setIsMyTurn(this.isMyTurn);
 
           // Handle phase transitions for passive player
           if (previousPhase !== this.phase) {
@@ -290,9 +292,6 @@ class Skeech {
             this.wildcardHit = rollResult.gameState.wildcardHit;
           }
           
-          // Update turn flags
-          this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
-          
           // Check for game end conditions after state sync - determine phase transitions
           const hasWinCondition = this.skeechSuccess || this.scores[0] >= this.target || this.scores[1] >= this.target;
 
@@ -333,7 +332,7 @@ class Skeech {
 
           // Handle phase transitions when receiving updated state from active player
           const receivedPhase = rollResult.gameState.phase;
-          if (receivedPhase === 'sudden_death' && this.phase !== 'sudden_death') {
+          if (receivedPhase === 'sudden_death' && previousPhase !== 'sudden_death') {
             // Active player determined retribution was a tie -> enter sudden death
             console.log('Passive player: Received sudden death phase, starting sudden death');
             this.startSuddenDeath();
@@ -385,7 +384,7 @@ class Skeech {
           
           // If this is the end of the opponent's turn and it's now my turn, show notification and set up
           const isTurnEnd = this.opponentRollResult.gameState.ballsLeft === this.ballsPerTurn && this.isMyTurn;
-          const shouldNotify = isTurnEnd;
+          const shouldNotify = isTurnEnd && this.phase !== 'retribution' && this.phase !== 'sudden_death';
           
           if (shouldNotify) {
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
@@ -503,6 +502,7 @@ class Skeech {
     // Guest (person who received invite) goes first - guest is player 0
     this.currentPlayer = 0;  // Always start with player 0 (guest)
     this.isMyTurn = !this.isHost;  // If I'm host, it's not my turn; if I'm guest, it is my turn
+    this.renderer.setIsMyTurn(this.isMyTurn);
     
     this.world.setAspect(this.board.aspect);
     this.world.framePad       = this.board.framePad;
@@ -552,14 +552,12 @@ class Skeech {
       onDitch: () => {
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
-        this.myRollResult.result = 'ditch';
-        this.nextBall();
+        this.nextBall('ditch');
       },
       onStopped: () => {
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
-        this.myRollResult.result = 'stop';
-        this.nextBall();
+        this.nextBall('stop');
       },
       onSink: (_cx,_cy,_r, pts) => { 
         this.myRollResult.result = "hole";
@@ -609,9 +607,12 @@ class Skeech {
   }
 
   startSinkHandledByPhysics(pts:number) {
+    const previousPhase = this.phase;
     // mirrors afterSink flow
     if(pts > 0) { this.onScore(pts); } else { this.turnHasFailed = true; }
     this.ball.rolling = false;
+    const phaseChanged = previousPhase !== this.phase;
+    if (phaseChanged && (this.phase === 'retribution' || this.phase === 'over' || this.phase === 'sudden_death')) return;
     this.nextBall();
   }
 
@@ -704,7 +705,26 @@ class Skeech {
       this.scores[this.currentPlayer] = this.bustTo;      
     }
 
-    if (this.scores[this.currentPlayer] === this.target) {
+    if (this.phase === 'retribution' && this.scores[this.currentPlayer] === this.target) {
+      this.endRetributionPhase();
+      this.myRollResult.gameState = {
+        scores: [this.scores[0], this.scores[1]],
+        ballsLeft: this.ballsLeft,
+        currentPlayer: this.currentPlayer,
+        round: this.round,
+        turnHits: [...this.turnHits],
+        isSkeechPossible: this.isSkeechPossible,
+        skeechSuccess: this.skeechSuccess,
+        wildcardHit: this.wildcardHit,
+        phase: this.phase,
+        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
+        suddenDeathRound: this.suddenDeathRound
+      };
+      this.matchControls.sendRollResult(this.myRollResult);
+      return;
+    }
+
+    if (this.phase === 'normal' && this.scores[this.currentPlayer] === this.target) {
       // Check if we should enter retribution phase (multiplayer only)
       if (this.isMultiplayer) {
         this.phase = 'retribution';
@@ -755,6 +775,7 @@ class Skeech {
 
     // Update turn flags for multiplayer BEFORE setting ballsLeft
     this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+    this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.ballsLeft = this.ballsPerTurn;
     BallsLeftValidator.validateRetributionStart(this.ballsLeft, this.isMyTurn);
@@ -842,6 +863,7 @@ class Skeech {
 
     // Update turn flags for multiplayer BEFORE setting ballsLeft
     this.isMyTurn = (this.isHost && this.currentPlayer === 0) || (!this.isHost && this.currentPlayer === 1);
+    this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.ballsLeft = this.ballsPerTurn;
     BallsLeftValidator.validateSuddenDeathStart(this.ballsLeft, this.isMyTurn);
@@ -889,6 +911,7 @@ class Skeech {
 
       // Update turn flags for multiplayer
       this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+      this.renderer.setIsMyTurn(this.isMyTurn);
 
       // Reset ball for next player
       this.resetBall();
@@ -980,9 +1003,15 @@ class Skeech {
   }
 
   // End of ball / turn handling
-  nextBall() {
-    console.log("next ball called!");
+  nextBall(result: RollResult['result'] = 'timeout') {
+    console.log(`next ball called with result: ${result}`);
     console.trace("Next ball, who called? ");
+
+    if (result === 'ditch' || result === 'stop') {
+      this.turnHasFailed = true;
+      this.isSkeechPossible = false;
+    }
+
     this.ballsLeft--;
     BallsLeftValidator.validateAfterBallThrown(
       this.ballsLeft,
@@ -990,23 +1019,10 @@ class Skeech {
       this.phase
     );
     const left = this.ballsLeft;
+    this.myRollResult.result = result;
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
     this.myRollResult.kind = "roll_result";
     this.myRollResult.round = this.round;
-    this.myRollResult = {
-      ballIndex: 0,
-      kind: 'roll_result',
-      round: 0,
-      result: 'timeout',
-      gameState: {
-        scores: [0,0],
-        ballsLeft: 0,
-        currentPlayer: 0,
-        round: 0,
-        turnHits: []
-      }
-
-    };
     if (this.phase === 'over') return;
 
     // Count a roll whenever a ball actually finished its motion or timed out
@@ -1151,6 +1167,7 @@ class Skeech {
         // If I'm the host, I'm player 1, so when it's player 1's turn, it IS my turn
         // If I'm the guest, I'm player 0, so when it's player 1's turn, it's NOT my turn
         this.isMyTurn = this.isHost;
+        this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
         BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
         const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
@@ -1159,6 +1176,7 @@ class Skeech {
         this.currentPlayer = 0;
         this.round += 1;
         this.isMyTurn = !this.isHost;
+        this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
         BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
         this.renderer.round = this.round;
