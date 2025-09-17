@@ -20,6 +20,7 @@ export type RendererHandlers = {
   updateUserPreferences?: (userId: string, prefs: any) => Promise<any>;
   getUserData?: (userId: string) => Promise<any>;
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
+  onUsernameChanged?: (newUsername: string) => void;
   setRollDeadline?: () => void;
   // timer lifecycle
   startTimer?: () => void;   // start countdown for the current ball
@@ -1623,6 +1624,8 @@ export class Renderer {
         this.currentUser.userName = newUsername;
         // Update the display
         this.updateUsernameDisplay(newUsername);
+        // Notify the main app that username changed
+        this.handlers.onUsernameChanged?.(newUsername);
         this.cancelUsernameEdit();
       } else {
         alert('Username update is not available');

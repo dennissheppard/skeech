@@ -135,6 +135,30 @@ class Skeech {
       updateUserData: async (userId: string, userData: Partial<IUser>) => {
         return await this.repo.updateUser(userId, userData);
       },
+      onUsernameChanged: (newUsername: string) => {
+        // Update localStorage so the user stays logged in with the new name
+        if (this.currentUser) {
+          rememberUserLocal(this.currentUser.id, newUsername);
+        }
+
+        // Update lobby presence with new username
+        if (this.lobbyManager) {
+          this.lobbyManager.refreshPresence(); // This will refresh presence with current user data
+        }
+
+        // Update any player HUD elements if in a game
+        if (this.isMultiplayer) {
+          const isPlayer0 = this.isHost;
+          const p1Name = isPlayer0 ? newUsername : this.opponent?.userName;
+          const p2Name = isPlayer0 ? this.opponent?.userName : newUsername;
+          const p1UserId = isPlayer0 ? this.currentUser?.id : this.opponent?.userId;
+          const p2UserId = isPlayer0 ? this.opponent?.userId : this.currentUser?.id;
+          this.renderer.updatePlayerCards(p1Name, p1UserId, p2Name, p2UserId);
+        } else {
+          // Solo game - update player 1 card
+          this.renderer.updatePlayerCards(newUsername, this.currentUser?.id);
+        }
+      },
       lobbyInvite: (target) => {
         // send invite via lobby.broadcast
         const from = { userId: this.currentUser?.id, userName: this.currentUser?.userName };

@@ -254,6 +254,20 @@ export class LobbyManager {
     await this.lobby.track({ ...state, mode });
   }
 
+  async refreshPresence() {
+    // Update presence with current user data (useful when user data changes)
+    if (!this.currentUser) return;
+    const currentState = this.getSelf();
+    await this.lobby.track({
+      userId: this.currentUser.id,
+      userName: this.currentUser.userName,
+      mode: currentState?.mode || 'waiting',
+      wins: this.currentUser.wins,
+      losses: this.currentUser.losses,
+      avgPPR: this.currentUser.avgPPR
+    });
+  }
+
   // /** Call this when leaving lobby or on logout */
   async leaveLobby() {
     try { await this.lobby.untrack(); } catch {}
