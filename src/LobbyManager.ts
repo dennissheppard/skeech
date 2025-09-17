@@ -45,6 +45,7 @@ export class LobbyManager {
   setHandlers(h: LobbyHandlers) { this.handlers = h; }
   buildLobbyList!: (users: PresenceMeta[])=> void;
   isGameHost = false;
+  matchId!: string;
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
@@ -174,6 +175,7 @@ export class LobbyManager {
 
 
   async startMatch(matchId:string) {
+    this.matchId = matchId;
     // mark in-match
     this.lobby.track({
       userId:this.currentUser.id,
@@ -241,7 +243,8 @@ export class LobbyManager {
       close: async () => { 
         try { await room.untrack(); } catch {}
         await room.unsubscribe(); 
-      }
+      },
+      matchId: this.matchId
     };
 
 

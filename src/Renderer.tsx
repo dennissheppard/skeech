@@ -689,59 +689,7 @@ export class Renderer {
     document.body.appendChild(this.lobbyRoot);
 
     // --- Profile Modal ---
-    this.profileRoot = document.createElement('div');
-    this.profileRoot.id = 'skeech-profile';
-    this.profileRoot.innerHTML = `
-      <div class="skeech-profile-wrap">
-        <div class="skeech-profile-header">
-          <div class="skeech-profile-title">Player Profile</div>
-          <button id="profileClose" class="skeech-btn-secondary" style="width:auto">Close</button>
-        </div>
-
-        <div class="skeech-profile-section" id="usernameSection">
-          <h3>Username</h3>
-          <div id="usernameDisplay" style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-            <span id="currentUsername" style="font-size: 16px; font-weight: 500; color: #fff; min-width: 120px;">Loading...</span>
-            <button id="editUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px; display: none;">Edit</button>
-          </div>
-          <div id="usernameEdit" style="display: none; gap: 12px; margin-bottom: 16px;">
-            <input type="text" id="usernameInput" style="flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px;" maxlength="20" placeholder="Enter username">
-            <button id="saveUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
-            <button id="cancelUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Cancel</button>
-          </div>
-        </div>
-        <div class="skeech-profile-section skeech-profile-prefs">
-          <h3>Preferences</h3>
-          <div id="profilePreferences">
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-              <label for="backgroundColorPicker" style="min-width: 140px;">Change background color:</label>
-              <input type="color" id="backgroundColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
-              <button id="saveBackgroundColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
-            </div>
-            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-              <label for="ballColorPicker" style="min-width: 140px;">Change ball color:</label>
-              <input type="color" id="ballColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
-              <button id="saveBallColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
-            </div>
-            <p style="opacity: 0.7; font-style: italic; margin-top: 12px;">More preferences coming soon...</p>
-          </div>
-        </div>
-
-        <div class="skeech-profile-section skeech-profile-content">
-          <h3>Statistics</h3>
-          <div id="profileStats">
-            <!-- Stats will be populated here -->
-          </div>
-        </div>
-      </div>`;
-    document.body.appendChild(this.profileRoot);
-
-    this.profileRoot.querySelector<HTMLButtonElement>('#profileClose')!.onclick = () => this.hideProfileModal();
-    this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor')!.onclick = () => this.saveBackgroundColor();
-    this.profileRoot.querySelector<HTMLButtonElement>('#saveBallColor')!.onclick = () => this.saveBallColor();
-    this.profileRoot.querySelector<HTMLButtonElement>('#editUsernameBtn')!.onclick = () => this.editUsername();
-    this.profileRoot.querySelector<HTMLButtonElement>('#saveUsernameBtn')!.onclick = () => this.saveUsername();
-    this.profileRoot.querySelector<HTMLButtonElement>('#cancelUsernameBtn')!.onclick = () => this.cancelUsernameEdit();
+    this.createProfileModal();
 
     this.lobbyListEl = this.lobbyRoot.querySelector<HTMLDivElement>('#lobbyList')!;
     this.lobbyInviteBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyInvite')!;
@@ -1006,8 +954,15 @@ export class Renderer {
     root.appendChild(centerCol);
     root.appendChild(rightPanel);
 
-    document.body.innerHTML = ""; // clear previous
+    // Remove only the existing game root if it exists, preserve other elements like profile modal
+    const existingRoot = document.getElementById('skeech-root');
+    if (existingRoot) {
+      existingRoot.remove();
+    }
     document.body.appendChild(root);
+
+    // Ensure profile modal still exists after board creation
+    this.ensureProfileModalExists();
     // Context + loop
     const ctx = this.canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D not supported or context unavailable");
@@ -1586,6 +1541,75 @@ export class Renderer {
 
   public hideProfileModal() {
     this.profileRoot.style.display = 'none';
+  }
+
+  private ensureProfileModalExists() {
+    // Check if profile modal exists in DOM, if not, create it
+    if (!document.getElementById('skeech-profile')) {
+      this.createProfileModal();
+    }
+  }
+
+  private createProfileModal() {
+    // Create profile modal if it doesn't exist
+    if (this.profileRoot && document.body.contains(this.profileRoot)) {
+      return; // Already exists
+    }
+
+    this.profileRoot = document.createElement('div');
+    this.profileRoot.id = 'skeech-profile';
+    this.profileRoot.innerHTML = `
+      <div class="skeech-profile-wrap">
+        <div class="skeech-profile-header">
+          <div class="skeech-profile-title">Player Profile</div>
+          <button id="profileClose" class="skeech-btn-secondary" style="width:auto">Close</button>
+        </div>
+
+        <div class="skeech-profile-section" id="usernameSection">
+          <h3>Username</h3>
+          <div id="usernameDisplay" style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+            <span id="currentUsername" style="font-size: 16px; font-weight: 500; color: #fff; min-width: 120px;">Loading...</span>
+            <button id="editUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px; display: none;">Edit</button>
+          </div>
+          <div id="usernameEdit" style="display: none; gap: 12px; margin-bottom: 16px;">
+            <input type="text" id="usernameInput" style="flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px;" maxlength="20" placeholder="Enter username">
+            <button id="saveUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            <button id="cancelUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Cancel</button>
+          </div>
+        </div>
+        <div class="skeech-profile-section skeech-profile-prefs">
+          <h3>Preferences</h3>
+          <div id="profilePreferences">
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+              <label for="backgroundColorPicker" style="min-width: 140px;">Change background color:</label>
+              <input type="color" id="backgroundColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
+              <button id="saveBackgroundColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+              <label for="ballColorPicker" style="min-width: 140px;">Change ball color:</label>
+              <input type="color" id="ballColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
+              <button id="saveBallColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            </div>
+            <p style="opacity: 0.7; font-style: italic; margin-top: 12px;">More preferences coming soon...</p>
+          </div>
+        </div>
+
+        <div class="skeech-profile-section skeech-profile-content">
+          <h3>Statistics</h3>
+          <div id="profileStats">
+            <!-- Stats will be populated here -->
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(this.profileRoot);
+
+    // Attach event handlers
+    this.profileRoot.querySelector<HTMLButtonElement>('#profileClose')!.onclick = () => this.hideProfileModal();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor')!.onclick = () => this.saveBackgroundColor();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveBallColor')!.onclick = () => this.saveBallColor();
+    this.profileRoot.querySelector<HTMLButtonElement>('#editUsernameBtn')!.onclick = () => this.editUsername();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveUsernameBtn')!.onclick = () => this.saveUsername();
+    this.profileRoot.querySelector<HTMLButtonElement>('#cancelUsernameBtn')!.onclick = () => this.cancelUsernameEdit();
   }
 
   private editUsername() {
