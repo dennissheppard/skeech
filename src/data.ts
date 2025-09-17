@@ -28,12 +28,32 @@ export type GameRow = {
   time_stamp: string;
 };
 
+export type UserPreferencesRow = {
+  id: string;
+  user_id: string;
+  board_background_color: string;
+  ball_color: string;
+  private_mode: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
 export class SupabaseRepo {
   async getUserByName(name: string) {
     const { data, error } = await sb
       .from('users')
       .select('*')
       .ilike('user_name', name)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
+    return data ?? null;
+  }
+
+  async getUserById(id: string) {
+    const { data, error } = await sb
+      .from('users')
+      .select('*')
+      .eq('id', id)
       .maybeSingle();
     if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
     return data ?? null;
@@ -77,6 +97,43 @@ export class SupabaseRepo {
   async createChannel(channelName: string, presenceKey: string) {
     return sb.channel(channelName, {
           config: { presence: { key: presenceKey } } });
+  }
+
+  // User preferences methods
+  async getUserPreferences(userId: string): Promise<UserPreferencesRow | null> {
+    const { data, error } = await sb
+      .from('user_preferences')
+      .select('*')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
+    return data ?? null;
+  }
+
+  async upsertUserPreferences(userId: string, prefs: Partial<Omit<UserPreferencesRow, 'id' | 'user_id' | 'created_at' | 'updated_at'>>): Promise<UserPreferencesRow> {
+    const { data, error } = await sb
+      .from('user_preferences')
+      .upsert({
+        user_id: userId,
+        ...prefs
+      }, {
+        onConflict: 'user_id'
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updateUserPreferences(userId: string, prefs: Partial<Omit<UserPreferencesRow, 'id' | 'user_id' | 'created_at' | 'updated_at'>>): Promise<UserPreferencesRow> {
+    const { data, error } = await sb
+      .from('user_preferences')
+      .update(prefs)
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data;
   }
 }
 

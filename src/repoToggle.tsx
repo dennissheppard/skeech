@@ -13,9 +13,12 @@ export interface RepoAsync {
   getUserByName(name: string): Promise<IUser | null>;
   getUserById(id: string): Promise<IUser | null>;
   upsertUser(user: IUser): Promise<IUser>;
+  updateUser(userId: string, userData: Partial<IUser>): Promise<IUser>;
   addGame(g: IGame): Promise<void>;
   listGamesByUser(userId: string): Promise<IGame[]>;
   createLobby(name: string, presenceKey: string): Promise<RealtimeChannel>;
+  getUserPreferences(userId: string): Promise<any>;
+  upsertUserPreferences(userId: string, prefs: any): Promise<any>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -26,9 +29,22 @@ class LocalRepoAsyncAdapter implements RepoAsync {
   async getUserByName(name: string) { return this.inner.getUserByName(name); }
   async getUserById(id: string)     { return this.inner.getUserById(id); }
   async upsertUser(user: IUser)     { return this.inner.upsertUser(user); }
+  async updateUser(userId: string, userData: Partial<IUser>) {
+    const user = await this.inner.getUserById(userId);
+    if (!user) throw new Error('User not found');
+    const updatedUser = { ...user, ...userData };
+    return this.inner.upsertUser(updatedUser);
+  }
   async addGame(g: IGame)           { this.inner.addGame(g); }
   async listGamesByUser(userId: string) { return this.inner.listGamesByUser(userId); }
-  
+  async getUserPreferences(userId: string) {
+    // For local repo, return null (no preferences stored locally)
+    return Promise.resolve(null);
+  }
+  async upsertUserPreferences(userId: string, prefs: any) {
+    // For local repo, just return the prefs (no actual storage)
+    return Promise.resolve(prefs);
+  }
 }
 
 class SupabaseRepoAdapter implements RepoAsync {
@@ -77,9 +93,8 @@ class SupabaseRepoAdapter implements RepoAsync {
     return row ? this.toUser(row) : null;
   }
   async getUserById(id: string) {
-    const name = getRememberedName();
-    if (name) return this.getUserByName(name);
-    return null;
+    const row = await this.sb.getUserById(id);
+    return row ? this.toUser(row) : null;
   }
   async upsertUser(user: IUser) {
     const existing = await this.getUserByName(user.userName);
@@ -104,6 +119,32 @@ class SupabaseRepoAdapter implements RepoAsync {
     const row = await this.sb.updateUser(upd);
     return this.toUser(row);
   }
+  async updateUser(userId: string, userData: Partial<IUser>) {
+    // First get the current user data
+    const currentUser = await this.getUserById(userId);
+    if (!currentUser) throw new Error('User not found');
+
+    // Merge the updates with current data
+    const updatedUser = { ...currentUser, ...userData };
+
+    // Convert to database format
+    const upd = {
+      id: userId,
+      user_name: updatedUser.userName,
+      wins: updatedUser.wins,
+      losses: updatedUser.losses,
+      num_of_skeeches: updatedUser.numOfSkeeches,
+      points_total: updatedUser.pointsTotal,
+      rolls_total: updatedUser.rollsTotal,
+      rounds_total: updatedUser.roundsTotal,
+      games_played: updatedUser.gamesPlayed,
+      avg_ppg: updatedUser.avgPPG,
+      avg_ppr: updatedUser.avgPPR,
+      avg_rpg: updatedUser.avgRPG,
+    };
+    const row = await this.sb.updateUser(upd);
+    return this.toUser(row);
+  }
   async addGame(g: IGame) {
     const payload = {
       is_solo_game: g.isSoloGame,
@@ -124,7 +165,15 @@ class SupabaseRepoAdapter implements RepoAsync {
   }
 
   async createLobby(name: string, presenceKey: string) {
-    return this.sb.createChannel(name, presenceKey);    
+    return this.sb.createChannel(name, presenceKey);
+  }
+
+  async getUserPreferences(userId: string) {
+    return await this.sb.getUserPreferences(userId);
+  }
+
+  async upsertUserPreferences(userId: string, prefs: any) {
+    return await this.sb.upsertUserPreferences(userId, prefs);
   }
 }
 

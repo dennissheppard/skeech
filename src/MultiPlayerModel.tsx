@@ -20,6 +20,28 @@ export type LobbyInviteCancel = {
   to: { userId: string; userName: string };
 };
 
+export type RestartRequest = {
+  kind: 'restart_request';
+  matchId: string;
+  from: { userId: string; userName: string };
+  to: { userId: string; userName: string };
+};
+
+export type RestartResponse = {
+  kind: 'restart_response';
+  matchId: string;
+  to: { userId: string, userName: string }; // requester userId
+  from: { userId: string, userName: string }; // responder userId
+  accept: boolean;
+};
+
+export type PlayerForfeit = {
+  kind: 'player_forfeit';
+  matchId: string;
+  from: { userId: string; userName: string }; // player who quit
+  to: { userId: string; userName: string }; // opponent who wins
+};
+
 // Room messages (match:<id>)
 export type RoomHello = {
   kind: 'hello';

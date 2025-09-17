@@ -6,19 +6,20 @@ import { Vec, len, clamp, add, mul, applyFriction, estimateSpin } from './Physic
 import { WorldSpace } from './WorldSpace';
 export type BallView = { pos:{x:number;y:number}; r:number };
 
-export type StatsSnapshot = {
-  user: { userName: string; wins: number; losses: number; numOfSkeeches: number;
-          avgPPG: number; avgPPR: number; avgRPG: number; gamesPlayed: number } | null;
-  games: Array<{ isSoloGame: boolean; p1Score: number; p2Score: number|null;
-                 skeechOccurred: boolean; timeStamp: number }>;
-};
 
 export type RendererHandlers = {
-  requestStats?: () => void;
+  showUserProfile?: (userId: string, userName: string) => void;
   resetGame?: () => void;
+  requestRestart?: () => void;
+  requestQuit?: () => void;
+  returnToLobby?: () => void;
   nextBall?: () => void;
   forgetUserLocal?: () => void;
   update?: (n:number) => void;
+  getUserPreferences?: (userId: string) => Promise<any>;
+  updateUserPreferences?: (userId: string, prefs: any) => Promise<any>;
+  getUserData?: (userId: string) => Promise<any>;
+  updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
   setRollDeadline?: () => void;
   // timer lifecycle
   startTimer?: () => void;   // start countdown for the current ball
@@ -28,8 +29,7 @@ export type RendererHandlers = {
   lobbyInvite?: (user: PresenceMeta) => void;  // when Invite clicked with a selected user
   lobbySolo?: () => void;                      // when Solo Game is chosen
   // End-game actions
-  requestRematch?: () => void;                 // when Rematch button is clicked
-  returnToLobby?: () => void;                  // when Return to Lobby button is clicked
+  requestRematch?: () => void;                 // when Rematch button is clicked  
   // input is grouped so we don't clutter
   input?: {
     down?: (p: {x:number;y:number}, time: number) => void;
@@ -52,14 +52,15 @@ export class Renderer {
   world!: WorldSpace;
   private lastTime = 0;
   ctx!: CanvasRenderingContext2D;
-  dpr = Math.max(1, (window as any).devicePixelRatio || 1);  
-  statsDrawer!: HTMLDivElement;
-  statsOpen: boolean = false;
+  ballColor: string = '#9a9a9a'; // Default silver ball color
+  boardBackgroundColor: string = '#5d432c'; // Default brown board background
+  dpr = Math.max(1, (window as any).devicePixelRatio || 1);
   private lobbyRoot!: HTMLDivElement;
   private lobbyListEl!: HTMLDivElement;
   private lobbyInviteBtn!: HTMLButtonElement;
   private lobbySoloBtn!: HTMLButtonElement;
   private lobbySelected: PresenceMeta | null = null;
+  private profileRoot!: HTMLDivElement;
 
   ovHTML: string = `<div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center"><div id="ovText" style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff"></div><div style="opacity:.85;margin-bottom:14px"></div><button id="ovBtn" class="skeech-btn" style="width:auto"></button></div>`;
 
@@ -69,23 +70,37 @@ export class Renderer {
   setIsMyTurn(isMyTurn: boolean) { this.isMyTurn = isMyTurn; }
   
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
+
+  private generateBallGradient(baseColor: string): string[] {
+    // Convert hex to RGB
+    const hex = baseColor.replace('#', '');
+    const r = parseInt(hex.substr(0, 2), 16);
+    const g = parseInt(hex.substr(2, 2), 16);
+    const b = parseInt(hex.substr(4, 2), 16);
+
+    // Helper function to create color stops
+    const createColor = (rMod: number, gMod: number, bMod: number): string => {
+      const newR = Math.max(0, Math.min(255, r + rMod));
+      const newG = Math.max(0, Math.min(255, g + gMod));
+      const newB = Math.max(0, Math.min(255, b + bMod));
+      return `rgb(${newR}, ${newG}, ${newB})`;
+    };
+
+    // Generate 5-stop metallic gradient for 3D effect
+    return [
+      createColor(120, 120, 120), // Bright highlight (stop 0.0)
+      createColor(60, 60, 60),    // Light reflection (stop 0.2)
+      baseColor,                  // Base color (stop 0.55)
+      createColor(-40, -40, -40), // Shadow (stop 0.85)
+      createColor(-80, -80, -80)  // Deep shadow (stop 1.0)
+    ];
+  }
+
   private addFloater(x:number, y:number, pts:number) {
     if (pts <= 0) return; // Don't show floaters for 0 or negative points
     this.floaters.push({ x, y, pts, born: performance.now(), dur: pts===5 ? 900 : 650 });
   }
 
-  attachStatsDrawer(el: HTMLDivElement) { this.statsDrawer = el; }
-
-  toggleStats() {
-    if (!this.statsOpen) {
-      this.statsOpen = true;
-      this.handlers.requestStats && this.handlers.requestStats();
-      if (this.statsDrawer) this.statsDrawer.style.display = 'block';
-    } else {
-      this.statsOpen = false;
-      if (this.statsDrawer) this.statsDrawer.style.display = 'none';
-    }
-  }
   
   constructor(private board: BoardModel, world: WorldSpace, players: number, ballsLeft: number, user: IUser | null, ball: { pos:Vec; vel:Vec; r:number; spin:number; rolling:boolean }, round: number) {
     this.players = players;
@@ -132,7 +147,7 @@ export class Renderer {
     const maple = ctx.createLinearGradient(0, 0, 0, H);
     maple.addColorStop(0, '#eadfcf'); maple.addColorStop(1, '#eadfcf');
     ctx.fillStyle = maple; ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
-    ctx.fillStyle = '#5d432c'; ctx.fillRect(moat.x, moat.y, moat.w, moat.h);
+    ctx.fillStyle = this.boardBackgroundColor; ctx.fillRect(moat.x, moat.y, moat.w, moat.h);
 
     const yg = this.board.holeGroups();
     const drawChevron = (ny: number, leftEdge: number, rightEdge: number, apexDepth: number) => {
@@ -173,7 +188,12 @@ export class Renderer {
     const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
     const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
     const g = ctx.createRadialGradient(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * + ballScreenR, Math.max(0.1, 0.1 * ballScreenR), ballScreen.x, ballScreen.y, ballScreenR);
-    g.addColorStop(0.0, '#ffffff'); g.addColorStop(0.2, '#d9d9d9'); g.addColorStop(0.55, '#9a9a9a'); g.addColorStop(0.85, '#6f6f6f'); g.addColorStop(1.0, '#4a4a4a');
+    const gradientColors = this.generateBallGradient(this.ballColor);
+    g.addColorStop(0.0, gradientColors[0]);
+    g.addColorStop(0.2, gradientColors[1]);
+    g.addColorStop(0.55, gradientColors[2]);
+    g.addColorStop(0.85, gradientColors[3]);
+    g.addColorStop(1.0, gradientColors[4]);
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
@@ -330,6 +350,12 @@ export class Renderer {
           border-width: 2px;
           padding: 7px; /* Adjust padding to keep size consistent */
           animation: rainbow-shimmer 3s linear infinite;
+        }
+
+        .player-card[style*="cursor: pointer"]:hover {
+          background: rgba(255,255,255,0.12);
+          transform: translateY(-1px);
+          transition: all 0.2s ease;
         }
 
         .skeech-tracker-card {
@@ -540,8 +566,14 @@ export class Renderer {
         }
         .skeech-lobby-header {
           display:flex; align-items:center; justify-content:space-between; gap:10px;
+          position: relative;
         }
-        .skeech-lobby-title { font-weight:700; font-size:18px; }
+        .skeech-lobby-title {
+          font-weight:700; font-size:18px;
+          position: absolute;
+          left: 50%;
+          transform: translateX(-50%);
+        }
         .skeech-lobby-list {
           border:1px solid #333; border-radius:12px; background:rgba(255,255,255,0.04);
           overflow:auto; padding:6px;
@@ -563,6 +595,38 @@ export class Renderer {
           font-size:14px; line-height:1.1;
         }
         .skeech-btn[disabled] { opacity:.5; cursor:not-allowed; }
+
+        #skeech-profile {
+          position: fixed; inset: 0; display: none;
+          background: #0f0f0f; color: #eee;
+          padding: 20px; box-sizing: border-box;
+          z-index: 2000;
+        }
+        .skeech-profile-wrap {
+          height: 100%; max-width: 800px; margin: 0 auto;
+          display: grid; grid-template-rows: auto auto 1fr; gap: 20px;
+        }
+        .skeech-profile-header {
+          display: flex; align-items: center; justify-content: space-between;
+        }
+        .skeech-profile-title {
+          font-weight: 700; font-size: 24px;
+        }
+        .skeech-profile-section {
+          background: rgba(255,255,255,0.06);
+          border: 1px solid #333;
+          border-radius: 12px;
+          padding: 16px;
+        }
+        .skeech-profile-section h3 {
+          margin: 0 0 12px 0;
+          font-size: 18px;
+          font-weight: 600;
+          color: #fff;
+        }
+        .skeech-profile-content {
+          overflow-y: auto;
+        }
 
         .next-ball-btn {
           width:100%; padding:10px 12px; border-radius:12px;
@@ -609,8 +673,9 @@ export class Renderer {
     this.lobbyRoot.innerHTML = `
       <div class="skeech-lobby-wrap">
         <div class="skeech-lobby-header">
+          <button id="lobbyProfile" class="skeech-btn-secondary" style="width:auto">Profile</button>
           <div class="skeech-lobby-title">Skeech Lobby</div>
-          <button id="lobbyClose" class="skeech-btn-secondary" style="width:auto">Close</button>
+          <button id="lobbyLogout" class="skeech-btn-secondary" style="width:auto">Logout</button>
         </div>
 
         <div class="skeech-lobby-list" id="lobbyList" role="listbox" aria-label="Players"></div>
@@ -622,12 +687,71 @@ export class Renderer {
       </div>`;
     document.body.appendChild(this.lobbyRoot);
 
+    // --- Profile Modal ---
+    this.profileRoot = document.createElement('div');
+    this.profileRoot.id = 'skeech-profile';
+    this.profileRoot.innerHTML = `
+      <div class="skeech-profile-wrap">
+        <div class="skeech-profile-header">
+          <div class="skeech-profile-title">Player Profile</div>
+          <button id="profileClose" class="skeech-btn-secondary" style="width:auto">Close</button>
+        </div>
+
+        <div class="skeech-profile-section" id="usernameSection">
+          <h3>Username</h3>
+          <div id="usernameDisplay" style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+            <span id="currentUsername" style="font-size: 16px; font-weight: 500; color: #fff; min-width: 120px;">Loading...</span>
+            <button id="editUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px; display: none;">Edit</button>
+          </div>
+          <div id="usernameEdit" style="display: none; gap: 12px; margin-bottom: 16px;">
+            <input type="text" id="usernameInput" style="flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px;" maxlength="20" placeholder="Enter username">
+            <button id="saveUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            <button id="cancelUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Cancel</button>
+          </div>
+        </div>
+        <div class="skeech-profile-section skeech-profile-prefs">
+          <h3>Preferences</h3>
+          <div id="profilePreferences">
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+              <label for="backgroundColorPicker" style="min-width: 140px;">Change background color:</label>
+              <input type="color" id="backgroundColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
+              <button id="saveBackgroundColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            </div>
+            <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
+              <label for="ballColorPicker" style="min-width: 140px;">Change ball color:</label>
+              <input type="color" id="ballColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
+              <button id="saveBallColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+            </div>
+            <p style="opacity: 0.7; font-style: italic; margin-top: 12px;">More preferences coming soon...</p>
+          </div>
+        </div>
+
+        <div class="skeech-profile-section skeech-profile-content">
+          <h3>Statistics</h3>
+          <div id="profileStats">
+            <!-- Stats will be populated here -->
+          </div>
+        </div>
+      </div>`;
+    document.body.appendChild(this.profileRoot);
+
+    this.profileRoot.querySelector<HTMLButtonElement>('#profileClose')!.onclick = () => this.hideProfileModal();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor')!.onclick = () => this.saveBackgroundColor();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveBallColor')!.onclick = () => this.saveBallColor();
+    this.profileRoot.querySelector<HTMLButtonElement>('#editUsernameBtn')!.onclick = () => this.editUsername();
+    this.profileRoot.querySelector<HTMLButtonElement>('#saveUsernameBtn')!.onclick = () => this.saveUsername();
+    this.profileRoot.querySelector<HTMLButtonElement>('#cancelUsernameBtn')!.onclick = () => this.cancelUsernameEdit();
+
     this.lobbyListEl = this.lobbyRoot.querySelector<HTMLDivElement>('#lobbyList')!;
     this.lobbyInviteBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyInvite')!;
     this.lobbySoloBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbySolo')!;
 
-    this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyClose')!.onclick = () => this.hideLobby();
-    this.lobbySoloBtn.onclick = () => { this.hideLobby(); this.handlers.lobbySolo?.(); };
+    this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyProfile')!.onclick = () => this.showProfileModal();
+    this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyLogout')!.onclick = () => {
+      this.handlers.forgetUserLocal?.();
+      window.location.reload();
+    };
+    this.lobbySoloBtn.onclick = () => this.handlers.lobbySolo?.();
     this.lobbyInviteBtn.onclick = () => {
       if (this.lobbySelected) this.handlers.lobbyInvite?.(this.lobbySelected);
     };    
@@ -681,8 +805,8 @@ export class Renderer {
     
     // Menu items
     const menuItems = [
-      { label: "Stats", handler: () => { this.toggleStats(); this.hideMenu(); } },
-      { label: "Reset", handler: () => { this.handlers.resetGame?.(); this.hideMenu(); } },
+      { label: "Restart Game", handler: () => { this.handlers.requestRestart?.(); this.hideMenu(); } },
+      { label: "Quit Game", handler: () => { this.handlers.requestQuit?.(); this.hideMenu(); } },
       { label: "Logout", handler: () => { this.handlers.forgetUserLocal?.(); window.location.reload(); } }
     ];
     
@@ -731,19 +855,57 @@ export class Renderer {
     const card = document.createElement("div");
     card.className = "player-card";
     card.id = `player-card-${playerIndex}`;
-    
+
     const cardTitle = document.createElement("div");
     cardTitle.className = "player-card-title";
     cardTitle.textContent = title;
-    
+
     const cardName = document.createElement("div");
     cardName.className = "player-card-name";
     cardName.textContent = playerName || "Waiting...";
-    
+
     card.appendChild(cardTitle);
     card.appendChild(cardName);
-    
+
     return card;
+  }
+
+  private updatePlayerCardInteractivity(cardElement: HTMLElement, playerName?: string, playerId?: string) {
+    if (playerName && playerName !== "Waiting..." && playerId) {
+      cardElement.style.cursor = 'pointer';
+      cardElement.style.opacity = '1';
+      cardElement.onclick = () => {
+        console.log('Player card clicked:', playerName, playerId);
+        this.handlers.showUserProfile?.(playerId, playerName);
+      };
+      cardElement.title = `View ${playerName}'s profile`;
+    } else {
+      cardElement.style.cursor = 'default';
+      cardElement.style.opacity = '0.7';
+      cardElement.onclick = null;
+      cardElement.title = '';
+    }
+  }
+
+  public updatePlayerCards(p1Name?: string, p1UserId?: string, p2Name?: string, p2UserId?: string) {
+    const leftCard = document.getElementById("player-card-0");
+    const rightCard = document.getElementById("player-card-1");
+
+    if (leftCard) {
+      const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
+      if (nameEl && p1Name) {
+        nameEl.textContent = p1Name;
+      }
+      this.updatePlayerCardInteractivity(leftCard, p1Name, p1UserId);
+    }
+
+    if (rightCard) {
+      const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
+      if (nameEl && p2Name) {
+        nameEl.textContent = p2Name;
+      }
+      this.updatePlayerCardInteractivity(rightCard, p2Name, p2UserId);
+    }
   }
 
   private createSkeechTracker(playerIndex: number): HTMLDivElement {
@@ -837,11 +999,6 @@ export class Renderer {
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     rightPanel.appendChild(nextBallButton);
 
-    // Stats drawer (will be shown in modal instead)
-    this.statsDrawer = document.createElement("div");
-    this.statsDrawer.className = "skeech-card";
-    this.statsDrawer.style.display = "none";
-    leftPanel.appendChild(this.statsDrawer);
 
     // Mount panels
     root.appendChild(leftPanel);
@@ -945,7 +1102,7 @@ export class Renderer {
     }
   }
 
-  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number) {
+  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number, p1UserId?: string, p2UserId?: string) {
     // Update top bar round info
     const roundInfo = document.getElementById("topbar-round");
     if (roundInfo) {
@@ -963,14 +1120,24 @@ export class Renderer {
     const rightCard = document.getElementById("player-card-1");
 
     if (leftCard) {
-        const nameEl = leftCard.querySelector('.player-card-name');
-        if (nameEl) nameEl.textContent = p1Name || "Waiting...";
+        const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
+        if (nameEl) {
+          nameEl.textContent = p1Name || "Waiting...";
+        }
+
+        // Update card interactivity
+        this.updatePlayerCardInteractivity(leftCard, p1Name, p1UserId);
         leftCard.classList.toggle('active-turn', currentPlayer === 0);
     }
 
     if (rightCard) {
-        const nameEl = rightCard.querySelector('.player-card-name');
-        if (nameEl) nameEl.textContent = p2Name || "Waiting...";
+        const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
+        if (nameEl) {
+          nameEl.textContent = p2Name || "Waiting...";
+        }
+
+        // Update card interactivity
+        this.updatePlayerCardInteractivity(rightCard, p2Name, p2UserId);
         rightCard.classList.toggle('active-turn', currentPlayer === 1);
     }
 
@@ -1113,43 +1280,6 @@ export class Renderer {
     }
   }
 
-  // Skeech calls this after it has fetched data from repo
-  renderStats(data: StatsSnapshot) {
-    if (!this.statsDrawer) return;
-    if (!data.user) {
-      this.statsDrawer.innerHTML = `<div><strong>Guest</strong> — stats are not saved. Log in to track wins, SKEECHES, and averages.</div>`;
-      return;
-    }
-    const u = data.user;
-    const games = [...data.games].sort((a,b)=>b.timeStamp-a.timeStamp).slice(0,5);
-    const fmtDate = (t:number)=> new Date(t).toLocaleString();
-    const rows = games.map(g=>`<tr>
-      <td>${g.isSoloGame? 'Solo':'Vs'}</td>
-      <td>${g.p1Score}${g.p2Score!=null? '–'+g.p2Score:''}</td>
-      <td>${g.skeechOccurred?'SKEECH':''}</td>
-      <td>${fmtDate(g.timeStamp)}</td>
-    </tr>`).join('');
-
-    this.statsDrawer.innerHTML = `
-      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-        <div><strong>${u.userName}</strong></div>
-        <div>W-L: <strong>${u.wins}</strong> - <strong>${u.losses}</strong></div>
-        <div>SKEECHES: <strong>${u.numOfSkeeches}</strong></div>
-      </div>
-      <div style="display:flex;gap:12px;margin-top:6px;flex-wrap:wrap">
-        <div>avgPPG: <strong>${u.avgPPG}</strong></div>
-        <div>avgPPR: <strong>${u.avgPPR}</strong></div>
-        <div>avgRPG: <strong>${u.avgRPG}</strong></div>
-        <div>Games: <strong>${u.gamesPlayed}</strong></div>
-      </div>
-      <div style="margin-top:10px">
-        <div style="opacity:.85;margin-bottom:6px">Recent games</div>
-        <table style="width:100%;border-collapse:collapse;font-size:12px">
-          <thead><tr style="text-align:left;opacity:.8"><th>Type</th><th>Score</th><th></th><th>Date</th></tr></thead>
-          <tbody>${rows || '<tr><td colspan="4" style="opacity:.7">No games yet</td></tr>'}</tbody>
-        </table>
-      </div>`;
-  }
   private modalOpen = false;
 
   public showModal(opts: { title:string; body:string; button?:string; onClose?:()=>void }) {
@@ -1384,7 +1514,315 @@ export class Renderer {
     if (root) {
       root.style.display = 'grid';
     }
-    this.showBoard();    
+    this.showBoard();
+  }
+
+  public async showProfileModal() {
+    this.profileRoot.style.display = 'block';
+
+    // Handle username section for current user
+    const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
+    const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
+    if (usernameSection && this.currentUser) {
+      usernameSection.style.display = 'block';
+      this.updateUsernameDisplay(this.currentUser.userName);
+      if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
+    }
+
+    // Show preferences section for current user
+    const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
+    if (prefsSection) {
+      prefsSection.style.display = 'block';
+    }
+
+    // Populate stats when modal opens
+    this.updateProfileStats();
+    // Load user preferences
+    await this.loadUserPreferences();
+  }
+
+  public async showUserProfile(userId: string, userName: string) {
+    // Show profile for any user (not just current user)
+    this.profileRoot.style.display = 'block';
+
+    // Update the profile header to show the user's name
+    const profileHeader = this.profileRoot.querySelector('h2');
+    if (profileHeader) {
+      profileHeader.textContent = `${userName}'s Profile`;
+    }
+
+    // Handle username section visibility and content
+    const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
+    const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
+    if (usernameSection) {
+      if (userId === this.currentUser?.id) {
+        // Show username section for current user with edit capability
+        usernameSection.style.display = 'block';
+        this.updateUsernameDisplay(userName);
+        if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
+      } else {
+        // Show username section for other users but without edit capability
+        usernameSection.style.display = 'block';
+        this.updateUsernameDisplay(userName);
+        if (editUsernameBtn) editUsernameBtn.style.display = 'none';
+      }
+    }
+
+    // Populate stats for the specified user
+    await this.updateUserProfileStats(userId, userName);
+
+    // Only show preferences section for current user
+    const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
+    if (prefsSection) {
+      if (userId === this.currentUser?.id) {
+        prefsSection.style.display = 'block';
+        await this.loadUserPreferences();
+      } else {
+        prefsSection.style.display = 'none';
+      }
+    }
+  }
+
+  public hideProfileModal() {
+    this.profileRoot.style.display = 'none';
+  }
+
+  private editUsername() {
+    const displayDiv = this.profileRoot.querySelector('#usernameDisplay') as HTMLElement;
+    const editDiv = this.profileRoot.querySelector('#usernameEdit') as HTMLElement;
+    const usernameInput = this.profileRoot.querySelector('#usernameInput') as HTMLInputElement;
+    const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
+
+    if (displayDiv && editDiv && usernameInput && currentUsernameSpan) {
+      displayDiv.style.display = 'none';
+      editDiv.style.display = 'flex';
+      usernameInput.value = currentUsernameSpan.textContent || '';
+      usernameInput.focus();
+    }
+  }
+
+  private async saveUsername() {
+    const usernameInput = this.profileRoot.querySelector('#usernameInput') as HTMLInputElement;
+    const newUsername = usernameInput.value.trim();
+
+    if (!newUsername || newUsername.length < 1) {
+      alert('Please enter a valid username');
+      return;
+    }
+
+    if (!this.currentUser) {
+      alert('No current user to update');
+      return;
+    }
+
+    try {
+      // Update the username via handler
+      if (this.handlers.updateUserData) {
+        await this.handlers.updateUserData(this.currentUser.id, { userName: newUsername });
+        // Update local user object
+        this.currentUser.userName = newUsername;
+        // Update the display
+        this.updateUsernameDisplay(newUsername);
+        this.cancelUsernameEdit();
+      } else {
+        alert('Username update is not available');
+      }
+    } catch (error) {
+      console.error('Failed to update username:', error);
+      alert('Failed to update username. Please try again.');
+    }
+  }
+
+  private cancelUsernameEdit() {
+    const displayDiv = this.profileRoot.querySelector('#usernameDisplay') as HTMLElement;
+    const editDiv = this.profileRoot.querySelector('#usernameEdit') as HTMLElement;
+
+    if (displayDiv && editDiv) {
+      displayDiv.style.display = 'flex';
+      editDiv.style.display = 'none';
+    }
+  }
+
+  private updateUsernameDisplay(username: string) {
+    const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
+    if (currentUsernameSpan) {
+      currentUsernameSpan.textContent = username;
+    }
+  }
+
+  private updateProfileStats() {
+    const statsContainer = this.profileRoot.querySelector('#profileStats');
+    if (!statsContainer || !this.currentUser) return;
+
+    // Create stats display using correct IUser properties
+    statsContainer.innerHTML = `
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">
+        <div>
+          <div style="font-weight: 600; margin-bottom: 8px;">Game Statistics</div>
+          <div style="margin-bottom: 4px;">Games Played: <span style="float: right;">${this.currentUser.gamesPlayed || 0}</span></div>
+          <div style="margin-bottom: 4px;">Wins: <span style="float: right;">${this.currentUser.wins || 0}</span></div>
+          <div style="margin-bottom: 4px;">Losses: <span style="float: right;">${this.currentUser.losses || 0}</span></div>
+          <div style="margin-bottom: 4px;">Win Rate: <span style="float: right;">${this.currentUser.gamesPlayed ? Math.round((this.currentUser.wins || 0) / this.currentUser.gamesPlayed * 100) : 0}%</span></div>
+        </div>
+        <div>
+          <div style="font-weight: 600; margin-bottom: 8px;">Scoring Statistics</div>
+          <div style="margin-bottom: 4px;">Total Points: <span style="float: right;">${this.currentUser.pointsTotal || 0}</span></div>
+          <div style="margin-bottom: 4px;">Avg Points/Game: <span style="float: right;">${this.currentUser.avgPPG ? this.currentUser.avgPPG.toFixed(1) : '0.0'}</span></div>
+          <div style="margin-bottom: 4px;">Avg Points/Roll: <span style="float: right;">${this.currentUser.avgPPR ? this.currentUser.avgPPR.toFixed(1) : '0.0'}</span></div>
+          <div style="margin-bottom: 4px;">Skeeches: <span style="float: right;">${this.currentUser.numOfSkeeches || 0}</span></div>
+        </div>
+      </div>
+    `;
+  }
+
+  private async updateUserProfileStats(userId: string, userName: string) {
+    const statsContainer = this.profileRoot.querySelector('#profileStats');
+    if (!statsContainer) return;
+
+    // Always fetch fresh data from the database to ensure stats are up-to-date
+    try {
+      const userData = await this.handlers.getUserData?.(userId);
+
+      // If this is the current user, update our cached data as well
+      if (userId === this.currentUser?.id && userData) {
+        this.currentUser = userData;
+      }
+      if (!userData) {
+        statsContainer.innerHTML = `
+          <div style="text-align: center; color: #888; padding: 20px;">
+            Unable to load profile data for ${userName}
+          </div>
+        `;
+        return;
+      }
+
+      // Display the user's stats
+      statsContainer.innerHTML = `
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 14px;">
+          <div>
+            <div style="font-weight: 600; margin-bottom: 8px;">Game Statistics</div>
+            <div style="margin-bottom: 4px;">Games Played: <span style="float: right;">${userData.gamesPlayed || 0}</span></div>
+            <div style="margin-bottom: 4px;">Wins: <span style="float: right;">${userData.wins || 0}</span></div>
+            <div style="margin-bottom: 4px;">Losses: <span style="float: right;">${userData.losses || 0}</span></div>
+            <div style="margin-bottom: 4px;">Win Rate: <span style="float: right;">${userData.gamesPlayed ? Math.round((userData.wins || 0) / userData.gamesPlayed * 100) : 0}%</span></div>
+          </div>
+          <div>
+            <div style="font-weight: 600; margin-bottom: 8px;">Scoring Statistics</div>
+            <div style="margin-bottom: 4px;">Total Points: <span style="float: right;">${userData.pointsTotal || 0}</span></div>
+            <div style="margin-bottom: 4px;">Avg Points/Game: <span style="float: right;">${userData.avgPPG ? userData.avgPPG.toFixed(1) : '0.0'}</span></div>
+            <div style="margin-bottom: 4px;">Avg Points/Roll: <span style="float: right;">${userData.avgPPR ? userData.avgPPR.toFixed(1) : '0.0'}</span></div>
+            <div style="margin-bottom: 4px;">Skeeches: <span style="float: right;">${userData.numOfSkeeches || 0}</span></div>
+          </div>
+        </div>
+      `;
+    } catch (error) {
+      statsContainer.innerHTML = `
+        <div style="text-align: center; color: #888; padding: 20px;">
+          Error loading profile data for ${userName}
+        </div>
+      `;
+    }
+  }
+
+  private async loadUserPreferences() {
+    if (!this.currentUser || !this.handlers.getUserPreferences) return;
+
+    try {
+      const prefs = await this.handlers.getUserPreferences(this.currentUser.id);
+      const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
+      const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
+
+      if (bgColorPicker) {
+        const savedBgColor = prefs?.board_background_color || '#5d432c'; // Default to brown
+        bgColorPicker.value = savedBgColor;
+        this.boardBackgroundColor = savedBgColor; // Update renderer's board background color
+      }
+      if (ballColorPicker) {
+        const savedBallColor = prefs?.ball_color || '#9a9a9a'; // Default to silver
+        ballColorPicker.value = savedBallColor;
+        this.ballColor = savedBallColor; // Update renderer's ball color
+      }
+    } catch (error) {
+      console.error('Failed to load user preferences:', error);
+    }
+  }
+
+  async loadGamePreferences(hostUserId?: string) {
+    if (!this.handlers.getUserPreferences) return;
+
+    // In multiplayer, use host's preferences; in solo, use current user's preferences
+    const userId = hostUserId || this.currentUser?.id;
+    if (!userId) return;
+
+    try {
+      const prefs = await this.handlers.getUserPreferences(userId);
+
+      // Load board background color
+      const savedBgColor = prefs?.board_background_color || '#5d432c'; // Default to brown
+      this.boardBackgroundColor = savedBgColor;
+
+      // Load ball color
+      const savedBallColor = prefs?.ball_color || '#9a9a9a'; // Default to silver
+      this.ballColor = savedBallColor;
+    } catch (error) {
+      console.error('Failed to load game preferences:', error);
+    }
+  }
+
+  private async saveColor(colorPicker: HTMLInputElement | null, saveButton: HTMLButtonElement | null, ballOrBackgroundColor: 'ball' | 'background') {
+    if (!this.currentUser || !this.handlers.updateUserPreferences) return;
+    const newColor = colorPicker?.value;
+    if (!saveButton) {
+      return;
+    }
+
+    try {
+      // Disable button during save
+      saveButton.disabled = true;
+      saveButton.textContent = 'Saving...';
+
+      const prefUpdate = ballOrBackgroundColor === 'ball' ?
+        { ball_color: newColor } :
+        { board_background_color: newColor };
+
+      await this.handlers.updateUserPreferences(this.currentUser.id, prefUpdate);
+
+      // Update the renderer's colors when saved
+      if (ballOrBackgroundColor === 'ball' && newColor) {
+        this.ballColor = newColor;
+      } else if (ballOrBackgroundColor === 'background' && newColor) {
+        this.boardBackgroundColor = newColor;
+      }
+
+      // Show success feedback
+      saveButton.textContent = 'Saved!';
+      setTimeout(() => {
+        saveButton.textContent = 'Save';
+        saveButton.disabled = false;
+      }, 1000);
+
+    } catch (error) {
+      console.error('Failed to save background color:', error);
+      saveButton.textContent = 'Error';
+      setTimeout(() => {
+        //saveButton.textContent = 'Save';
+        saveButton.disabled = false;
+      }, 2000);
+    }
+
+  }
+
+  private async saveBallColor() {
+    const colorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
+    const saveButton = this.profileRoot.querySelector<HTMLButtonElement>('#saveBallColor');
+    this.saveColor(colorPicker, saveButton, 'ball');
+
+  }
+
+  private async saveBackgroundColor() {
+    const colorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
+    const saveButton = this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor');
+    this.saveColor(colorPicker, saveButton, 'background');
   }
 
   public showBoard() {
@@ -1527,6 +1965,95 @@ export class Renderer {
       title: "Invite Declined",
       body: `<strong>${fromUserName}</strong> declined your match invite, wtf`,
       button: "OK"
+    });
+  }
+
+  public showRestartRequest(fromUserName: string, accept: () => void, decline: () => void) {
+    // Create a custom modal with two buttons for restart request
+    this.overlay.style.display = 'flex';
+    this.overlay.innerHTML = `
+      <div style="background:#111;padding:18px 20px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:260px;max-width:90vw;text-align:center">
+        <div style="font-weight:700;font-size:18px;margin-bottom:8px;color:#fff">Restart Game?</div>
+        <div style="opacity:.85;margin-bottom:16px;line-height:1.4">
+          <strong>${fromUserName}</strong> wants to restart the current game. Do you accept?
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center">
+          <button id="acceptRestart" class="skeech-btn" style="width:auto;padding:8px 16px;background:#28a745;border-color:#28a745">Accept</button>
+          <button id="declineRestart" class="skeech-btn" style="width:auto;padding:8px 16px;background:#dc3545;border-color:#dc3545">Decline</button>
+        </div>
+      </div>`;
+
+    const acceptBtn = this.overlay.querySelector<HTMLButtonElement>('#acceptRestart')!;
+    const declineBtn = this.overlay.querySelector<HTMLButtonElement>('#declineRestart')!;
+
+    acceptBtn.onclick = () => {
+      this.overlay.style.display = 'none';
+      accept();
+    };
+
+    declineBtn.onclick = () => {
+      this.overlay.style.display = 'none';
+      decline();
+    };
+  }
+
+  public showRestartAccepted(fromUserName: string) {
+    this.showModal({
+      title: "Restart Accepted!",
+      body: `<strong>${fromUserName}</strong> accepted your restart request. Restarting game...`,
+      button: "OK",
+      onClose: () => {
+        // Restart the game
+        this.handlers.resetGame?.();
+      }
+    });
+  }
+
+  public showRestartDeclined(fromUserName: string) {
+    this.showModal({
+      title: "Restart Declined",
+      body: `<strong>${fromUserName}</strong> demands the game be fought to the last breath!`,
+      button: "OK"
+    });
+  }
+
+  public showQuitGameConfirmation(confirmQuit: () => void) {
+    // Create a custom modal with two buttons for quit confirmation
+    this.overlay.style.display = 'flex';
+    this.overlay.innerHTML = `
+      <div style="background:#111;padding:18px 20px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:300px;max-width:90vw;text-align:center">
+        <div style="font-weight:700;font-size:18px;margin-bottom:8px;color:#fff">⚠️ Quit Game?</div>
+        <div style="opacity:.85;margin-bottom:16px;line-height:1.4">
+          You will forfeit this game and your opponent will be declared the winner. Are you sure you want to quit?
+        </div>
+        <div style="display:flex;gap:8px;justify-content:center">
+          <button id="cancelQuit" class="skeech-btn" style="width:auto;padding:8px 16px;background:#6c757d;border-color:#6c757d">Cancel</button>
+          <button id="confirmQuit" class="skeech-btn" style="width:auto;padding:8px 16px;background:#dc3545;border-color:#dc3545">Quit Game</button>
+        </div>
+      </div>`;
+
+    const cancelBtn = this.overlay.querySelector<HTMLButtonElement>('#cancelQuit')!;
+    const confirmBtn = this.overlay.querySelector<HTMLButtonElement>('#confirmQuit')!;
+
+    cancelBtn.onclick = () => {
+      this.overlay.style.display = 'none';
+    };
+
+    confirmBtn.onclick = () => {
+      this.overlay.style.display = 'none';
+      confirmQuit();
+    };
+  }
+
+  public showOpponentQuit(opponentName: string) {
+    this.showModal({
+      title: "🎉 Victory!",
+      body: `<strong>${opponentName}</strong> has forfeited the game. You win!`,
+      button: "Back to Lobby",
+      onClose: () => {
+        // Return to lobby
+        this.handlers.returnToLobby?.();
+      }
     });
   }
 
