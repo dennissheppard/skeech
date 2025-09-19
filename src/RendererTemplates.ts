@@ -10,7 +10,7 @@ export const RendererTemplates = {
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
         <button id="lobbyProfile" class="skeech-btn-secondary" style="width:auto">Profile</button>
-        <div class="skeech-lobby-title">Skeech Lobby</div>
+        <div class="skeech-lobby-title">Skeech</div>
         <button id="lobbyLogout" class="skeech-btn-secondary" style="width:auto">Logout</button>
       </div>
 

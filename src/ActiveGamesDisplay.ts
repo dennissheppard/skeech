@@ -21,13 +21,12 @@ export class ActiveGamesDisplay {
 
     public show(games: GameWithPlayerNames[], currentUserId: string) {
         this.container.innerHTML = ''; // Clear previous content
+        this.container.style.display = 'flex';
 
         if (games.length === 0) {
-            this.container.style.display = 'none';
+            this.showEmptyState();
             return;
         }
-        
-        this.container.style.display = 'flex';
 
         const title = document.createElement('h3');
         title.textContent = 'Your Active Games';
@@ -46,7 +45,13 @@ export class ActiveGamesDisplay {
             const gamePhase = game.game_state_json?.phase;
             const opponent = isPlayer1 ? game.p2 : game.p1;
             const opponentName = opponent?.user_name || 'Unknown';
-            const score = game.game_state_json?.scores ? `${game.game_state_json.scores[0]} - ${game.game_state_json.scores[1]}` : '0 - 0';
+            
+            let score = '0 - 0';
+            if (gamePhase === 'sudden_death' && game.game_state_json?.suddenDeathScores) {
+                score = `${game.game_state_json.suddenDeathScores[0]} - ${game.game_state_json.suddenDeathScores[1]}`;
+            } else if (game.game_state_json?.scores) {
+                score = `${game.game_state_json.scores[0]} - ${game.game_state_json.scores[1]}`;
+            }
 
             const gameCard = document.createElement('div');
             gameCard.className = 'skeech-card game-card';
@@ -105,14 +110,14 @@ export class ActiveGamesDisplay {
 
             if (gamePhase === 'retribution') {
                 const retributionIndicator = document.createElement('span');
-                retributionIndicator.className = 'retribution-indicator';
-                retributionIndicator.textContent = 'RETRIBUTION!';
+                retributionIndicator.className = 'retribution-indicator dancing';
+                retributionIndicator.textContent = '🔪';
                 scoreLine.appendChild(document.createTextNode(' '));
                 scoreLine.appendChild(retributionIndicator);
             } else if (gamePhase === 'sudden_death') {
                 const suddenDeathIndicator = document.createElement('span');
-                suddenDeathIndicator.className = 'sudden-death-indicator';
-                suddenDeathIndicator.textContent = 'SUDDEN 💀';
+                suddenDeathIndicator.className = 'sudden-death-indicator dancing';
+                suddenDeathIndicator.textContent = '💀';
                 scoreLine.appendChild(document.createTextNode(' '));
                 scoreLine.appendChild(suddenDeathIndicator);
             }
@@ -140,5 +145,18 @@ export class ActiveGamesDisplay {
 
     public hide() {
         this.container.style.display = 'none';
+    }
+
+    private showEmptyState() {
+        const emptyState = document.createElement('div');
+        emptyState.className = 'active-games-empty-state';
+
+        emptyState.innerHTML = `
+            <div class="empty-state-message">Start Skeeching!</div>            
+            <div class="empty-state-subtext">Challenge a player below</div>
+            <div class="empty-state-arrow">&#8681;</div>
+        `;
+
+        this.container.appendChild(emptyState);
     }
 }
