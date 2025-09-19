@@ -15,13 +15,19 @@ export const RendererTemplates = {
       </div>
 
       <div class="skeech-lobby-content">
-        <div class="skeech-lobby-list" id="lobbyList" role="listbox" aria-label="Players"></div>
-        <div id="active-games-container"></div>
+        <div class="skeech-lobby-section">
+          <h3 class="skeech-lobby-section-title">Active Games</h3>
+          <div id="active-games-container"></div>
+        </div>
+        <div class="skeech-lobby-section">
+          <h3 class="skeech-lobby-section-title">Players Online</h3>
+          <div class="skeech-lobby-list" id="lobbyList" role="listbox" aria-label="Players"></div>
+        </div>
       </div>
 
       <div class="skeech-lobby-actions">
-        <button id="lobbySolo" class="skeech-btn">Solo Game</button>
-        <button id="lobbyInvite" class="skeech-btn" disabled>Invite</button>
+        <button id="lobbySolo" class="skeech-btn skeech-btn-primary">Solo Game</button>
+        <button id="lobbyFindMatch" class="skeech-btn skeech-btn-secondary">Find Match</button>
       </div>
     </div>
   `,

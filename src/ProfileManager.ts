@@ -7,6 +7,7 @@ export interface ProfileHandlers {
   updateUserPreferences?: (userId: string, prefs: any) => Promise<any>;
   showUserProfile?: (userId: string, userName: string) => void;
   updateCurrentUser?: (userData: Partial<IUser>) => Promise<void>;
+  getUserData?: (userId: string) => Promise<IUser | null>;
 }
 
 export class ProfileManager {
@@ -58,7 +59,7 @@ export class ProfileManager {
     this.profileRoot.style.display = 'block';
 
     // Update the profile header to show the user's name
-    const profileHeader = this.profileRoot.querySelector('h2');
+    const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
     if (profileHeader) {
       profileHeader.textContent = `${userName}'s Profile`;
     }
@@ -214,14 +215,22 @@ export class ProfileManager {
     statsContainer.innerHTML = RendererTemplates.stats.loading;
 
     try {
-      // For now, we only have stats for the current user
-      // In the future, this could be extended to fetch other users' stats
+      let userData: IUser | null = null;
+
+      // If it's the current user, use cached data
       if (this.currentUser && userId === this.currentUser.id) {
-        statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
+        userData = this.currentUser;
+      } else if (this.handlers.getUserData) {
+        // Fetch other user's data
+        userData = await this.handlers.getUserData(userId);
+      }
+
+      if (userData) {
+        statsContainer.innerHTML = RendererTemplates.stats.display(userData);
       } else {
         statsContainer.innerHTML = `
           <h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3>
-          <div style="text-align: center; opacity: 0.7;">Stats not available for other players</div>
+          <div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>
         `;
       }
     } catch (error) {

@@ -76,6 +76,7 @@ export class Renderer {
     this.profileManager = new ProfileManager({
       getUserPreferences: this.handlers.getUserPreferences,
       updateUserPreferences: this.handlers.updateUserPreferences,
+      getUserData: this.handlers.getUserData,
       updateCurrentUser: async (userData: Partial<IUser>) => {
         if (this.currentUser && this.handlers.updateUserData) {
           await this.handlers.updateUserData(this.currentUser.id, userData);
@@ -288,8 +289,11 @@ export class Renderer {
     // --- Profile Modal is now handled by ProfileManager ---
 
     this.lobbyListEl = this.lobbyRoot.querySelector<HTMLDivElement>('#lobbyList')!;
-    this.lobbyInviteBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyInvite')!;
+    this.lobbyInviteBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyChallenge')!;
     this.lobbySoloBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbySolo')!;
+
+    // Find Match button
+    const findMatchBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyFindMatch')!;
 
     this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyProfile')!.onclick = () => this.profileManager.showProfileModal();
     this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyLogout')!.onclick = () => {
@@ -297,8 +301,10 @@ export class Renderer {
       window.location.reload();
     };
     this.lobbySoloBtn.onclick = () => this.handlers.lobbySolo?.();
-    this.lobbyInviteBtn.onclick = () => {
-      if (this.lobbySelected) this.handlers.lobbyInvite?.(this.lobbySelected);
+
+    findMatchBtn.onclick = () => {
+      // TODO: Implement auto-match functionality in future session
+      console.log('Find Match clicked - to be implemented');
     };    
   }
 
@@ -590,6 +596,8 @@ export class Renderer {
     const retributionText = document.createElement("div");
     retributionText.className = "retribution-text";
     retributionText.textContent = "RETRIBUTION";
+    retributionOverlay.appendChild(retributionText);
+    retributionOverlay.appendChild(retributionText);
     retributionOverlay.appendChild(retributionText);
     frame.appendChild(retributionOverlay);
 
@@ -1259,13 +1267,35 @@ export class Renderer {
         statusText = '<span style="opacity:0.6; font-weight:normal; color:#888;">(in a match)</span>';
       }
       
-      // Build the row's inner HTML with custom logic for status and stats
+      // Build the row's inner HTML
       const displayName = `${u.userName} ${statusText}`;
       row.innerHTML = `
-        <div class="skeech-lobby-name">${displayName}</div>
-        <div class="skeech-lobby-id">${statsText}</div>
+        <div class="skeech-lobby-info">
+          <div class="skeech-lobby-name">${displayName}</div>
+          <div class="skeech-lobby-id">${statsText}</div>
+        </div>
+        <div class="skeech-lobby-row-actions" style="display: none;">
+          <button class="skeech-lobby-action-btn skeech-btn-secondary" data-action="profile">Profile</button>
+          <button class="skeech-lobby-action-btn skeech-btn-challenge" data-action="challenge">Challenge</button>
+        </div>
       `;
-      
+
+      // Add event handlers for inline action buttons
+      if (canInvite) {
+        const actionButtons = row.querySelectorAll('.skeech-lobby-action-btn');
+        actionButtons.forEach(btn => {
+          btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const action = (btn as HTMLElement).dataset.action;
+            if (action === 'profile') {
+              this.handlers.showUserProfile?.(u.userId, u.userName);
+            } else if (action === 'challenge') {
+              this.handlers.lobbyInvite?.(u);
+            }
+          });
+        });
+      }
+
       // Handle selection logic
       if (!canInvite) {
         row.style.cursor = 'default';
@@ -1281,22 +1311,33 @@ export class Renderer {
       }
     });
 
-    // if nothing auto-selected, keep Invite disabled
-    if (!this.lobbySelected) this.lobbyInviteBtn.disabled = true;
+    // if nothing auto-selected, hide all action buttons
+    if (!this.lobbySelected) {
+      Array.from(this.lobbyListEl.querySelectorAll('.skeech-lobby-row-actions'))
+        .forEach(el => (el as HTMLElement).style.display = 'none');
+    }
   }
 
   private selectLobbyRow(row: HTMLDivElement, user: PresenceMeta, scroll: boolean = true) {
-    // clear other selections
+    // clear other selections and hide all action buttons
     Array.from(this.lobbyListEl.querySelectorAll('.skeech-lobby-row.selected'))
-      .forEach(el => el.classList.remove('selected'));
+      .forEach(el => {
+        el.classList.remove('selected');
+        const actions = el.querySelector('.skeech-lobby-row-actions') as HTMLElement;
+        if (actions) actions.style.display = 'none';
+      });
 
     row.classList.add('selected');
     if (scroll) row.scrollIntoView({ block: 'nearest' });
 
     this.lobbySelected = user;
-    // Only enable invite button if the user can actually be invited
+
+    // Show inline actions for selected user
     const canInvite = user.userId !== this.currentUser?.id && user.mode !== 'in_match';
-    this.lobbyInviteBtn.disabled = !canInvite;
+    if (canInvite) {
+      const actions = row.querySelector('.skeech-lobby-row-actions') as HTMLElement;
+      if (actions) actions.style.display = 'flex';
+    }
   }
 
 
