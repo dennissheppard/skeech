@@ -595,7 +595,7 @@ export class Renderer {
     retributionOverlay.id = "retribution-overlay";
     const retributionText = document.createElement("div");
     retributionText.className = "retribution-text";
-    retributionText.textContent = "RETRIBUTION";
+    retributionText.textContent = "🔪";
     retributionOverlay.appendChild(retributionText);
     retributionOverlay.appendChild(retributionText);
     retributionOverlay.appendChild(retributionText);

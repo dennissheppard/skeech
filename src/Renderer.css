@@ -816,7 +816,7 @@ html, body {
 
 .retribution-text {
   font-family: 'Impact', 'Arial Black', sans-serif;
-  font-size: clamp(20px, 2vw, 120px);
+  font-size: clamp(80px, 18vw, 120px);
   font-weight: 900;
   color: rgba(255, 0, 0, 0.15); /* Very transparent red */
   text-shadow:

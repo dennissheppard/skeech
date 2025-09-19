@@ -1015,6 +1015,7 @@ class Skeech {
         }
       }
     });
+    this.saveGameStateToDb();
   }
 
   private endRetributionPhase() {
@@ -1067,6 +1068,7 @@ class Skeech {
         }
       });
     }
+    this.saveGameStateToDb();
   }
 
   private startSuddenDeath() {
@@ -1116,6 +1118,7 @@ class Skeech {
         }
       }
     });
+    this.saveGameStateToDb();
   }
 
   private handleSuddenDeathTransition() {
@@ -1194,6 +1197,7 @@ class Skeech {
         }
       });
     }
+    this.saveGameStateToDb();
   }
 
   private updateWildcardDuringTurn() {
@@ -1330,7 +1334,8 @@ class Skeech {
         suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
         suddenDeathRound: this.suddenDeathRound
       };
-      this.matchControls.sendRollResult(this.myRollResult);      
+      this.matchControls.sendRollResult(this.myRollResult);
+      this.saveGameStateToDb();
       return;
     }
 
@@ -1355,6 +1360,7 @@ class Skeech {
         };
         this.matchControls.sendRollResult(this.myRollResult);
       }
+      this.saveGameStateToDb();
       return;
     }
 

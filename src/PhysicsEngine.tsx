@@ -38,28 +38,28 @@ export const baseTiltX = -10;      // constant slight left tilt; jittered per ro
 export class PhysicsEngine {
   // --- Baseline physics (reset to sane defaults) ---
   frictionK = 0.25;     // rolling resistance
-  spinK     = 230;      // swipe spin → lateral drift strength
+  spinK     = 290;      // swipe spin → lateral drift strength
   
   tiltX     = baseTiltX;
   stopSpeed = 10;       // stop threshold (px/s)
-  dropSpeed = 350;      // max speed to allow a drop
-  speedScale = 1.25;
+  dropSpeed = 390;      // max speed to allow a drop
+  speedScale = 1.15;
   amountOfRandomTilt = (Math.random() * 2.4 - 1.2);
 
-  // --- Rim behavior (realistic, less fussy) ---
-  rimInnerFrac       = 0.50;  // inner capture radius as fraction of holeR
+  // --- Rim behavior ---
+  rimInnerFrac       = 0.40;  // inner capture radius as fraction of holeR
   rimOuterFrac       = 1.05;  // outer annulus where rimming can happen
   rimRadialDamp      = 0.18;  // damp radial velocity along rim
   rimInwardPull      = 140;   // inward bias while rimming
   rimTangentialBoost = 26;    // keep it circling a bit
-  rimOuterEject      = 60;    // gentle push away at very outer edge
+  rimOuterEject      = 70;    // gentle push away at very outer edge
   rimStraightCos     = 0.985; // treat near‑straight approaches as clean sinks
 
-  // --- Lip / rim impact (fast skim) ---
+  // --- Lip / rim impact ---
   lipRestitution   = 0.25; // how bouncy the rim is (applied to radial component)
   lipSpinKick      = 80;   // spin → extra tangential kick on pop
   lipNudge         = 1.3;  // slight outward position nudge (px) to avoid re-triggering
-  lipCooldownMs    = 20;  // min time between pops on any one hole
+  lipCooldownMs    = 0;  // min time between pops on any one hole
   private lastLipMs = 0;   // internal cooldown timer
 
   world!: WorldSpace;
