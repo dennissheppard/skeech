@@ -32,9 +32,10 @@ export interface IGame {
   points: number; // points by p1 in solo
   skeechOccurred: boolean; // any SKEECH occurred
   timeStamp: number;
-
-
-}export function newUser(userName: string): IUser {
+  status?: 'active' | 'completed' | 'forfeited';
+  game_state_json?: any;
+}
+export function newUser(userName: string): IUser {
   const now = Date.now();
   return {
     id: uuid(), userName,

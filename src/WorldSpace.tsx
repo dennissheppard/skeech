@@ -2,11 +2,11 @@ export type Vec = { x:number; y:number };
 
 export class WorldSpace {
   // Fixed logical width; height derives from board aspect
-  readonly WORLD_W = 240;
+  readonly WORLD_W = 260;
   WORLD_H = 900;         // set via setAspect()
-  aspect = 3.75;             // boardH / boardW
+  aspect = 3.8;             // boardH / boardW
 
-  framePad = 14;
+  framePad = 10;
   moatPad  = 6;
   playPad  = 8;
   slabHeightRatio = 0.55;

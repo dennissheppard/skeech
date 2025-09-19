@@ -26,6 +26,9 @@ export type GameRow = {
   rounds: number; rolls: number; points: number;
   skeech_occurred: boolean;
   time_stamp: string;
+  status: 'active' | 'completed' | 'forfeited';
+  game_state_json: any;
+  updated_at: string;
 };
 
 export type UserPreferencesRow = {
@@ -78,7 +81,7 @@ export class SupabaseRepo {
     return data;
   }
 
-  async addGame(g: Omit<GameRow, 'id'|'time_stamp'>) {
+  async addGame(g: Partial<GameRow>) {
     const { data, error } = await sb.from('games').insert(g).select('*').single();
     if (error) throw error;
     return data;
@@ -92,6 +95,78 @@ export class SupabaseRepo {
       .order('time_stamp', { ascending: false });
     if (error) throw error;
     return data ?? [];
+  }
+
+  async listActiveGamesByUser(userId: string) {
+    const { data, error } = await sb
+      .from('games')
+      .select(`
+        *,
+        p1:p1_user_id ( user_name ),
+        p2:p2_user_id ( user_name )
+      `)
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
+      .eq('status', 'active')
+      .eq('is_solo_game', 'false')
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      console.error('Error listing active games:', error);
+      throw error;
+    }
+    return data ?? [];
+  }
+
+  async getActiveGame(userId: string): Promise<GameRow | null> {
+    const { data, error } = await sb
+      .from('games')
+      .select('*')
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
+      .eq('status', 'active')
+      .eq('is_solo_game', 'false')
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (error && error.code !== 'PGRST116') throw error; // PGRST116 = no rows
+    return data ?? null;
+  }
+
+  async hasUnfinishedGame(userId: string): Promise<boolean> {
+    const game = await this.getActiveGame(userId);
+    return game !== null;
+  }
+
+  async getUnfinishedGameById(gameId: string): Promise<GameRow | null> {
+    const { data, error } = await sb
+      .from('games')
+      .select('*')
+      .eq('is_solo_game', false)
+      .eq('id', gameId)
+      .eq('status', 'active')
+      .single();
+
+    if (error && error.code !== 'PGRST116') { // PGRST116 = no rows found
+      console.error('Error fetching unfinished game by ID:', error);
+      return null;
+    }
+    return data;
+  }
+
+  async forfeitGame(gameId: string): Promise<void> {
+    console.log(`Attempting to forfeit game with ID: ${gameId}`);
+    const { data, error } = await sb
+      .from('games')
+      .update({ status: 'forfeited' })
+      .eq('id', gameId)
+      .select();
+
+    if (error) {
+      console.error('DATABASE ERROR forfeiting game:', error);
+      throw error; // Make the error impossible to ignore
+    }
+    
+    console.log('Successfully updated game status. Rows affected:', data);
   }
 
   async createChannel(channelName: string, presenceKey: string) {
@@ -132,6 +207,17 @@ export class SupabaseRepo {
       .eq('user_id', userId)
       .select('*')
       .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async updateGame(gameId: string, gameData: Partial<GameRow>) {
+    const { data, error } = await sb
+        .from('games')
+        .update(gameData)
+        .eq('id', gameId)
+        .select()
+        .single();
     if (error) throw error;
     return data;
   }

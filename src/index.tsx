@@ -10,9 +10,13 @@ import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
-import { ReadyForNext, RollInput, RollResult, StateSync } from './MultiPlayerModel';
+import { ReadyForNext, RollInput, RollResult, StateSync, GameStateSync } from './MultiPlayerModel';
 import { WorldSpace } from './WorldSpace';
 import { BallsLeftValidator } from './ballsLeftValidator';
+import { GameStateManager } from './GameStateManager';
+import { sb, SupabaseRepo } from './data';
+import { SupabaseRepoAdapter } from './repoToggle';
+import { LobbyController } from './LobbyController';
 sw.register();
 
 export {};
@@ -32,7 +36,7 @@ class Skeech {
   // ---------------------------
   players = 1;                 // 1 or 2 (future)
   currentPlayer = 0;           // 0 or 1
-  scores: number[] = [0, 0];   // main scores
+  scores: [number, number] = [0, 0];   // main scores
   target = 21;                 // win target
   bustTo = 15;                 // overshoot penalty
   ballsPerTurn = 4;            // balls per player's turn
@@ -41,7 +45,7 @@ class Skeech {
   phase: Phase = 'normal';
 
   // Sudden death state
-  suddenDeathScores: number[] = [0, 0];  // sudden death round scores
+  suddenDeathScores: [number, number] = [0, 0];  // sudden death round scores
   suddenDeathRound = 1;                  // sudden death round counter
 
   // Multiplayer turn management
@@ -91,6 +95,8 @@ class Skeech {
   physics = new PhysicsEngine(this.board, this.ball, this.world);
   loginManager = new LoginManager(this.currentUser, this.repo);  
   lobbyManager = new LobbyManager(this.repo);
+  lobbyController!: LobbyController;
+  gameStateManager = new GameStateManager(sb);
 
   myRollResult: RollResult = {
     ballIndex: 0,
@@ -106,12 +112,13 @@ class Skeech {
       }
   };
   opponentRollResult!: RollResult;
+  pendingBallReset = false;
 
   async init() {
     this.renderer.setHandlers({
       showUserProfile: async (userId: string, userName: string) => {
         // Show profile for any user (including current user or opponents)
-        this.renderer.showUserProfile(userId, userName);
+        this.renderer.profileManager.showUserProfile(userId, userName);
       },
       resetGame: async () => await this.resetGame(),
       nextBall: () => this.nextBall('ditch'),
@@ -213,6 +220,7 @@ class Skeech {
       onRestartAccepted: async () => await this.resetGame(),
       showOpponentQuit: (opponentName: string) => {
         this.lastForfeitTime = performance.now();
+        console.log('Forfeit received at time:', this.lastForfeitTime, 'from:', opponentName);
         this.renderer.showOpponentQuit(opponentName);
       },
       startMatch: (matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) => {
@@ -232,6 +240,8 @@ class Skeech {
       },
       onOpponentRollResult: (rollResult: RollResult) => {
         // Store the opponent's result for comparison, but let local physics complete
+        const networkTimestamp = performance.now();
+        console.log(`🎯 5-HOLE DEBUG - Network message received at: ${networkTimestamp}, ball rolling: ${this.ball.rolling}`);
 
         // Always check for game end in multiplayer regardless of whose turn it is
         const gameEnded = rollResult.gameState.skeechSuccess ||
@@ -245,7 +255,12 @@ class Skeech {
           // The local physics callbacks will check and sync with this result
           
           // Always sync state from authoritative result after each opponent roll
-          this.scores = [rollResult.gameState.scores[0], rollResult.gameState.scores[1]];
+          // But only if the scores are valid (not undefined/null)
+          if (rollResult.gameState.scores && Array.isArray(rollResult.gameState.scores) && rollResult.gameState.scores.length >= 2) {
+            this.scores = [rollResult.gameState.scores[0], rollResult.gameState.scores[1]];
+          } else {
+            console.warn('Received invalid scores from opponent:', rollResult.gameState.scores);
+          }
 
           // Don't sync ballsLeft when entering retribution/sudden death or when it becomes my turn
           // as those phases reset ballsLeft to full turn count
@@ -257,6 +272,14 @@ class Skeech {
             this.phase = rollResult.gameState.phase;
           }
           const isEnteringSpecialPhase = previousPhase !== this.phase && (this.phase === 'retribution' || this.phase === 'sudden_death');
+
+          // Show overlay for passive player when entering special phases
+          if (previousPhase !== 'retribution' && this.phase === 'retribution') {
+            this.renderer.showRetributionOverlay();
+          } else if (previousPhase !== 'sudden_death' && this.phase === 'sudden_death') {
+            this.renderer.hideRetributionOverlay();
+            this.renderer.showSuddenDeathOverlay();
+          }
 
           if (!willBeMyTurn && !isEnteringSpecialPhase) {
             this.ballsLeft = rollResult.gameState.ballsLeft;
@@ -408,8 +431,17 @@ class Skeech {
           const displayScores = this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
           this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
+          // As the host, save the updated state received from the opponent
+          this.saveGameStateToDb();
+
           // Reset ball after every opponent roll (not just turn ends)
-          this.resetBall();
+          // BUT: If passive player's ball is still rolling, queue the reset until physics completes
+          if (!this.isMyTurn && this.ball.rolling) {
+            console.log(`🎯 5-HOLE DEBUG - Queueing ball reset until local physics completes`);
+            this.pendingBallReset = true;
+          } else {
+            this.resetBall();
+          }
           
           // If this is the end of the opponent's turn and it's now my turn, show notification and set up
           const isTurnEnd = this.opponentRollResult.gameState.ballsLeft === this.ballsPerTurn && this.isMyTurn;
@@ -469,53 +501,66 @@ class Skeech {
         }
       },
       onUserLeft: (userName: string) => {
-        // Check if a forfeit event just occurred (within a small time window)
-        if (performance.now() - this.lastForfeitTime < 1000) { // 1 second window
-          console.log(`Opponent ${userName} left, but forfeit likely handled.`);
-          this.lastForfeitTime = 0; // Reset for next event
-          return;
-        }
-        // Show dialog asking if they want to wait or leave
-        this.renderer.showTwoButtonDialog(
-          `${userName} has left the game. Do you want to wait for them to return or go back to the lobby?`,
-          "Wait",
-          () => {
-            // User wants to wait - pause timer and hide dialog
-            this.renderer.overlay.style.display = 'none';
-            this.rollDeadline = 0; // pause timer
-          },
-          "Leave",
-          async () => {
-            // User wants to leave - go back to lobby
-            this.renderer.overlay.style.display = 'none';
-            if (this.matchControls) {
-              await this.matchControls.close();
-              this.matchControls = null;
-            }
-            await this.lobbyManager.updateMode('waiting');
-            this.isMultiplayer = false;
-            this.players = 1;
-            this.player1 = null;
-            this.player2 = null;
-            this.opponent = null;
-            this.isHost = false;
-            this.renderer.showLobby(this.lobbyManager.getList());
-          }
-        );
-      },
+        // don't care?
+      }
     });
     
     this.currentUser = await this.loginManager.initLoginFlow();
     if(!this.currentUser) return;
     this.lobbyManager.userJoin(this.currentUser);
-    this.renderer.currentUser = this.currentUser;
+    this.renderer.setCurrentUser(this.currentUser);
     this.renderer.buildDOM();
     const ballRefFromRenderer = this.renderer['ball'];
 
+
+    
+    // Instantiate the new LobbyController
+    const lobbyEl = document.getElementById('skeech-lobby')!;
+    this.lobbyController = new LobbyController(this.repo, lobbyEl, {
+        loadGame: (gameId) => this.loadGame(gameId),
+        forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt),
+    });
+
+    this.lobbyManager.userJoin(this.currentUser);
+    await this.lobbyManager.initialSyncComplete;
+
+    // Tell the lobby controller to fetch games and render its UI
+    this.lobbyController.enterLobby(this.currentUser);
+    
+
+    
     // For solo games, update player cards immediately with current user data
     this.renderer.updatePlayerCards(this.currentUser.userName, this.currentUser.id);
 
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players, this.currentUser.id, undefined);
+  }
+
+  async handleForfeitRequest(gameId: string, isMyTurn: boolean, updatedAt: string) {
+    const now = new Date().getTime();
+    const lastMove = new Date(updatedAt).getTime();
+    const hoursDiff = (now - lastMove) / (1000 * 60 * 60);
+
+    // Force forfeit is only possible if it's the opponent's turn and it has been for > 48h
+    const canForceForfeit = !isMyTurn && hoursDiff > 48;
+
+    const title = canForceForfeit ? "Force Forfeit?" : "Forfeit Game?";
+    const body = canForceForfeit
+        ? "It has been your opponent's turn for over 48 hours. Force them to forfeit?"
+        : "Are you sure you want to forfeit this game? This cannot be undone.";
+    const confirmText = canForceForfeit ? "Force Forfeit" : "Forfeit";
+
+    this.renderer.showTwoButtonDialog(
+        body,
+        "Cancel",
+        () => { this.renderer.hideOverlay() },
+        confirmText,
+        async () => {
+            await this.repo.forfeitGame(gameId);
+            this.renderer.hideOverlay();
+            // Refresh the active games list
+            await this.lobbyController.enterLobby(this.currentUser);
+        }
+    );
   }
   
   matchControls: any = null;
@@ -536,6 +581,24 @@ class Skeech {
     this.player2 = player2;
     this.opponent = this.currentUser.id === player1.userId ? player2 : player1;
     this.isHost = this.lobbyManager.isGameHost;
+
+    if (this.isHost) {
+      const newGame: IGame = {
+        id: matchId,
+        isSoloGame: false,
+        p1UserId: this.player1.userId,
+        p2UserId: this.player2.userId,
+        p1Score: 0,
+        p2Score: 0,
+        rounds: 1,
+        rolls: 0,
+        points: 0,
+        skeechOccurred: false,
+        timeStamp: Date.now(),
+        status: 'active',
+      };
+      await this.repo.addGame(newGame);
+    }
 
     // Load host's preferences for the game (host's colors apply to both players)
     const hostUserId = this.isHost ? this.currentUser.id : this.opponent.userId;
@@ -575,6 +638,94 @@ class Skeech {
 
     });
   }
+
+  async loadGame(gameId: string) {
+    this.renderer.hideLobby();
+
+    const gameToLoad = await this.repo.getUnfinishedGameById(gameId);
+    if (!gameToLoad) {
+      this.renderer.showModal({ title: "Error", body: "Could not find the game to load." });
+      return;
+    }
+
+    if (!gameToLoad.p1_user_id || !gameToLoad.p2_user_id) {
+        this.renderer.showModal({ title: "Error", body: "This game cannot be loaded as a multiplayer match." });
+        return;
+    }
+
+    const opponentId = gameToLoad.p1_user_id === this.currentUser.id ? gameToLoad.p2_user_id : gameToLoad.p1_user_id;
+    const opponentData = await this.repo.getUserById(opponentId);
+    if (!opponentData) {
+        this.renderer.showModal({ title: "Error", body: "Could not load opponent data." });
+        return;
+    }
+    const opponent = { userId: opponentData.id, userName: opponentData.userName };
+
+    this.isMultiplayer = true;
+    this.players = 2;
+
+    const p1 = { userId: gameToLoad.p1_user_id, userName: '' };
+    const p2 = { userId: gameToLoad.p2_user_id, userName: '' };
+
+    this.isHost = (p2.userId === this.currentUser.id);
+
+    if (this.isHost) {
+      p1.userName = opponent.userName;
+      p2.userName = this.currentUser.userName;
+    } else {
+      p1.userName = this.currentUser.userName;
+      p2.userName = opponent.userName;
+    }
+
+    this.player1 = p1;
+    this.player2 = p2;
+    this.opponent = opponent;
+
+    const gameState = gameToLoad.game_state_json;
+    if (gameState) {
+        this.scores = gameState.scores;
+        this.round = gameState.round;
+        this.currentPlayer = gameState.currentPlayer;
+        this.ballsLeft = gameState.ballsLeft;
+        this.turnHits = gameState.turnHits;
+        this.phase = gameState.phase || 'normal';
+        this.isSkeechPossible = gameState.isSkeechPossible || false;
+        this.skeechSuccess = gameState.skeechSuccess || false;
+        this.wildcardHit = gameState.wildcardHit || null;
+        this.suddenDeathScores = gameState.suddenDeathScores || [0, 0];
+        this.suddenDeathRound = gameState.suddenDeathRound || 1;
+    }
+
+    this.renderer.round = this.round;
+    this.renderer.ballsLeft = this.ballsLeft;
+
+    await this.lobbyManager.updateMode('in_match');
+
+    this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+    this.renderer.setIsMyTurn(this.isMyTurn);
+
+    this.world.setAspect(this.board.aspect);
+    this.physics.setupPhysicsEngineForDevice();
+    this.resetBall();
+    this.matchControls = await this.lobbyManager.startMatch(gameToLoad.id);
+
+    this.renderer.updatePlayerCards(this.player1.userName, this.player1.userId, this.player2.userName, this.player2.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+
+    // Show overlay if game is in special phase
+    if (this.phase === 'retribution') {
+        this.renderer.showRetributionOverlay();
+    } else if (this.phase === 'sudden_death') {
+        this.renderer.showSuddenDeathOverlay();
+    }
+
+    this.renderer.showModal({
+        title: "Game Loaded",
+        body: `Continuing your match vs <strong>${opponent.userName}</strong>. ${this.isMyTurn ? 'It is your turn.' : ''}`,
+        button: "Let's Go!"
+    });
+  }
+
   private getDisplayScores(): number[] {
     return this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
   }
@@ -673,6 +824,11 @@ class Skeech {
       this.scores[this.currentPlayer] += pts;
     }
     this.turnHits.push(pts);
+
+    // Immediately update HUD to show new scores
+    const displayScores = this.getDisplayScores();
+    console.log('onScore - updating HUD with scores:', displayScores, 'raw scores:', this.scores, 'phase:', this.phase);
+    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
     // Set skeech possible if this is the first ball and it scored and no balls have failed
     if (this.turnHits.length === 1 && pts > 0 && !this.turnHasFailed) {
@@ -844,6 +1000,9 @@ class Skeech {
     this.renderer.ballsLeft = this.ballsLeft;
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
+    // Show dramatic retribution overlay
+    this.renderer.showRetributionOverlay();
+
     // Show retribution notification
     const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
     this.renderer.showModal({
@@ -860,6 +1019,15 @@ class Skeech {
 
   private endRetributionPhase() {
     console.log('Ending retribution phase - evaluating outcome');
+
+    // If phase is no longer retribution, this has already been resolved
+    if (this.phase !== 'retribution') {
+      console.log('Retribution phase already resolved, skipping');
+      return;
+    }
+
+    // Hide retribution overlay
+    this.renderer.hideRetributionOverlay();
 
     // Check the final scores after retribution
     const player0Score = this.scores[0];
@@ -903,6 +1071,10 @@ class Skeech {
 
   private startSuddenDeath() {
     console.log(`Starting sudden death round ${this.suddenDeathRound}`);
+
+    // Transition overlays: hide retribution, show sudden death
+    this.renderer.hideRetributionOverlay();
+    this.renderer.showSuddenDeathOverlay();
 
     // Reset sudden death scores for this round
     this.suddenDeathScores = [0, 0];
@@ -1007,6 +1179,9 @@ class Skeech {
 
       console.log(`Sudden death winner: Player ${winnerPlayer} (${winner?.userName}) with ${winnerPlayer === 0 ? player0Score : player1Score} points`);
 
+      // Hide sudden death overlay when game ends
+      this.renderer.hideSuddenDeathOverlay();
+
       this.phase = 'over';
       this.finishGameSave();
 
@@ -1054,8 +1229,7 @@ class Skeech {
 
   // End of ball / turn handling
   nextBall(result: RollResult['result'] = 'timeout') {
-    console.log(`next ball called with result: ${result}`);
-    console.trace("Next ball, who called? ");
+    if (!this.matchControls) return;
 
     if (result === 'ditch' || result === 'stop') {
       this.turnHasFailed = true;
@@ -1063,11 +1237,8 @@ class Skeech {
     }
 
     this.ballsLeft--;
-    BallsLeftValidator.validateAfterBallThrown(
-      this.ballsLeft,
-      this.ballsLeft, // After throwing a ball, expected should equal current
-      this.phase
-    );
+    this.rollsThisGame += 1;
+    
     const left = this.ballsLeft;
     this.myRollResult.result = result;
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
@@ -1075,85 +1246,73 @@ class Skeech {
     this.myRollResult.round = this.round;
     if (this.phase === 'over') return;
 
-    // Count a roll whenever a ball actually finished its motion or timed out
-    this.rollsThisGame += 1;    
-
     if (left <= 0) {
       const ptsThisRound = this.turnHits.reduce((a,b)=>a+b,0);
       const remaining = Math.max(0, this.target - this.scores[this.currentPlayer]);
       
-      // Handle turn transition BEFORE sending roll result so state is correct
       this.handleTurnTransition();
       
-      // Now create and send game state with updated turn info
-      this.myRollResult.gameState = {
-        scores: [this.scores[0], this.scores[1]],
-        ballsLeft: this.ballsLeft,
-        currentPlayer: this.currentPlayer,
-        round: this.round,
-        turnHits: [...this.turnHits],
-        isSkeechPossible: this.isSkeechPossible,
-        skeechSuccess: this.skeechSuccess,
-        wildcardHit: this.wildcardHit,
-        phase: this.phase,
-        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
-        suddenDeathRound: this.suddenDeathRound
-      };
-      
+      this.myRollResult.gameState = this.getCurrentGameState();
       this.matchControls.sendRollResult(this.myRollResult);
       
-      // Only show round summary in solo mode or when both players have completed the round
       if (!this.isMultiplayer) {
         this.renderer.showRoundSummary(ptsThisRound, this.round, remaining);
-      } else {
-        // In multiplayer, just show points scored this turn
-        // TODO: Show round summary for multiplayer, too!!
-        // *********************************************************
       }
     } else { 
-      // Mid-turn: create and send game state as-is
-      this.myRollResult.gameState = {
-        scores: [this.scores[0], this.scores[1]],
-        ballsLeft: this.ballsLeft,
-        currentPlayer: this.currentPlayer,
-        round: this.round,
-        turnHits: [...this.turnHits],
-        isSkeechPossible: this.isSkeechPossible,
-        skeechSuccess: this.skeechSuccess,
-        wildcardHit: this.wildcardHit,
-        phase: this.phase,
-        suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
-        suddenDeathRound: this.suddenDeathRound
-      };
-      
+      this.myRollResult.gameState = this.getCurrentGameState();
       this.matchControls.sendRollResult(this.myRollResult);
       
       this.renderer.ballsLeft = this.ballsLeft;
-      // Reset ball for next throw - both players need this
       this.resetBall();
       
-      // Only the current player gets a roll deadline.
-      // In multiplayer, wait for opponent ready signal before allowing next roll
       if (!this.isMultiplayer || this.isMyTurn) {
         if (this.isMultiplayer && this.isMyTurn) {
-          // For active player in multiplayer, wait for opponent to be ready
           if (this.opponentReady) {
-            this.opponentReady = false; // Reset for next ball
+            this.opponentReady = false;
             this.setRollDeadline();
           } else {
             this.waitingForOpponentReady = true;            
           }
         } else {
-          // Solo mode - start immediately
           this.setRollDeadline();
         }
       }
     }
+
+    // The host saves the state after every roll (their own, or the guest's via onOpponentRollResult)
+    this.saveGameStateToDb();
+
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+  }
+
+  private getCurrentGameState(): GameStateSync {
+    return {
+      scores: this.scores,
+      ballsLeft: this.ballsLeft,
+      currentPlayer: this.currentPlayer,
+      round: this.round,
+      turnHits: this.turnHits,
+      isSkeechPossible: this.isSkeechPossible,
+      skeechSuccess: this.skeechSuccess,
+      wildcardHit: this.wildcardHit,
+      phase: this.phase,
+      suddenDeathScores: this.suddenDeathScores,
+      suddenDeathRound: this.suddenDeathRound,
+    };
+  }
+
+  private async saveGameStateToDb() {
+    if (!this.isMultiplayer || !this.isHost || !this.matchControls?.matchId) {
+      return; // Only the host saves state
+    }
+    const gameState = this.getCurrentGameState();
+    await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
+    console.log("Host saved game state to DB:", gameState);
   }
 
   private handleTurnTransition() {
     // Check if this is the end of retribution phase
+    // Only call endRetributionPhase if we're still in retribution and it hasn't been resolved yet
     if (this.phase === 'retribution') {
       const wasRetribution = true;
       this.endRetributionPhase();
@@ -1275,29 +1434,61 @@ class Skeech {
 
   // Sync passive player's physics result with authoritative opponent result
   private syncWithOpponentResult(localResult: string, localPts?: number, localCx?: number, localCy?: number) {
-    if (!this.opponentRollResult) return; 
-    
-    // Use authoritative opponent result for game state
-    const authResult = this.opponentRollResult;
-    
-    // NOTE: State synchronization is now handled entirely in onOpponentRollResult
-    // This method only handles visual effects and ready signals
-    
-    // Update status with authoritative result and show point floaters
-    if (authResult.result === "hole" && authResult.pts && authResult.cx && authResult.cy) {
+    const localTimestamp = performance.now();
+    console.log(`🎯 5-HOLE DEBUG - Local physics completed at: ${localTimestamp}`);
+    console.log(`syncWithOpponentResult called: localResult=${localResult}, localPts=${localPts}, opponentRollResult=${!!this.opponentRollResult}`);
+
+    // Show floater immediately with local data, don't wait for opponent result
+    // The opponent result is mainly used for game state sync which happens elsewhere
+    if (localResult === "hole" && localPts && localCx && localCy) {
+      // Special debugging for 5-hole floater issue
+      const is5Hole = localPts === 5;
+      if (is5Hole) {
+        console.log(`🎯 5-HOLE DEBUG - Passive player floater:`, {
+          pts: localPts,
+          worldPos: { x: localCx, y: localCy },
+          isMyTurn: this.isMyTurn,
+          canvasSize: { w: this.renderer.canvas.width, h: this.renderer.canvas.height }
+        });
+      }
+
+      console.log(`Showing floater for passive player: pts=${localPts}, pos=(${localCx}, ${localCy})`);
+
       // Convert world coordinates to screen coordinates for floater
       const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
       const { play: playW } = this.world.worldRects();
-      const screenPos = this.world.worldToScreen({ x: authResult.cx, y: authResult.cy }, playPx, playW);
-      this.renderer.notifyScored(screenPos.x, screenPos.y, authResult.pts);
-    } else if (authResult.result === "ditch") {
-      
-    } else if (authResult.result === "stop") {
-      
-    } else if (authResult.result === "timeout") {
-      
+      const screenPos = this.world.worldToScreen({ x: localCx, y: localCy }, playPx, playW);
+
+      if (is5Hole) {
+        console.log(`🎯 5-HOLE DEBUG - Screen conversion:`, {
+          playPx,
+          playW,
+          screenPos,
+          isValidPos: !isNaN(screenPos.x) && !isNaN(screenPos.y),
+          isOnScreen: screenPos.x >= 0 && screenPos.x <= this.renderer.canvas.width &&
+                     screenPos.y >= 0 && screenPos.y <= this.renderer.canvas.height
+        });
+      }
+
+      this.renderer.notifyScored(screenPos.x, screenPos.y, localPts);
+    } else if (localResult === "ditch") {
+      console.log(`Passive player ditch detected`);
+    } else if (localResult === "stop") {
+      console.log(`Passive player stop detected`);
+    } else if (localResult === "timeout") {
+      console.log(`Passive player timeout detected`);
     }
-    
+
+    // NOTE: State synchronization is now handled entirely in onOpponentRollResult
+    // This method only handles visual effects and ready signals
+
+    // If there's a pending ball reset (from network message arriving while physics was running), execute it now
+    if (this.pendingBallReset) {
+      console.log(`🎯 5-HOLE DEBUG - Executing pending ball reset after physics completion`);
+      this.pendingBallReset = false;
+      this.resetBall();
+    }
+
     // Send ready signal to let opponent know we're ready for next ball
     this.matchControls.sendReadyForNext({
       kind: 'ready_for_next',
@@ -1305,37 +1496,54 @@ class Skeech {
       ballIndex: 4 - this.ballsLeft,
       userId: this.currentUser.id
     });
-    
-    // Ball reset is now handled by onOpponentRollResult state sync
-    // Clear the opponent result for next ball
-    this.opponentRollResult = null as any;
+
+    // Ball reset is now handled by onOpponentRollResult state sync or pending reset above
+    // Note: opponentRollResult is managed elsewhere and not cleared here
   }
 
-  // Save game & update user stats (solo only for now)
   async finishGameSave() {
-    const isSoloGame = true; // current build is solo; multiplayer later
-    const game: IGame = {
-      id: uuid(), isSoloGame,
-      p1UserId: this.currentUser.id,
-      p2UserId: null,
-      p1Score: this.scores[0],
-      p2Score: null,
-      rounds: this.round,
-      rolls: this.rollsThisGame,
-      points: this.scores[0],
-      skeechOccurred: this.skeechOccurredThisGame,
-      timeStamp: Date.now(),
-    };
-    this.repo.addGame(game);
+    if (this.isMultiplayer) {
+      // For multiplayer, update the existing game record to be 'completed'
+      if (!this.matchControls?.matchId) return;
 
+      const finalState: Partial<IGame> = {
+        p1Score: this.scores[0],
+        p2Score: this.scores[1],
+        rounds: this.round,
+        rolls: this.rollsThisGame,
+        skeechOccurred: this.skeechOccurredThisGame,
+        status: 'completed',
+      };
+      await this.repo.updateGame(this.matchControls.matchId, finalState);
+
+    } else {
+      // For solo games, insert a new record
+      const game: IGame = {
+        id: v4(), // Use proper UUID from v4 import
+        isSoloGame: true,
+        p1UserId: this.currentUser.id,
+        p2UserId: null,
+        p1Score: this.scores[0],
+        p2Score: null,
+        rounds: this.round,
+        rolls: this.rollsThisGame,
+        points: this.scores[0],
+        skeechOccurred: this.skeechOccurredThisGame,
+        timeStamp: Date.now(),
+        status: 'completed',
+      };
+      await this.repo.addGame(game);
+    }
+
+    // Update user stats (this part seems okay for both modes for now)
     if (this.currentUser) {
       const u = { ...this.currentUser } as IUser;
       u.gamesPlayed += 1;
-      u.pointsTotal += game.points;
-      u.rollsTotal += game.rolls;
-      u.roundsTotal += game.rounds;
-      if (game.skeechOccurred) u.numOfSkeeches += 1;
-      // wins/losses only make sense for vs games; leave unchanged for solo
+      u.pointsTotal += this.scores[this.currentPlayer];
+      u.rollsTotal += this.rollsThisGame;
+      u.roundsTotal += this.round;
+      if (this.skeechOccurredThisGame) u.numOfSkeeches += 1;
+      // TODO: Handle wins/losses for multiplayer games
       u.updatedAt = Date.now();
       recalcAverages(u);
       this.currentUser = await this.repo.upsertUser(u);
@@ -1506,6 +1714,10 @@ class Skeech {
   }
 
   async returnToLobby() {
+    // Hide any active overlays
+    this.renderer.hideRetributionOverlay();
+    this.renderer.hideSuddenDeathOverlay();
+
     if (this.isMultiplayer) {
       // Close the match room first
       if (this.matchControls) {
@@ -1518,8 +1730,13 @@ class Skeech {
       this.isMultiplayer = false;
       this.players = 1;
     }
-    this.renderer.hideLobby();
+    //this.renderer.hideLobby();
     this.renderer.showLobby(this.lobbyManager.getList());
+
+    // Refresh the active games list
+    if (this.lobbyController) {
+      await this.lobbyController.enterLobby(this.currentUser);
+    }
   }
 
   async requestQuit() {
@@ -1539,6 +1756,9 @@ class Skeech {
               userId: this.currentUser.id,
               userName: this.currentUser.userName
             });
+
+            // Forfeit the game in the database
+            await this.repo.forfeitGame(this.matchControls.matchId);
           }
 
           // Return to lobby

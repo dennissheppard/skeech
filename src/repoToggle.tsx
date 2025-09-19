@@ -2,6 +2,7 @@
 import { LocalRepo } from "./LocalRepo";
 import type { IUser, IGame } from "./IUser";
 import { RealtimeChannel } from "@supabase/supabase-js";
+import { GameRow } from "./data";
 
 
 // CRA: set REACT_APP_USE_SUPABASE=1 to enable supabase
@@ -15,10 +16,14 @@ export interface RepoAsync {
   upsertUser(user: IUser): Promise<IUser>;
   updateUser(userId: string, userData: Partial<IUser>): Promise<IUser>;
   addGame(g: IGame): Promise<void>;
+  updateGame(gameId: string, gameData: Partial<IGame>): Promise<void>;
   listGamesByUser(userId: string): Promise<IGame[]>;
+  listActiveGamesByUser(userId: string): Promise<any[]>;
   createLobby(name: string, presenceKey: string): Promise<RealtimeChannel>;
   getUserPreferences(userId: string): Promise<any>;
   upsertUserPreferences(userId: string, prefs: any): Promise<any>;
+  getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
+  forfeitGame(gameId: string): Promise<void>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -36,7 +41,14 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     return this.inner.upsertUser(updatedUser);
   }
   async addGame(g: IGame)           { this.inner.addGame(g); }
+  async updateGame(gameId: string, gameData: Partial<IGame>): Promise<void> {
+    console.warn("LocalRepoAsyncAdapter.updateGame not implemented.");
+  }
   async listGamesByUser(userId: string) { return this.inner.listGamesByUser(userId); }
+  async listActiveGamesByUser(userId: string): Promise<any[]> {
+    console.warn("LocalRepoAsyncAdapter.listActiveGamesByUser not implemented.");
+    return [];
+  }
   async getUserPreferences(userId: string) {
     // For local repo, return null (no preferences stored locally)
     return Promise.resolve(null);
@@ -45,10 +57,17 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     // For local repo, just return the prefs (no actual storage)
     return Promise.resolve(prefs);
   }
+  async getUnfinishedGameById(gameId: string): Promise<GameRow | null> {
+    console.warn("LocalRepoAsyncAdapter.getUnfinishedGameById not implemented.");
+    return null;
+  }
+  async forfeitGame(gameId: string): Promise<void> {
+    console.warn("LocalRepoAsyncAdapter.forfeitGame not implemented.");
+  }
 }
 
-class SupabaseRepoAdapter implements RepoAsync {
-  private sb: any;
+export class SupabaseRepoAdapter implements RepoAsync {
+  public sb: any;
   constructor() {
     // CommonJS require so CRA won’t complain if data.ts isn’t present in some env
     // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -147,6 +166,7 @@ class SupabaseRepoAdapter implements RepoAsync {
   }
   async addGame(g: IGame) {
     const payload = {
+      id: g.id, // Pass the ID from the game object
       is_solo_game: g.isSoloGame,
       p1_user_id: g.p1UserId,
       p2_user_id: g.p2UserId,
@@ -156,12 +176,31 @@ class SupabaseRepoAdapter implements RepoAsync {
       rolls: g.rolls,
       points: g.points,
       skeech_occurred: g.skeechOccurred,
+      status: g.status,
     };
     await this.sb.addGame(payload);
+  }
+  async updateGame(gameId: string, g: Partial<IGame>) {
+    const payload: Partial<GameRow> = {
+        p1_score: g.p1Score,
+        p2_score: g.p2Score,
+        rounds: g.rounds,
+        rolls: g.rolls,
+        skeech_occurred: g.skeechOccurred,
+        status: g.status,
+        game_state_json: g.game_state_json,
+    };
+    // Filter out undefined values so we only update fields that were passed in
+    Object.keys(payload).forEach(key => (payload as any)[key] === undefined && delete (payload as any)[key]);
+    await this.sb.updateGame(gameId, payload);
   }
   async listGamesByUser(userId: string) {
     const rows = await this.sb.listGamesByUser(userId);
     return (rows || []).map((r: any) => this.toGame(r));
+  }
+
+  async listActiveGamesByUser(userId: string): Promise<any[]> {
+    return await this.sb.listActiveGamesByUser(userId);
   }
 
   async createLobby(name: string, presenceKey: string) {
@@ -174,6 +213,14 @@ class SupabaseRepoAdapter implements RepoAsync {
 
   async upsertUserPreferences(userId: string, prefs: any) {
     return await this.sb.upsertUserPreferences(userId, prefs);
+  }
+
+  async getUnfinishedGameById(gameId: string): Promise<GameRow | null> {
+    return await this.sb.getUnfinishedGameById(gameId);
+  }
+
+  async forfeitGame(gameId: string): Promise<void> {
+    await this.sb.forfeitGame(gameId);
   }
 }
 

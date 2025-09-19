@@ -1,0 +1,9 @@
+I've uploaded a screenshot of the homescreen of the game. 
+I don't think the layout makes much sense now. The lobby is on top, but the invite button is way on the bottom. 
+There's no obvious indication of how to start a new game, other than a solo game. 
+We could simply flip the active games list and the lobby. 
+I wonder if there's something else we could do when pressing on a user in the lobby. 
+Early smart phone days, a drop down menu of buttons could fly down when tapping a row. 
+But I haven't seen that in a long time, not sure how modern that design is. Any suggestions?
+
+

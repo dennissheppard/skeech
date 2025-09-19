@@ -6,30 +6,30 @@ export const baseWidth = 220;
 
 export class BoardModel {
   // ---- Geometry knobs (moved from index.tsx) ----
-  boardW = 240;
+  boardW = 260;
   boardH = 900;
   get aspect() { return this.boardH / this.boardW; }
 
-  framePad = 14;
+  framePad = 10;
   moatPad  = 6;
   playPad  = 8;
   slabHeightRatio = 0.55;
 
   // Ball size as a fraction of play width (used by Skeech.resize)
-  ballRadiusFrac = 0.03;
+  ballRadiusFrac = 0.0325;
 
   // Chevrons + holes live here
   chevrons = {
-    five:  { leftEdge: 0.15, rightEdge: 0.85, apexDepth: 0.12, gap: 0.04 },
-    three: { leftEdge: 0.07, rightEdge: 0.93, apexDepth: 0.12, gap: 0.06 },
-    one:   { leftEdge: 0.01, rightEdge: 0.99, apexDepth: 0.14, gap: 0.10 },
+    five:  { leftEdge: 0.21, rightEdge: 0.79, apexDepth: 0.09, gap: -0.01 },
+    three: { leftEdge: 0.10, rightEdge: 0.90, apexDepth: 0.11, gap: 0.02 },
+    one:   { leftEdge: 0.01, rightEdge: 0.99, apexDepth: 0.13, gap: 0.06 },
   } as const;
 
   holeSpec = [
-    { x: 0.14, y: 0.48, rFrac: 0.08, pts: 1 as const },
-    { x: 0.86, y: 0.48, rFrac: 0.08, pts: 1 as const },
-    { x: 0.32, y: 0.28, rFrac: 0.06, pts: 3 as const },
-    { x: 0.68, y: 0.28, rFrac: 0.06, pts: 3 as const },
+    { x: 0.10, y: 0.30, rFrac: 0.09, pts: 1 as const },
+    { x: 0.90, y: 0.30, rFrac: 0.09, pts: 1 as const },
+    { x: 0.30, y: 0.19, rFrac: 0.06, pts: 3 as const },
+    { x: 0.70, y: 0.19, rFrac: 0.06, pts: 3 as const },
     { x: 0.50, y: 0.08, rFrac: 0.04, pts: 5 as const },
   ];
 

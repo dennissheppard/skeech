@@ -1,0 +1,144 @@
+import { GameRow } from "./data";
+
+// This type represents the shape of the game data returned by our new listActiveGamesByUser method
+type GameWithPlayerNames = GameRow & {
+    p1: { user_name: string } | null;
+    p2: { user_name: string } | null;
+};
+
+export class ActiveGamesDisplay {
+    private onGameSelected: (gameId: string) => void;
+    private onForfeitRequested: (gameId: string, isMyTurn: boolean, updatedAt: string) => void;
+
+    constructor(
+        private container: HTMLElement,
+        onGameSelected: (gameId: string) => void,
+        onForfeitRequested: (gameId: string, isMyTurn: boolean, updatedAt: string) => void
+    ) {
+        this.onGameSelected = onGameSelected;
+        this.onForfeitRequested = onForfeitRequested;
+    }
+
+    public show(games: GameWithPlayerNames[], currentUserId: string) {
+        this.container.innerHTML = ''; // Clear previous content
+
+        if (games.length === 0) {
+            this.container.style.display = 'none';
+            return;
+        }
+        
+        this.container.style.display = 'flex';
+
+        const title = document.createElement('h3');
+        title.textContent = 'Your Active Games';
+        title.style.margin = '0 0 8px 0';
+        title.style.fontSize = '16px';
+        title.style.fontWeight = '600';
+        this.container.appendChild(title);
+
+        const list = document.createElement('div');
+        list.className = 'active-games-list';
+
+        games.forEach(game => {
+            const isPlayer1 = game.p1_user_id === currentUserId;
+            const myPlayerIndex = isPlayer1 ? 0 : 1;
+            const isMyTurn = game.game_state_json?.currentPlayer === myPlayerIndex;
+            const gamePhase = game.game_state_json?.phase;
+            const opponent = isPlayer1 ? game.p2 : game.p1;
+            const opponentName = opponent?.user_name || 'Unknown';
+            const score = game.game_state_json?.scores ? `${game.game_state_json.scores[0]} - ${game.game_state_json.scores[1]}` : '0 - 0';
+
+            const gameCard = document.createElement('div');
+            gameCard.className = 'skeech-card game-card';
+            if (isMyTurn) {
+                gameCard.classList.add('my-turn');
+            }
+            
+            // --- Gesture Handling ---
+            let pressTimer: number;
+
+            const showForfeitConfirmation = () => {
+                this.onForfeitRequested(game.id, isMyTurn, game.updated_at);
+                
+                // Clean up listeners on this card to prevent memory leaks
+                gameCard.removeEventListener('pointerup', onPointerUp);
+                gameCard.removeEventListener('pointerleave', onPointerUp);
+                gameCard.removeEventListener('pointerdown', onPointerDown);
+                gameCard.removeEventListener('contextmenu', onContextMenu);
+            };
+
+            const onPointerUp = () => {
+                clearTimeout(pressTimer);
+            };
+
+            const onPointerDown = (e: PointerEvent) => {
+                // Only trigger for left-click/touch
+                if (e.button !== 0) return;
+                pressTimer = window.setTimeout(() => {
+                    showForfeitConfirmation();
+                }, 500); // 500ms for long press
+            };
+
+            const onContextMenu = (e: MouseEvent) => {
+                e.preventDefault();
+                showForfeitConfirmation();
+            };
+
+            // Regular click to enter the game
+            gameCard.onclick = () => this.onGameSelected(game.id);
+
+            // Add gesture event listeners
+            gameCard.addEventListener('pointerdown', onPointerDown);
+            gameCard.addEventListener('pointerup', onPointerUp);
+            gameCard.addEventListener('pointerleave', onPointerUp); // Cancel on leave
+            gameCard.addEventListener('contextmenu', onContextMenu);
+
+            // --- Element Creation ---
+            const opponentDiv = document.createElement('div');
+            opponentDiv.style.fontWeight = '600';
+            opponentDiv.textContent = `vs ${opponentName}`;
+
+            const scoreLine = document.createElement('div');
+            scoreLine.style.fontSize = '12px';
+            scoreLine.style.opacity = '0.8';
+            scoreLine.innerHTML = `Score: ${score}`;
+
+            if (gamePhase === 'retribution') {
+                const retributionIndicator = document.createElement('span');
+                retributionIndicator.className = 'retribution-indicator';
+                retributionIndicator.textContent = 'RETRIBUTION!';
+                scoreLine.appendChild(document.createTextNode(' '));
+                scoreLine.appendChild(retributionIndicator);
+            } else if (gamePhase === 'sudden_death') {
+                const suddenDeathIndicator = document.createElement('span');
+                suddenDeathIndicator.className = 'sudden-death-indicator';
+                suddenDeathIndicator.textContent = 'SUDDEN 💀';
+                scoreLine.appendChild(document.createTextNode(' '));
+                scoreLine.appendChild(suddenDeathIndicator);
+            }
+
+            const roundDiv = document.createElement('div');
+            roundDiv.style.fontSize = '12px';
+            roundDiv.style.opacity = '0.8';
+            roundDiv.textContent = `Round: ${game.game_state_json?.round || 1}`;
+
+            const turnDiv = document.createElement('div');
+            turnDiv.style.marginTop = '8px';
+            turnDiv.style.fontWeight = 'bold';
+            turnDiv.style.color = isMyTurn ? '#4CAF50' : '#ccc';
+            turnDiv.textContent = isMyTurn ? 'Your Turn' : "Opponent's Turn";
+
+            gameCard.appendChild(opponentDiv);
+            gameCard.appendChild(scoreLine);
+            gameCard.appendChild(roundDiv);
+            gameCard.appendChild(turnDiv);
+            list.appendChild(gameCard);
+        });
+
+        this.container.appendChild(list);
+    }
+
+    public hide() {
+        this.container.style.display = 'none';
+    }
+}
