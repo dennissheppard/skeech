@@ -568,6 +568,12 @@ class Skeech {
   async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
     this.renderer.hideLobby();
 
+    const gameToLoad = await this.repo.getUnfinishedGameById(matchId);
+    if (gameToLoad) {
+      await this.loadGame(matchId);
+      return;
+    }
+
     // Reset game state for fresh start (important for rematches)
     await this.resetGame();
 

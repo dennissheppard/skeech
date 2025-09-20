@@ -7,6 +7,7 @@ import { WorldSpace } from './WorldSpace';
 import { RendererTemplates } from './RendererTemplates';
 import { ProfileManager, ProfileHandlers } from './ProfileManager';
 import { BoardLighting } from './BoardLighting';
+import { LEDScoreBar, LEDScoreBarConfig } from './LEDScoreBar';
 import './Renderer.css';
 export type BallView = { pos:{x:number;y:number}; r:number };
 
@@ -108,6 +109,8 @@ export class Renderer {
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
   private gradientCache: { [color: string]: string[] } = {};
   private boardLighting: BoardLighting = new BoardLighting();
+  private player1LEDBar?: LEDScoreBar;
+  private player2LEDBar?: LEDScoreBar;
 
   private generateBallGradient(baseColor: string): string[] {
     if (this.gradientCache[baseColor]) {
@@ -178,6 +181,46 @@ export class Renderer {
     this.world.playPad        = this.board.playPad;
     this.world.slabHeightRatio= this.board.slabHeightRatio;
     this.board.resize(this.canvas, this.ctx, this.dpr);
+    this.initializeLEDScoreBars();
+  }
+
+  private initializeLEDScoreBars() {
+    if (!this.canvas) return;
+
+    const { frame, moat, slab } = this.board.rects(this.canvas, this.dpr);
+
+    // Score bar dimensions
+    const barWidth = 24; // Wider to accommodate larger beads
+    const barHeight = 300; // Taller for better bead spacing
+    const beadSize = 10; // Larger beads like metro map
+    const maxScore = 21; // Maximum possible score in skeech
+
+    // Position lower on the board (center + half bar height down)
+    const boardCenterY = slab.y + slab.h / 2;
+    const barY = boardCenterY + (barHeight / 3); // Bottom of bar at center, so bar extends down
+
+    // Player 1 score bar (left side of board)
+    const player1Config: LEDScoreBarConfig = {
+      x: slab.x - 15, // Inside the left edge of the board
+      y: barY,
+      width: barWidth,
+      height: barHeight,
+      maxScore: maxScore,
+      beadSize: beadSize
+    };
+
+    // Player 2 score bar (right side of board)
+    const player2Config: LEDScoreBarConfig = {
+      x: slab.x + slab.w - barWidth + 15, // Inside the right edge of the board
+      y: barY,
+      width: barWidth,
+      height: barHeight,
+      maxScore: maxScore,
+      beadSize: beadSize
+    };
+
+    this.player1LEDBar = new LEDScoreBar(player1Config);
+    this.player2LEDBar = new LEDScoreBar(player2Config);
   }
 
   private drawFloaters(ctx: CanvasRenderingContext2D, now:number) {
@@ -238,6 +281,14 @@ export class Renderer {
     ctx.strokeStyle = '#f2ede5'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.moveTo(play.x + play.w * 0.08, play.y + play.h - 18); ctx.lineTo(play.x + play.w * 0.92, play.y + play.h - 18); ctx.stroke();
 
+    // Draw LED score bars (always show both) - before ball so ball appears on top
+    if (this.player1LEDBar) {
+      this.player1LEDBar.draw(ctx);
+    }
+    if (this.player2LEDBar) {
+      this.player2LEDBar.draw(ctx);
+    }
+
     const { play:playW } = this.world.worldRects();
     const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
     const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
@@ -251,6 +302,7 @@ export class Renderer {
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
     ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+
     this.drawFloaters(ctx, performance.now());
   }
 
@@ -277,6 +329,17 @@ export class Renderer {
   public clearBoardLighting() {
     this.boardLighting.clearAll();
   }
+
+  // LED Score Bar control methods
+  public updateLEDScores(player1Score: number, player2Score?: number) {
+    if (this.player1LEDBar) {
+      this.player1LEDBar.setScore(player1Score);
+    }
+    if (this.player2LEDBar && player2Score !== undefined) {
+      this.player2LEDBar.setScore(player2Score);
+    }
+  }
+
 
   private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
     // Clear all lighting first
@@ -685,14 +748,14 @@ export class Renderer {
     centerCol.appendChild(frame);
 
     // --- Player cards for side panels ---
-    const leftPlayerCard = this.createPlayerCard("Player 1", "", 0);
+    const leftPlayerCard = this.createPlayerCard("", "", 0);
     leftPanel.appendChild(leftPlayerCard);
     
-    const leftAbacus = this.createAbacusSection("Player 1");
-    leftPanel.appendChild(leftAbacus);
+    // const leftAbacus = this.createAbacusSection("Player 1");
+    // leftPanel.appendChild(leftAbacus);
 
-    const leftSkeechTracker = this.createSkeechTracker(0);
-    leftPanel.appendChild(leftSkeechTracker);
+    // const leftSkeechTracker = this.createSkeechTracker(0);
+    // leftPanel.appendChild(leftSkeechTracker);
 
     // Next Ball button
     const nextBallButton = document.createElement("button");
@@ -701,14 +764,14 @@ export class Renderer {
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
     
-    const rightPlayerCard = this.createPlayerCard("Player 2", "", 1);
+    const rightPlayerCard = this.createPlayerCard("", "", 1);
     rightPanel.appendChild(rightPlayerCard);
     
-    const rightAbacus = this.createAbacusSection("Player 2");
-    rightPanel.appendChild(rightAbacus);
+    // const rightAbacus = this.createAbacusSection("Player 2");
+    // rightPanel.appendChild(rightAbacus);
 
-    const rightSkeechTracker = this.createSkeechTracker(1);
-    rightPanel.appendChild(rightSkeechTracker);
+    // const rightSkeechTracker = this.createSkeechTracker(1);
+    // rightPanel.appendChild(rightSkeechTracker);
 
     // Bottom bar
     const bottomBar = this.createBottomBar();
@@ -824,6 +887,12 @@ export class Renderer {
 
     // Update board lighting based on skeech status
     this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
+
+    // Update LED score bars
+    if (scores.length > 0) {
+      this.updateLEDScores(scores[0], scores[1]);
+    }
+
     // Update top bar round info
     const roundInfo = document.getElementById("topbar-round");
     if (roundInfo) {
