@@ -167,5 +167,63 @@ export const RendererTemplates = {
       <div style="opacity:.85;margin-bottom:14px">${body}</div>
       <button id="modalBtn" class="skeech-btn" style="width:auto">${buttonText}</button>
     </div>
+  `,
+
+  // Match searching dialog template
+  matchSearching: () => `
+    <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
+      <div style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff">Searching for Match</div>
+      <div style="opacity:.85;margin-bottom:14px;line-height:1.4;">
+        Looking for an opponent to play against...
+      </div>
+      <div style="margin-bottom:16px;">
+        <div style="width: 40px; height: 40px; border: 3px solid #333; border-top: 3px solid #4CAF50; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+      </div>
+      <button id="cancelSearchBtn" class="skeech-btn-secondary" style="width:auto">Cancel</button>
+    </div>
+    <style>
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+    </style>
+  `,
+
+  // Match introduction dialog template
+  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean) => `
+    <div style="background:#111;padding:16px 20px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:95vw;width:100%;max-width:500px;text-align:center">
+      <div style="font-weight:700;font-size:20px;margin-bottom:16px;color:#4CAF50">Match Found!</div>
+
+      <div style="display:flex;gap:12px;margin-bottom:16px;justify-content:center;align-items:center;flex-wrap:wrap;">
+        <!-- Current Player -->
+        <div style="background:#222;padding:12px;border-radius:8px;flex:1;min-width:120px;max-width:150px;">
+          <div style="font-weight:600;color:#4CAF50;margin-bottom:6px;font-size:14px;">You</div>
+          <div style="color:#fff;font-size:15px;margin-bottom:4px;word-break:break-word;">${currentPlayer.userName}</div>
+          <div style="color:#999;font-size:12px;line-height:1.3;">
+            <div>W: ${currentPlayer.wins} | L: ${currentPlayer.losses}</div>
+            <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>
+          </div>
+        </div>
+
+        <div style="color:#666;font-size:16px;font-weight:bold;flex-shrink:0;">VS</div>
+
+        <!-- Opponent -->
+        <div style="background:#222;padding:12px;border-radius:8px;flex:1;min-width:120px;max-width:150px;">
+          <div style="font-weight:600;color:#ff6666;margin-bottom:6px;font-size:14px;">Opponent</div>
+          <div style="color:#fff;font-size:15px;margin-bottom:4px;word-break:break-word;">${opponent.userName}</div>
+          <div style="color:#999;font-size:12px;line-height:1.3;">
+            <div>W: ${opponent.wins} | L: ${opponent.losses}</div>
+            <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="background:#333;padding:10px;border-radius:6px;margin-bottom:16px;">
+        <div style="color:#ffa500;font-weight:600;margin-bottom:4px;font-size:14px;">Starting Player</div>
+        <div style="color:#fff;font-size:15px;">${isStarting ? 'You go first!' : opponent.userName + ' goes first'}</div>
+      </div>
+
+      <button id="startMatchBtn" class="skeech-btn skeech-btn-primary" style="width:auto;padding:10px 20px;font-size:16px;">Start Game</button>
+    </div>
   `
 };

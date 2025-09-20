@@ -34,6 +34,7 @@ export type RendererHandlers = {
   // Lobby actions
   lobbyInvite?: (user: PresenceMeta) => void;  // when Invite clicked with a selected user
   lobbySolo?: () => void;                      // when Solo Game is chosen
+  lobbyFindMatch?: () => void;                 // when Find Match is clicked
   // End-game actions
   requestRematch?: () => void;                 // when Rematch button is clicked
   // input is grouped so we don't clutter
@@ -437,8 +438,7 @@ export class Renderer {
     this.lobbySoloBtn.onclick = () => this.handlers.lobbySolo?.();
 
     findMatchBtn.onclick = () => {
-      // TODO: Implement auto-match functionality in future session
-      console.log('Find Match clicked - to be implemented');
+      this.handlers.lobbyFindMatch?.();
     };    
   }
 
@@ -1602,6 +1602,42 @@ export class Renderer {
         this.handlers.returnToLobby?.();
       }
     });
+  }
+
+  // ** Match searching functionality **
+  public showMatchSearching(cancelSearch: () => void) {
+    this.overlay.innerHTML = RendererTemplates.matchSearching();
+    this.overlay.style.display = 'flex';
+    this.modalOpen = true;
+
+    const cancelBtn = this.overlay.querySelector('#cancelSearchBtn') as HTMLButtonElement;
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        this.hideOverlay();
+        this.modalOpen = false;
+        cancelSearch();
+      };
+    }
+  }
+
+  public hideSearchingDialog() {
+    this.hideOverlay();
+    this.modalOpen = false;
+  }
+
+  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void) {
+    this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting);
+    this.overlay.style.display = 'flex';
+    this.modalOpen = true;
+
+    const startBtn = this.overlay.querySelector('#startMatchBtn') as HTMLButtonElement;
+    if (startBtn) {
+      startBtn.onclick = () => {
+        this.hideOverlay();
+        this.modalOpen = false;
+        onStartMatch();
+      };
+    }
   }
 
 

@@ -42,6 +42,14 @@ export type PlayerForfeit = {
   to: { userId: string; userName: string }; // opponent who wins
 };
 
+export type MatchFoundMessage = {
+  kind: 'match_found';
+  matchId: string;
+  from: { userId: string; userName: string; wins: number; losses: number; avgPPR: number };
+  to: { userId: string; userName: string };
+  startingPlayer: string; // userId of who starts
+};
+
 // Room messages (match:<id>)
 export type RoomHello = {
   kind: 'hello';

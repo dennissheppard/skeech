@@ -130,6 +130,9 @@ class Skeech {
         this.renderer.hideLobby();
         await this.resetGame(); // Start a fresh solo game
       },
+      lobbyFindMatch: async () => {
+        await this.lobbyManager.startMatchSearch();
+      },
       getUserPreferences: async (userId: string) => {
         return await this.repo.getUserPreferences(userId);
       },
@@ -502,6 +505,16 @@ class Skeech {
       },
       onUserLeft: (userName: string) => {
         // don't care?
+      },
+      showMatchSearching: (cancelSearch: () => void) => {
+        this.renderer.showMatchSearching(cancelSearch);
+      },
+      onMatchFound: (opponent: PresenceMeta, matchId: string) => {
+        this.renderer.hideSearchingDialog();
+        // Match found notification could go here if needed
+      },
+      showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void) => {
+        this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch);
       }
     });
     

@@ -6,14 +6,14 @@ import { IUser } from './IUser';
 import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
   RestartRequest, RestartResponse, PlayerForfeit, ReadyForNext,
   RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync,
-  TurnAck } from './MultiPlayerModel';
+  TurnAck, MatchFoundMessage } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
 
 
 export type PresenceMeta = {
   userId:string;
   userName:string;
-  mode:'waiting'|'solo'|'in_match';
+  mode:'waiting'|'solo'|'in_match'|'searching';
   wins: number;
   losses: number;
   avgPPR: number;
@@ -36,6 +36,9 @@ export type LobbyHandlers = {
   onTurnAck?: (ack: TurnAck) => void;
   onReadyForNext?: (ready: ReadyForNext) => void;
   onStateSync?: (sync: StateSync) => void;
+  showMatchSearching?: (cancelSearch: () => void) => void;
+  onMatchFound?: (opponent: PresenceMeta, matchId: string) => void;
+  showMatchIntroduction?: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void) => void;
 };
 
 export class LobbyManager {
@@ -53,6 +56,7 @@ export class LobbyManager {
   private matchControls: any = null;
   private initialSyncPromise: Promise<void>;
   private resolveInitialSync!: () => void;
+  private searchingForMatch = false;
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
@@ -94,10 +98,16 @@ export class LobbyManager {
       const state = this.lobby.presenceState() as Record<string, PresenceMeta[]>;
       const peers = Object.values(state).flat();
       const me = this.getSelf();
+
+      // Handle matchmaking if we're searching
+      if (me?.mode === "searching" && this.searchingForMatch) {
+        this.checkForMatch(peers);
+      }
+
       if (me?.mode === "waiting") this.handlers.showLobby?.(peers);
     })
     .on('broadcast', { event: 'lobby' }, ({ payload }) => {
-      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit;
+      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit | MatchFoundMessage;
       if (msg.kind === 'invite' && msg.to.userId === this.currentUser.id) {
         this.handlers.showInvite?.(
           msg.from.userName,
@@ -176,7 +186,55 @@ export class LobbyManager {
         }
       } else if (msg.kind === 'player_forfeit' && msg.to.userId === this.currentUser.id) {
         this.handlers.showOpponentQuit?.(msg.from.userName);
-      }       
+      } else if (msg.kind === 'match_found' && msg.to.userId === this.currentUser.id) {
+        // Received a match found message - stop searching and show introduction
+        this.searchingForMatch = false;
+
+        // Create current player info
+        const currentPlayer: PresenceMeta = {
+          userId: this.currentUser.id,
+          userName: this.currentUser.userName,
+          mode: 'waiting',
+          wins: this.currentUser.wins,
+          losses: this.currentUser.losses,
+          avgPPR: this.currentUser.avgPPR
+        };
+
+        // Create opponent info from message
+        const opponent: PresenceMeta = {
+          userId: msg.from.userId,
+          userName: msg.from.userName,
+          mode: 'waiting',
+          wins: msg.from.wins,
+          losses: msg.from.losses,
+          avgPPR: msg.from.avgPPR
+        };
+
+        const isStarting = msg.startingPlayer === this.currentUser.id;
+
+        this.handlers.onMatchFound?.(opponent, msg.matchId);
+
+        // Show introduction dialog
+        this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, msg.matchId, () => {
+          // This callback is called when user clicks "Start Game"
+          // Starting player becomes player1 (guest), non-starting becomes player2 (host)
+          if (isStarting) {
+            // Current user starts, so they are player1 (guest), opponent is player2 (host)
+            this.isGameHost = false;
+            this.handlers.startMatch?.(msg.matchId,
+              { userId: this.currentUser.id, userName: this.currentUser.userName }, // player1 (starting/guest)
+              { userId: msg.from.userId, userName: msg.from.userName }              // player2 (host)
+            );
+          } else {
+            // Opponent starts, so current user is player2 (host), opponent is player1 (guest/starting)
+            this.isGameHost = true;
+            this.handlers.startMatch?.(msg.matchId,
+              { userId: msg.from.userId, userName: msg.from.userName },             // player1 (starting/guest)
+              { userId: this.currentUser.id, userName: this.currentUser.userName }  // player2 (host)
+            );
+          }
+        });
+      }
     });
   }
 
@@ -341,6 +399,114 @@ export class LobbyManager {
     const raw = room.presenceState() as Record<string, PresenceMeta[]>;
     const arr = raw[this.currentPresenceKey];
     return (arr && arr[0]) || null;
+  }
+
+  // ** Matchmaking functionality **
+  async startMatchSearch() {
+    this.searchingForMatch = true;
+    await this.updateMode('searching');
+
+    // Show searching dialog to user
+    this.handlers.showMatchSearching?.(() => this.cancelMatchSearch());
+
+    // Check if there are already users searching
+    const peers = this.getList();
+    this.checkForMatch(peers);
+  }
+
+  async cancelMatchSearch() {
+    this.searchingForMatch = false;
+    await this.updateMode('waiting');
+  }
+
+  private checkForMatch(peers: PresenceMeta[]) {
+    if (!this.searchingForMatch) return;
+
+    // Find other users who are searching (excluding ourselves)
+    const searchingUsers = peers.filter(user =>
+      user.mode === 'searching' &&
+      user.userId !== this.currentUser.id
+    );
+
+    if (searchingUsers.length > 0) {
+      // Match found! Pick the first available user
+      const opponent = searchingUsers[0];
+
+      // Only the user with the lexicographically smaller userId creates and sends the match
+      // This ensures only one match is created for the pair
+      const shouldCreateMatch = this.currentUser.id < opponent.userId;
+
+      if (!shouldCreateMatch) {
+        // This user should wait for the other player to send the match message
+        return;
+      }
+
+      const matchId = v4();
+      this.searchingForMatch = false;
+
+      // Randomly determine starting player
+      const startingPlayer = Math.random() < 0.5 ? this.currentUser.id : opponent.userId;
+
+      // Send match found message to opponent
+      const matchFoundMsg: MatchFoundMessage = {
+        kind: 'match_found',
+        matchId,
+        from: {
+          userId: this.currentUser.id,
+          userName: this.currentUser.userName,
+          wins: this.currentUser.wins,
+          losses: this.currentUser.losses,
+          avgPPR: this.currentUser.avgPPR
+        },
+        to: {
+          userId: opponent.userId,
+          userName: opponent.userName
+        },
+        startingPlayer
+      };
+
+      // Send the match message
+      this.lobby.send({
+        type: 'broadcast',
+        event: 'lobby',
+        payload: matchFoundMsg
+      });
+
+      // Show introduction for this player
+      const currentPlayer: PresenceMeta = {
+        userId: this.currentUser.id,
+        userName: this.currentUser.userName,
+        mode: 'waiting',
+        wins: this.currentUser.wins,
+        losses: this.currentUser.losses,
+        avgPPR: this.currentUser.avgPPR
+      };
+
+      const isStarting = startingPlayer === this.currentUser.id;
+
+      this.handlers.onMatchFound?.(opponent, matchId);
+
+      // Show introduction dialog
+      this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, matchId, () => {
+        // This callback is called when user clicks "Start Game"
+        // Starting player becomes player1 (guest), non-starting becomes player2 (host)
+        if (isStarting) {
+          // Current user starts, so they are player1 (guest), opponent is player2 (host)
+          this.isGameHost = false;
+          this.handlers.startMatch?.(matchId,
+            { userId: this.currentUser.id, userName: this.currentUser.userName }, // player1 (starting/guest)
+            { userId: opponent.userId, userName: opponent.userName }              // player2 (host)
+          );
+        } else {
+          // Opponent starts, so current user is player2 (host), opponent is player1 (guest/starting)
+          this.isGameHost = true;
+          this.handlers.startMatch?.(matchId,
+            { userId: opponent.userId, userName: opponent.userName },             // player1 (starting/guest)
+            { userId: this.currentUser.id, userName: this.currentUser.userName }  // player2 (host)
+          );
+        }
+      });
+    }
   }
 
 }
