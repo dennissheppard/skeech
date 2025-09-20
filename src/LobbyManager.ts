@@ -401,6 +401,14 @@ export class LobbyManager {
     return (arr && arr[0]) || null;
   }
 
+  public getUsersInMatch(): PresenceMeta[] {
+    if (!this.matchChannel) {
+      return [];
+    }
+    const raw = this.matchChannel.presenceState() as Record<string, PresenceMeta[]>;
+    return Object.values(raw).flat();
+  }
+
   // ** Matchmaking functionality **
   async startMatchSearch() {
     this.searchingForMatch = true;

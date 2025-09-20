@@ -1103,11 +1103,11 @@ html, body {
 
 .match-intro-player-card {
   background: #222;
-  padding: 12px;
+  padding: 8px;
   border-radius: 8px;
   flex: 1;
-  min-width: 120px;
-  max-width: 150px;
+  min-width: 100px;
+  max-width: 120px;
 }
 
 .match-intro-player-title {

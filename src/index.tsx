@@ -581,12 +581,6 @@ class Skeech {
   async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
     this.renderer.hideLobby();
 
-    const gameToLoad = await this.repo.getUnfinishedGameById(matchId);
-    if (gameToLoad) {
-      await this.loadGame(matchId);
-      return;
-    }
-
     // Reset game state for fresh start (important for rematches)
     await this.resetGame();
 
@@ -1337,13 +1331,20 @@ class Skeech {
   }
 
   private async saveGameStateToDb() {
-    if (!this.isMultiplayer || !this.isHost || !this.matchControls?.matchId) {
-      return; // Only the host saves state
+    if (!this.isMultiplayer || !this.matchControls?.matchId) {
+      return;
     }
-    const gameState = this.getCurrentGameState();
-    console.log('BALLS_LEFT: Saving game state to DB', gameState);
-    await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
-    console.log("Host saved game state to DB:", gameState);
+    // In multiplayer, only the host should save the game state to avoid conflicts.
+    // However, if the host is offline, the guest should be able to save.
+    // We can check if the opponent is online by checking the presence list.
+    const opponentIsInMatch = this.lobbyManager.getUsersInMatch().some(p => p.userId === this.opponent?.userId);    
+
+    if (this.isHost || !opponentIsInMatch) {
+        const gameState = this.getCurrentGameState();
+        console.log('BALLS_LEFT: Saving game state to DB', gameState);
+        await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
+        console.log("Game state saved to DB by", this.isHost ? "host" : "guest (host offline)");
+    }
   }
 
   private handleTurnTransition() {
