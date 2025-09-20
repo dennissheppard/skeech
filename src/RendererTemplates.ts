@@ -3,15 +3,15 @@
 
 export const RendererTemplates = {
   // Basic overlay template for modals
-  overlay: `<div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center"><div id="ovText" style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff"></div><div style="opacity:.85;margin-bottom:14px"></div><button id="ovBtn" class="skeech-btn" style="width:auto"></button></div>`,
+  overlay: `<div class="modal-container"><div id="ovText" class="modal-title"></div><div class="modal-body"></div><button id="ovBtn" class="skeech-btn modal-button"></button></div>`,
 
   // Original lobby interface
   lobby: () => `
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
-        <button id="lobbyProfile" class="skeech-btn-secondary" style="width:auto">Profile</button>
+        <button id="lobbyProfile" class="skeech-btn-secondary profile-close-btn">Profile</button>
         <div class="skeech-lobby-title">Skeech</div>
-        <button id="lobbyLogout" class="skeech-btn-secondary" style="width:auto">Logout</button>
+        <button id="lobbyLogout" class="skeech-btn-secondary profile-close-btn">Logout</button>
       </div>
 
       <div class="skeech-lobby-content">
@@ -55,36 +55,36 @@ export const RendererTemplates = {
     <div class="skeech-profile-wrap">
       <div class="skeech-profile-header">
         <div class="skeech-profile-title">Player Profile</div>
-        <button id="profileClose" class="skeech-btn-secondary" style="width:auto">Close</button>
+        <button id="profileClose" class="skeech-btn-secondary profile-close-btn">Close</button>
       </div>
 
       <div class="skeech-profile-section" id="usernameSection">
         <h3>Username</h3>
-        <div id="usernameDisplay" style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-          <span id="currentUsername" style="font-size: 16px; font-weight: 500; color: #fff; min-width: 120px;">${userName}</span>
-          <button id="editUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Edit</button>
+        <div id="usernameDisplay" class="username-display">
+          <span id="currentUsername" class="current-username">${userName}</span>
+          <button id="editUsernameBtn" class="skeech-btn-secondary edit-username-btn">Edit</button>
         </div>
-        <div id="usernameEdit" style="display: none; gap: 12px; margin-bottom: 16px;">
-          <input type="text" id="usernameInput" style="flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px;" maxlength="20" placeholder="Enter username">
-          <button id="saveUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
-          <button id="cancelUsernameBtn" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Cancel</button>
+        <div id="usernameEdit" class="username-edit">
+          <input type="text" id="usernameInput" class="username-input" maxlength="20" placeholder="Enter username">
+          <button id="saveUsernameBtn" class="skeech-btn-secondary save-username-btn">Save</button>
+          <button id="cancelUsernameBtn" class="skeech-btn-secondary cancel-username-btn">Cancel</button>
         </div>
       </div>
 
       <div class="skeech-profile-section skeech-profile-prefs">
         <h3>Preferences</h3>
         <div id="profilePreferences">
-          <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-            <label for="backgroundColorPicker" style="min-width: 140px;">Change background color:</label>
-            <input type="color" id="backgroundColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
-            <button id="saveBackgroundColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+          <div class="pref-item">
+            <label for="backgroundColorPicker" class="pref-label">Change background color:</label>
+            <input type="color" id="backgroundColorPicker" value="#1a1a1a" class="color-picker">
+            <button id="saveBackgroundColor" class="skeech-btn-secondary save-pref-btn">Save</button>
           </div>
-          <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 16px;">
-            <label for="ballColorPicker" style="min-width: 140px;">Change ball color:</label>
-            <input type="color" id="ballColorPicker" value="#1a1a1a" style="width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer;">
-            <button id="saveBallColor" class="skeech-btn-secondary" style="width: auto; padding: 6px 12px; font-size: 12px;">Save</button>
+          <div class="pref-item">
+            <label for="ballColorPicker" class="pref-label">Change ball color:</label>
+            <input type="color" id="ballColorPicker" value="#1a1a1a" class="color-picker">
+            <button id="saveBallColor" class="skeech-btn-secondary save-pref-btn">Save</button>
           </div>
-          <p style="opacity: 0.7; font-style: italic; margin-top: 12px;">More preferences coming soon...</p>
+          <p class="prefs-coming-soon">More preferences coming soon...</p>
         </div>
       </div>
 
@@ -99,13 +99,13 @@ export const RendererTemplates = {
 
   // Stats display template
   stats: {
-    loading: `<div style="text-align: center; opacity: 0.7;">Loading stats...</div>`,
+    loading: `<div class="stats-loading">Loading stats...</div>`,
 
-    error: `<div style="text-align: center; color: #ff6666;">Error loading stats</div>`,
+    error: `<div class="stats-error">Error loading stats</div>`,
 
     display: (stats: any) => `
-      <h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3>
-      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 14px;">
+      <h3 class="stats-title">Statistics</h3>
+      <div class="stats-grid">
         <div><strong>Games Played:</strong> ${stats.gamesPlayed || 0}</div>
         <div><strong>Wins:</strong> ${stats.wins || 0}</div>
         <div><strong>Losses:</strong> ${stats.losses || 0}</div>
@@ -118,17 +118,17 @@ export const RendererTemplates = {
     `,
 
     empty: `
-      <h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3>
-      <div style="text-align: center; opacity: 0.7;">No games played yet!</div>
+      <h3 class="stats-title">Statistics</h3>
+      <div class="stats-empty">No games played yet!</div>
     `
   },
 
   // Presence list row template
   presenceRow: (userName: string, isOnline: boolean) => `
     <div class="presence-item">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
+      <div class="presence-item-inner">
         <span>${userName}</span>
-        <span style="color: ${isOnline ? '#4CAF50' : '#999'}; font-size: 12px;">
+        <span class="presence-status" style="color: ${isOnline ? '#4CAF50' : '#999'};">
           ${isOnline ? '● Online' : '○ Offline'}
         </span>
       </div>
@@ -137,49 +137,49 @@ export const RendererTemplates = {
 
   // Quit confirmation modal
   quitConfirmation: (opponentName: string) => `
-    <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-      <div style="font-weight:700;font-size:22px;margin-bottom:16px;color:#fff">Forfeit Game?</div>
-      <div style="opacity:.85;margin-bottom:20px;line-height:1.4;">
+    <div class="quit-confirm-container">
+      <div class="quit-confirm-title">Forfeit Game?</div>
+      <div class="quit-confirm-body">
         You will forfeit this game and your opponent will be declared the winner. Are you sure you want to quit?
       </div>
-      <div style="display:flex;gap:12px;justify-content:center;">
-        <button id="confirmQuit" style="background:#ff4444;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;font-weight:bold;">Yes, Forfeit</button>
-        <button id="cancelQuit" style="background:#666;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;">Cancel</button>
+      <div class="quit-confirm-actions">
+        <button id="confirmQuit" class="quit-confirm-btn-yes">Yes, Forfeit</button>
+        <button id="cancelQuit" class="quit-confirm-btn-no">Cancel</button>
       </div>
     </div>
   `,
 
   // Forfeit notification modal
   forfeitNotification: (opponentName: string) => `
-    <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-      <div style="font-weight:700;font-size:22px;margin-bottom:8px;color:#4CAF50">You Win!</div>
-      <div style="opacity:.85;margin-bottom:14px">
+    <div class="forfeit-container">
+      <div class="forfeit-title">You Win!</div>
+      <div class="forfeit-body">
         <strong>${opponentName}</strong> has forfeited the game. You win!
       </div>
-      <button id="forfeit-ok" class="skeech-btn" style="width:auto">Continue</button>
+      <button id="forfeit-ok" class="skeech-btn forfeit-ok-btn">Continue</button>
     </div>
   `,
 
   // Generic modal template
   modal: (title: string, body: string, buttonText: string = "OK") => `
-    <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-      <div style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff">${title}</div>
-      <div style="opacity:.85;margin-bottom:14px">${body}</div>
-      <button id="modalBtn" class="skeech-btn" style="width:auto">${buttonText}</button>
+    <div class="modal-container">
+      <div class="modal-title">${title}</div>
+      <div class="modal-body">${body}</div>
+      <button id="modalBtn" class="skeech-btn modal-button">${buttonText}</button>
     </div>
   `,
 
   // Match searching dialog template
   matchSearching: () => `
-    <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-      <div style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff">Searching for Match</div>
-      <div style="opacity:.85;margin-bottom:14px;line-height:1.4;">
+    <div class="search-container">
+      <div class="search-title">Searching for Match</div>
+      <div class="search-body">
         Looking for an opponent to play against...
       </div>
-      <div style="margin-bottom:16px;">
-        <div style="width: 40px; height: 40px; border: 3px solid #333; border-top: 3px solid #4CAF50; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+      <div class="search-spinner-container">
+        <div class="search-spinner"></div>
       </div>
-      <button id="cancelSearchBtn" class="skeech-btn-secondary" style="width:auto">Cancel</button>
+      <button id="cancelSearchBtn" class="skeech-btn-secondary search-cancel-btn">Cancel</button>
     </div>
     <style>
       @keyframes spin {

@@ -1168,3 +1168,272 @@ html, body {
   padding: 10px 20px;
   font-size: 16px;
 }
+
+/* Modal Styles */
+.modal-container {
+  background: #111;
+  padding: 20px 24px;
+  border: 1px solid #444;
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  max-width: 90vw;
+  text-align: center;
+}
+
+.modal-title {
+  font-weight: 700;
+  font-size: 22px;
+  margin-bottom: 8px;
+  color: #fff;
+}
+
+.modal-body {
+  opacity: .85;
+  margin-bottom: 14px;
+}
+
+.modal-button {
+  width: auto;
+}
+
+/* Profile Modal */
+.profile-close-btn {
+  width: auto;
+}
+
+.username-display {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.current-username {
+  font-size: 16px;
+  font-weight: 500;
+  color: #fff;
+  min-width: 120px;
+}
+
+.edit-username-btn {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.username-edit {
+  display: none;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.username-input {
+  flex: 1;
+  padding: 8px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  background: #2a2a2a;
+  color: #fff;
+  font-size: 14px;
+}
+
+.save-username-btn {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.cancel-username-btn {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.pref-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.pref-label {
+  min-width: 140px;
+}
+
+.color-picker {
+  width: 50px;
+  height: 30px;
+  border: 1px solid #444;
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.save-pref-btn {
+  width: auto;
+  padding: 6px 12px;
+  font-size: 12px;
+}
+
+.prefs-coming-soon {
+  opacity: 0.7;
+  font-style: italic;
+  margin-top: 12px;
+}
+
+/* Stats */
+.stats-loading {
+  text-align: center;
+  opacity: 0.7;
+}
+
+.stats-error {
+  text-align: center;
+  color: #ff6666;
+}
+
+.stats-title {
+  color: #ffa500;
+  margin-bottom: 10px;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  font-size: 14px;
+}
+
+.stats-empty {
+  text-align: center;
+  opacity: 0.7;
+}
+
+/* Presence Row */
+.presence-item-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.presence-status {
+  font-size: 12px;
+}
+
+/* Quit Confirmation */
+.quit-confirm-container {
+  background: #111;
+  padding: 20px 24px;
+  border: 1px solid #444;
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  max-width: 90vw;
+  text-align: center;
+}
+
+.quit-confirm-title {
+  font-weight: 700;
+  font-size: 22px;
+  margin-bottom: 16px;
+  color: #fff;
+}
+
+.quit-confirm-body {
+  opacity: .85;
+  margin-bottom: 20px;
+  line-height: 1.4;
+}
+
+.quit-confirm-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.quit-confirm-btn-yes {
+  background: #ff4444;
+  border: none;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: bold;
+}
+
+.quit-confirm-btn-no {
+  background: #666;
+  border: none;
+  color: white;
+  padding: 10px 20px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+/* Forfeit Notification */
+.forfeit-container {
+  background: #111;
+  padding: 20px 24px;
+  border: 1px solid #444;
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  max-width: 90vw;
+  text-align: center;
+}
+
+.forfeit-title {
+  font-weight: 700;
+  font-size: 22px;
+  margin-bottom: 8px;
+  color: #4CAF50;
+}
+
+.forfeit-body {
+  opacity: .85;
+  margin-bottom: 14px;
+}
+
+.forfeit-ok-btn {
+  width: auto;
+}
+
+/* Match Searching */
+.search-container {
+  background: #111;
+  padding: 20px 24px;
+  border: 1px solid #444;
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  max-width: 90vw;
+  text-align: center;
+}
+
+.search-title {
+  font-weight: 700;
+  font-size: 22px;
+  margin-bottom: 8px;
+  color: #fff;
+}
+
+.search-body {
+  opacity: .85;
+  margin-bottom: 14px;
+  line-height: 1.4;
+}
+
+.search-spinner-container {
+  margin-bottom: 16px;
+}
+
+.search-spinner {
+  width: 40px;
+  height: 40px;
+  border: 3px solid #333;
+  border-top: 3px solid #4CAF50;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto;
+}
+
+.search-cancel-btn {
+  width: auto;
+}
