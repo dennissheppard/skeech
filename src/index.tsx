@@ -1661,6 +1661,7 @@ class Skeech {
   }
 
   async resetGame() {
+    this.renderer.reset();
 
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;

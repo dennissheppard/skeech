@@ -68,6 +68,11 @@ export class Renderer {
   private lobbySoloBtn!: HTMLButtonElement;
   private lobbySelected: PresenceMeta | null = null;
   public profileManager!: ProfileManager;
+  private opponentHasQuit = false;
+
+  public reset() {
+    this.opponentHasQuit = false;
+  }
 
   ovHTML: string = RendererTemplates.overlay;
 
@@ -1127,6 +1132,10 @@ export class Renderer {
   }
 
   public endGame(winner: IUser | { userId: string; userName: string }, loser?: IUser | { userId: string; userName: string } | null, scores?: [number, number], currentUser?: IUser) {
+    if (this.opponentHasQuit) {
+      this.opponentHasQuit = false; // Reset for next game
+      return;
+    }
     this.ensureWinOverlay(winner, loser, scores, currentUser);
     this.showOverlay();
   }
@@ -1593,6 +1602,7 @@ export class Renderer {
   }
 
   public showOpponentQuit(opponentName: string) {
+    this.opponentHasQuit = true;
     this.showModal({
       title: "🎉 Victory!",
       body: RendererTemplates.forfeitNotification(opponentName),
