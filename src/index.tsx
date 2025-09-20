@@ -640,6 +640,7 @@ class Skeech {
   }
 
   async loadGame(gameId: string) {
+    console.log('BALLS_LEFT: Loading game');
     this.renderer.hideLobby();
 
     const gameToLoad = await this.repo.getUnfinishedGameById(gameId);
@@ -683,6 +684,7 @@ class Skeech {
 
     const gameState = gameToLoad.game_state_json;
     if (gameState) {
+        console.log('BALLS_LEFT: Loading game state from DB:', gameState.ballsLeft);
         this.scores = gameState.scores;
         this.round = gameState.round;
         this.currentPlayer = gameState.currentPlayer;
@@ -972,6 +974,7 @@ class Skeech {
   }
 
   private startRetributionPhase() {
+    console.log('BALLS_LEFT: Starting retribution phase');
     // One player has reached 21, now give the opponent a chance to tie
     console.log('Starting retribution phase - opponent gets one turn to tie');
 
@@ -1019,6 +1022,7 @@ class Skeech {
   }
 
   private endRetributionPhase() {
+    console.log('BALLS_LEFT: Ending retribution phase');
     console.log('Ending retribution phase - evaluating outcome');
 
     // If phase is no longer retribution, this has already been resolved
@@ -1072,6 +1076,7 @@ class Skeech {
   }
 
   private startSuddenDeath() {
+    console.log('BALLS_LEFT: Starting sudden death');
     console.log(`Starting sudden death round ${this.suddenDeathRound}`);
 
     // Transition overlays: hide retribution, show sudden death
@@ -1122,6 +1127,7 @@ class Skeech {
   }
 
   private handleSuddenDeathTransition() {
+    console.log('BALLS_LEFT: Handling sudden death transition');
     console.log(`Handling sudden death transition. Current player: ${this.currentPlayer}`);
 
     if (this.currentPlayer === 0) {
@@ -1158,12 +1164,15 @@ class Skeech {
         }
       });
     } else {
-      // Player 1 just finished, evaluate sudden death round
+      // Player 1 just finished their turn - both players have now completed the sudden death round
+      // Reset to Player 0 and evaluate the round
+      this.currentPlayer = 0;
       this.evaluateSuddenDeathRound();
     }
   }
 
   private evaluateSuddenDeathRound() {
+    console.log('BALLS_LEFT: Evaluating sudden death round');
     console.log(`Evaluating sudden death round ${this.suddenDeathRound}. Scores: P0=${this.suddenDeathScores[0]}, P1=${this.suddenDeathScores[1]}`);
 
     const player0Score = this.suddenDeathScores[0];
@@ -1233,6 +1242,7 @@ class Skeech {
 
   // End of ball / turn handling
   nextBall(result: RollResult['result'] = 'timeout') {
+    console.log(`BALLS_LEFT: nextBall called. Current ballsLeft: ${this.ballsLeft}`);
     if (!this.matchControls) return;
 
     if (result === 'ditch' || result === 'stop') {
@@ -1290,7 +1300,7 @@ class Skeech {
   }
 
   private getCurrentGameState(): GameStateSync {
-    return {
+    const state = {
       scores: this.scores,
       ballsLeft: this.ballsLeft,
       currentPlayer: this.currentPlayer,
@@ -1303,6 +1313,8 @@ class Skeech {
       suddenDeathScores: this.suddenDeathScores,
       suddenDeathRound: this.suddenDeathRound,
     };
+    console.log('BALLS_LEFT: getCurrentGameState', state);
+    return state;
   }
 
   private async saveGameStateToDb() {
@@ -1310,11 +1322,13 @@ class Skeech {
       return; // Only the host saves state
     }
     const gameState = this.getCurrentGameState();
+    console.log('BALLS_LEFT: Saving game state to DB', gameState);
     await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
     console.log("Host saved game state to DB:", gameState);
   }
 
   private handleTurnTransition() {
+    console.log('BALLS_LEFT: Handling turn transition');
     // Check if this is the end of retribution phase
     // Only call endRetributionPhase if we're still in retribution and it hasn't been resolved yet
     if (this.phase === 'retribution') {

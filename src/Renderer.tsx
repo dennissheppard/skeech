@@ -6,6 +6,7 @@ import { Vec, len, clamp, add, mul, applyFriction, estimateSpin } from './Physic
 import { WorldSpace } from './WorldSpace';
 import { RendererTemplates } from './RendererTemplates';
 import { ProfileManager, ProfileHandlers } from './ProfileManager';
+import { BoardLighting } from './BoardLighting';
 import './Renderer.css';
 export type BallView = { pos:{x:number;y:number}; r:number };
 
@@ -106,6 +107,7 @@ export class Renderer {
   
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
   private gradientCache: { [color: string]: string[] } = {};
+  private boardLighting: BoardLighting = new BoardLighting();
 
   private generateBallGradient(baseColor: string): string[] {
     if (this.gradientCache[baseColor]) {
@@ -138,6 +140,7 @@ export class Renderer {
     this.gradientCache[baseColor] = gradient;
     return gradient;
   }
+
 
   private addFloater(x:number, y:number, pts:number) {
     if (pts <= 0) return; // Don't show floaters for 0 or negative points
@@ -218,9 +221,9 @@ export class Renderer {
 
     ctx.lineWidth = 4; ctx.strokeStyle = '#111'; ctx.fillStyle = '#111';
     const ch = this.board.chevrons;
-    drawChevron(yg.y1 + ch.one.gap,   ch.one.leftEdge,   ch.one.rightEdge,   ch.one.apexDepth);
-    drawChevron(yg.y3 + ch.three.gap, ch.three.leftEdge, ch.three.rightEdge, ch.three.apexDepth);
-    drawChevron(yg.y5 + ch.five.gap,  ch.five.leftEdge,  ch.five.rightEdge,  ch.five.apexDepth);
+    this.boardLighting.drawChevronWithLighting(ctx, slab, yg.y1 + ch.one.gap, ch.one.leftEdge, ch.one.rightEdge, ch.one.apexDepth, 1);
+    this.boardLighting.drawChevronWithLighting(ctx, slab, yg.y3 + ch.three.gap, ch.three.leftEdge, ch.three.rightEdge, ch.three.apexDepth, 3);
+    this.boardLighting.drawChevronWithLighting(ctx, slab, yg.y5 + ch.five.gap, ch.five.leftEdge, ch.five.rightEdge, ch.five.apexDepth, 5);
 
     ctx.font = 'bold 20px system-ui, -apple-system, Segoe UI, Roboto'; ctx.textAlign = 'center';
     ctx.fillText('1', slab.x + slab.w * 0.50, slab.y + yg.y1 * slab.h * 1.25);
@@ -229,13 +232,7 @@ export class Renderer {
 
     const holes = this.board.holesAbs(slab);
     for (const h of holes) {
-      ctx.beginPath();
-      ctx.arc(h.cx, h.cy, h.r + 3, 0, Math.PI * 2);
-      ctx.fillStyle = '#140f0b'; ctx.fill();
-      ctx.beginPath(); 
-      ctx.arc(h.cx, h.cy, h.r, 0, Math.PI * 2);
-      ctx.fillStyle = '#000';
-      ctx.fill();
+      this.boardLighting.drawHoleWithLighting(ctx, h.cx, h.cy, h.r, h.pts);
     }
 
     ctx.strokeStyle = '#f2ede5'; ctx.lineWidth = 3;
@@ -266,6 +263,80 @@ export class Renderer {
       });
     }
     this.addFloater(cx, cy, pts);
+  }
+
+  // Board lighting control methods
+  public setHoleLighting(points: number, intensity: number = 0, effect: 'glow' | 'pulse' | 'rainbow' = 'glow') {
+    this.boardLighting.setHoleLighting(points, intensity, effect);
+  }
+
+  public setZoneLighting(points: number, intensity: number = 0, effect: 'glow' | 'pulse' | 'rainbow' = 'glow') {
+    this.boardLighting.setZoneLighting(points, intensity, effect);
+  }
+
+  public clearBoardLighting() {
+    this.boardLighting.clearAll();
+  }
+
+  private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
+    // Clear all lighting first
+    this.clearBoardLighting();
+
+    // Only show lighting during skeech possibilities
+    if (isSkeechPossible && turnHits.length > 0) {
+      const uniqueHits = Array.from(new Set(turnHits)); // Get unique hit values
+      const neededHoles = [1, 3, 5].filter(value => !uniqueHits.includes(value));
+
+      // Check special cases for rainbow effects
+      const onlyNeedWildcard = uniqueHits.length === 3 && wildcardHit === null;
+      const onlyNeedOneType = neededHoles.length === 1; // Only need 1s, 3s, or 5s
+
+      if (onlyNeedWildcard) {
+        // Marquee effect - cycle through hit holes with rainbow
+        uniqueHits.forEach(hitValue => {
+          this.setHoleLighting(hitValue, 0.9, 'rainbow');
+          this.setZoneLighting(hitValue, 0.7, 'rainbow');
+        });
+      } else if (onlyNeedOneType) {
+        // Rainbow effect for the single type we still need
+        const neededType = neededHoles[0];
+        this.setHoleLighting(neededType, 0.6, 'rainbow');
+        this.setZoneLighting(neededType, 0.4, 'rainbow');
+
+        // Progressive lighting for hit holes based on number of unique hits
+        const progressiveIntensity = uniqueHits.length === 1 ? 0.33 : 0.66; // 33% for 1 hit, 66% for 2 hits
+        uniqueHits.forEach(hitValue => {
+          this.setHoleLighting(hitValue, progressiveIntensity, 'glow');
+          this.setZoneLighting(hitValue, progressiveIntensity * 0.75, 'glow');
+        });
+
+        // Double hits get full brightness and fill
+        if (wildcardHit !== null) {
+          this.setHoleLighting(wildcardHit, 1.0, 'glow');
+          this.setZoneLighting(wildcardHit, 0.8, 'glow');
+        }
+      } else {
+        // Normal skeech lighting with progressive intensity
+        const progressiveIntensity = uniqueHits.length === 1 ? 0.33 : uniqueHits.length === 2 ? 0.66 : 1.0;
+
+        // Light up holes that have been hit during this turn
+        uniqueHits.forEach(hitValue => {
+          this.setHoleLighting(hitValue, progressiveIntensity, 'glow');
+          this.setZoneLighting(hitValue, progressiveIntensity * 0.75, 'glow');
+        });
+
+        // Double hits get full brightness and fill
+        if (wildcardHit !== null) {
+          this.setHoleLighting(wildcardHit, 1.0, 'glow');
+          this.setZoneLighting(wildcardHit, 0.8, 'glow');
+        }
+
+        // Light up remaining holes needed for skeech with pulse effect
+        neededHoles.forEach(value => {
+          this.setHoleLighting(value, 0.4, 'pulse');
+        });
+      }
+    }
   }
 
 
@@ -750,6 +821,9 @@ export class Renderer {
 
   updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number, p1UserId?: string, p2UserId?: string) {
     console.log('Renderer.updateHUD called with scores:', scores);
+
+    // Update board lighting based on skeech status
+    this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
     // Update top bar round info
     const roundInfo = document.getElementById("topbar-round");
     if (roundInfo) {
@@ -800,10 +874,8 @@ export class Renderer {
         // In solo: only show current player's tracker
         // In multiplayer: show both trackers (so both players can see the skeech potential)
         const players = playerCount ?? this.players; // Use passed playerCount or fallback to this.players
-        const shouldBeVisible = isSkeechPossible && turnHits.length > 0 && (
-            (players === 1 && isCurrentPlayerTracker) || // Solo: only current player's tracker
-            (players === 2 && isCurrentPlayerTracker) // Multiplayer: only show current player's tracker (but on both screens)
-        );
+        // Hide skeech tracker since we now have board lighting
+        const shouldBeVisible = false;
 
 
         const isCurrentlyVisible = trackerCard.classList.contains('visible');

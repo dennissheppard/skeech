@@ -143,8 +143,8 @@ export const RendererTemplates = {
         You will forfeit this game and your opponent will be declared the winner. Are you sure you want to quit?
       </div>
       <div style="display:flex;gap:12px;justify-content:center;">
-        <button id="confirm-quit" style="background:#ff4444;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;font-weight:bold;">Yes, Forfeit</button>
-        <button id="cancel-quit" style="background:#666;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;">Cancel</button>
+        <button id="confirmQuit" style="background:#ff4444;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;font-weight:bold;">Yes, Forfeit</button>
+        <button id="cancelQuit" style="background:#666;border:none;color:white;padding:10px 20px;border-radius:6px;cursor:pointer;">Cancel</button>
       </div>
     </div>
   `,
