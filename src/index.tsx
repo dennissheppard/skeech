@@ -17,6 +17,7 @@ import { GameStateManager } from './GameStateManager';
 import { sb, SupabaseRepo } from './data';
 import { SupabaseRepoAdapter } from './repoToggle';
 import { LobbyController } from './LobbyController';
+import { AIPlayer } from './AIPlayer';
 sw.register();
 
 export {};
@@ -56,6 +57,7 @@ class Skeech {
   player1: { userId: string, userName: string } | null = null;
   player2: { userId: string, userName: string } | null = null;
   opponent: { userId: string, userName: string } | null = null;
+  aiPlayer: AIPlayer | null = null;  // AI opponent for solo games
   
   // State sync
   lastSyncTime = 0;
@@ -128,7 +130,7 @@ class Skeech {
       },
         lobbySolo: async () => {
         this.renderer.hideLobby();
-        await this.resetGame(); // Start a fresh solo game
+        await this.startAIChallenge(); // Start an AI challenge game
       },
       lobbyFindMatch: async () => {
         await this.lobbyManager.startMatchSearch();
@@ -748,7 +750,7 @@ class Skeech {
   // Core physics + rules
   update(dt: number) {
     const now = performance.now();
-    if (this.isMultiplayer && this.isMyTurn && this.ball.rolling && now - this.lastSyncTime > this.syncInterval) {
+    if (this.isMultiplayer && this.matchControls && this.isMyTurn && this.ball.rolling && now - this.lastSyncTime > this.syncInterval) {
       this.matchControls.sendStateSync({
         kind: 'state_sync',
         pos: this.ball.pos,
@@ -761,7 +763,8 @@ class Skeech {
     const b = this.ball;
     // In multiplayer, only run physics callbacks for the active player's rolls
     // The waiting player just displays the opponent's ball movement but doesn't trigger game logic
-    if (!this.isMultiplayer || this.isMyTurn) {
+    // Exception: AI games need physics callbacks for both players since AI is local
+    if (!this.isMultiplayer || this.isMyTurn || this.aiPlayer) {
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {      
       onDitch: () => {
@@ -913,7 +916,9 @@ class Skeech {
             suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
             suddenDeathRound: this.suddenDeathRound
           };
-          this.matchControls.sendRollResult(this.myRollResult);
+          if (this.matchControls) {
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
         }
 
         this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
@@ -940,7 +945,9 @@ class Skeech {
         suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
         suddenDeathRound: this.suddenDeathRound
       };
-      this.matchControls.sendRollResult(this.myRollResult);
+      if (this.matchControls) {
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
       return;
     }
 
@@ -979,7 +986,9 @@ class Skeech {
           suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
           suddenDeathRound: this.suddenDeathRound
         };
+        if (this.matchControls) {
         this.matchControls.sendRollResult(this.myRollResult);
+      }
       }
     }
 
@@ -1028,6 +1037,9 @@ class Skeech {
       onClose: () => {
         if (this.isMyTurn) {
           this.setRollDeadline();
+        } else {
+          // Trigger AI if it's their retribution turn
+          this.triggerAITurnIfNeeded();
         }
       }
     });
@@ -1133,6 +1145,9 @@ class Skeech {
       onClose: () => {
         if (this.isMyTurn) {
           this.setRollDeadline();
+        } else {
+          // Trigger AI if it's their sudden death turn
+          this.triggerAITurnIfNeeded();
         }
       }
     });
@@ -1256,7 +1271,6 @@ class Skeech {
   // End of ball / turn handling
   nextBall(result: RollResult['result'] = 'timeout') {
     console.log(`BALLS_LEFT: nextBall called. Current ballsLeft: ${this.ballsLeft}`);
-    if (!this.matchControls) return;
 
     if (result === 'ditch' || result === 'stop') {
       this.turnHasFailed = true;
@@ -1280,14 +1294,18 @@ class Skeech {
       this.handleTurnTransition();
       
       this.myRollResult.gameState = this.getCurrentGameState();
-      this.matchControls.sendRollResult(this.myRollResult);
+      if (this.matchControls) {
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
       
       if (!this.isMultiplayer) {
         this.renderer.showRoundSummary(ptsThisRound, this.round, remaining);
       }
     } else { 
       this.myRollResult.gameState = this.getCurrentGameState();
-      this.matchControls.sendRollResult(this.myRollResult);
+      if (this.matchControls) {
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
       
       this.renderer.ballsLeft = this.ballsLeft;
       this.resetBall();
@@ -1298,11 +1316,14 @@ class Skeech {
             this.opponentReady = false;
             this.setRollDeadline();
           } else {
-            this.waitingForOpponentReady = true;            
+            this.waitingForOpponentReady = true;
           }
         } else {
           this.setRollDeadline();
         }
+      } else if (this.aiPlayer && !this.isMyTurn) {
+        // AI games: trigger AI to roll next ball if it's still their turn
+        this.triggerAITurnIfNeeded();
       }
     }
 
@@ -1368,7 +1389,9 @@ class Skeech {
         suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
         suddenDeathRound: this.suddenDeathRound
       };
-      this.matchControls.sendRollResult(this.myRollResult);
+      if (this.matchControls) {
+        this.matchControls.sendRollResult(this.myRollResult);
+      }
       this.saveGameStateToDb();
       return;
     }
@@ -1392,7 +1415,9 @@ class Skeech {
           suddenDeathScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]],
           suddenDeathRound: this.suddenDeathRound
         };
+        if (this.matchControls) {
         this.matchControls.sendRollResult(this.myRollResult);
+      }
       }
       this.saveGameStateToDb();
       return;
@@ -1470,6 +1495,39 @@ class Skeech {
         }
       });
     }
+
+    // Trigger AI move if it's the AI's turn
+    this.triggerAITurnIfNeeded();
+  }
+
+  /**
+   * Check if it's the AI's turn and trigger their move
+   */
+  private triggerAITurnIfNeeded() {
+    if (!this.aiPlayer || !this.isMultiplayer) {
+      return; // No AI player or not in AI game
+    }
+
+    // In AI games: currentPlayer 0 = human, currentPlayer 1 = AI
+    // isMyTurn = true means it's the human's turn
+    // isMyTurn = false means it's the AI's turn
+    if (!this.isMyTurn && this.currentPlayer === 1) {
+      // It's the AI's turn - get the ball start position and current tilt
+      const { play: playW } = this.world.worldRects();
+      const launchMarginW = Math.max(this.ball.r * 1.25, 0.03 * playW.h);
+      const ballStartPos = {
+        x: playW.x + playW.w / 2,
+        y: playW.y + playW.h - launchMarginW
+      };
+
+      // Trigger AI move with current game state
+      this.aiPlayer.startTurn(
+        this.round,
+        this.ballsPerTurn - this.ballsLeft, // current ball index (0-3)
+        ballStartPos,
+        this.physics.tiltX
+      );
+    }
   }
 
   // Sync passive player's physics result with authoritative opponent result
@@ -1530,12 +1588,14 @@ class Skeech {
     }
 
     // Send ready signal to let opponent know we're ready for next ball
-    this.matchControls.sendReadyForNext({
-      kind: 'ready_for_next',
-      round: this.round,
-      ballIndex: 4 - this.ballsLeft,
-      userId: this.currentUser.id
-    });
+    if (this.matchControls) {
+      this.matchControls.sendReadyForNext({
+        kind: 'ready_for_next',
+        round: this.round,
+        ballIndex: 4 - this.ballsLeft,
+        userId: this.currentUser.id
+      });
+    }
 
     // Ball reset is now handled by onOpponentRollResult state sync or pending reset above
     // Note: opponentRollResult is managed elsewhere and not cleared here
@@ -1617,6 +1677,7 @@ class Skeech {
     if (!this.isAiming) return;
     this.isAiming = false;
     this.gesture.end = p; this.gesture.tEnd = t;
+    console.log("gestture ", this.gesture);
 
     const pts = this.gesture.points; if (!pts.length) return;
     const N = Math.min(12, pts.length - 1);
@@ -1658,7 +1719,88 @@ class Skeech {
       t0: performance.now(),
     };    
       
-    this.matchControls.sendRollInput(rollInput);
+    // Only send roll input to network if this is a real multiplayer game (not AI)
+    if (this.matchControls) {
+      this.matchControls.sendRollInput(rollInput);
+    }
+  }
+
+  async startAIChallenge() {
+    // Reset game state for fresh start
+    await this.resetGame();
+
+    // Create AI player
+    this.aiPlayer = new AIPlayer();
+
+    // Set up AI move callback to handle AI moves
+    this.aiPlayer.setMoveCallback((rollInput: RollInput) => {
+      this.handleAIMove(rollInput);
+    });
+
+    // Initialize multiplayer-like state for AI game
+    this.isMultiplayer = true;  // Use multiplayer logic but with AI
+    this.players = 2;
+    this.player1 = { userId: this.currentUser.id, userName: this.currentUser.userName };  // Human is player1 (guest)
+    this.player2 = this.aiPlayer.getPlayerInfo();  // AI is player2 (host)
+    this.opponent = this.player2;  // AI is the opponent
+    this.isHost = false;  // Human is guest, AI is host in turn calculation logic
+
+    // Guest (player1 = human) goes first
+    this.currentPlayer = 0;
+    this.isMyTurn = true;  // Human starts first (guest when currentPlayer === 0)
+
+    // Set up game preferences (use human's preferences)
+    await this.renderer.loadGamePreferences(this.currentUser.id);
+
+    // Update UI for AI game
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+
+    // Expose AI config for tuning (accessible via browser console: game.aiPlayer.config)
+    (window as any).game = this;
+
+    // Show game started modal
+    this.renderer.showModal({
+      title: "AI Challenge Started!",
+      body: `You're playing against <strong>${this.aiPlayer.userName}</strong>. You go first!<br><br><small>Tip: Access AI config via <code>game.aiPlayer.config</code> in browser console</small>`,
+      button: "Let's Play!",
+      onClose: () => {
+        this.renderer.showBoard();
+        this.renderer.setIsMyTurn(true);
+      }
+    });
+  }
+
+  /**
+   * Handle AI move by applying the RollInput to the game state
+   * Uses the same velocity conversion logic as human input
+   */
+  private handleAIMove(rollInput: RollInput) {
+    // Apply AI's move using the same conversion logic as human input
+    this.physics.tiltX = rollInput.tiltX;
+
+    // Get the same coordinate conversion factors as human input
+    const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
+    const { play: playW } = this.world.worldRects();
+
+    // Apply the same world coordinate conversion as human input
+    const velW = {
+      x: rollInput.velFracPerSec.x * (playW.w / playPx.w),
+      y: rollInput.velFracPerSec.y * (playW.w / playPx.w)
+    };
+
+    console.log(`AI HandleMove Debug:`);
+    console.log(`  Input vel: x=${rollInput.velFracPerSec.x}, y=${rollInput.velFracPerSec.y}`);
+    console.log(`  playPx: w=${playPx.w}, h=${playPx.h}`);
+    console.log(`  playW: w=${playW.w}, h=${playW.h}`);
+    console.log(`  Scale factor: ${(playW.w / playPx.w)}`);
+    console.log(`  Final world vel: x=${velW.x}, y=${velW.y}`);
+
+    // Set ball state
+    this.ball.pos = { x: rollInput.start.x, y: rollInput.start.y };
+    this.ball.vel = velW;
+    this.ball.spin = rollInput.spin;
+    this.ball.rolling = true;
+    this.rollDeadline = 0;
   }
 
   async resetGame() {
@@ -1679,6 +1821,12 @@ class Skeech {
     // Reset multiplayer state that might interfere with ball physics
     this.opponentRollResult = null as any;
     this.opponentReady = false;
+
+    // Clean up AI player if it exists
+    if (this.aiPlayer) {
+      this.aiPlayer.cancelTurn();
+      this.aiPlayer = null;
+    }
 
     // For solo games, load the current user's preferences
     if (!this.isMultiplayer) {

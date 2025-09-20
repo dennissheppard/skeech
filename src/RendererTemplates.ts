@@ -26,7 +26,7 @@ export const RendererTemplates = {
       </div>
 
       <div class="skeech-lobby-actions">
-        <button id="lobbySolo" class="skeech-btn skeech-btn-primary">Solo Game</button>
+        <button id="lobbySolo" class="skeech-btn skeech-btn-primary">AI Challenge</button>
         <button id="lobbyFindMatch" class="skeech-btn skeech-btn-secondary">Find Match</button>
       </div>
     </div>
