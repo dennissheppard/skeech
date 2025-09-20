@@ -191,39 +191,39 @@ export const RendererTemplates = {
 
   // Match introduction dialog template
   matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean) => `
-    <div style="background:#111;padding:16px 20px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:95vw;width:100%;max-width:500px;text-align:center">
-      <div style="font-weight:700;font-size:20px;margin-bottom:16px;color:#4CAF50">Match Found!</div>
+    <div class="match-intro-container">
+      <div class="match-intro-title">Match Found!</div>
 
-      <div style="display:flex;gap:12px;margin-bottom:16px;justify-content:center;align-items:center;flex-wrap:wrap;">
+      <div class="match-intro-players">
         <!-- Current Player -->
-        <div style="background:#222;padding:12px;border-radius:8px;flex:1;min-width:120px;max-width:150px;">
-          <div style="font-weight:600;color:#4CAF50;margin-bottom:6px;font-size:14px;">You</div>
-          <div style="color:#fff;font-size:15px;margin-bottom:4px;word-break:break-word;">${currentPlayer.userName}</div>
-          <div style="color:#999;font-size:12px;line-height:1.3;">
+        <div class="match-intro-player-card">
+          <div class="match-intro-player-title match-intro-player-title-you">You</div>
+          <div class="match-intro-player-name">${currentPlayer.userName}</div>
+          <div class="match-intro-player-stats">
             <div>W: ${currentPlayer.wins} | L: ${currentPlayer.losses}</div>
             <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>
           </div>
         </div>
 
-        <div style="color:#666;font-size:16px;font-weight:bold;flex-shrink:0;">VS</div>
+        <div class="match-intro-vs">VS</div>
 
         <!-- Opponent -->
-        <div style="background:#222;padding:12px;border-radius:8px;flex:1;min-width:120px;max-width:150px;">
-          <div style="font-weight:600;color:#ff6666;margin-bottom:6px;font-size:14px;">Opponent</div>
-          <div style="color:#fff;font-size:15px;margin-bottom:4px;word-break:break-word;">${opponent.userName}</div>
-          <div style="color:#999;font-size:12px;line-height:1.3;">
+        <div class="match-intro-player-card">
+          <div class="match-intro-player-title match-intro-player-title-opponent">Opponent</div>
+          <div class="match-intro-player-name">${opponent.userName}</div>
+          <div class="match-intro-player-stats">
             <div>W: ${opponent.wins} | L: ${opponent.losses}</div>
             <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>
           </div>
         </div>
       </div>
 
-      <div style="background:#333;padding:10px;border-radius:6px;margin-bottom:16px;">
-        <div style="color:#ffa500;font-weight:600;margin-bottom:4px;font-size:14px;">Starting Player</div>
-        <div style="color:#fff;font-size:15px;">${isStarting ? 'You go first!' : opponent.userName + ' goes first'}</div>
+      <div class="match-intro-starting-player-container">
+        <div class="match-intro-starting-player-title">Starting Player</div>
+        <div class="match-intro-starting-player-name">${isStarting ? 'You go first!' : opponent.userName + ' goes first'}</div>
       </div>
 
-      <button id="startMatchBtn" class="skeech-btn skeech-btn-primary" style="width:auto;padding:10px 20px;font-size:16px;">Start Game</button>
+      <button id="startMatchBtn" class="skeech-btn skeech-btn-primary match-intro-start-btn">Start Game</button>
     </div>
   `
 };
