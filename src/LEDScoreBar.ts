@@ -15,6 +15,7 @@ interface AnimatingBead {
   lightUpDuration: number; // Time to spend lighting up in place
   fallDuration: number;    // Time to spend falling down
   phase: 'lighting' | 'falling'; // Current animation phase
+  updateScore?: boolean;   // Whether this animation should update the score when complete
 }
 
 export class LEDScoreBar {
@@ -41,6 +42,71 @@ export class LEDScoreBar {
     }
   }
 
+  /**
+   * 🌊 RIPPLE EFFECT - Animate all beads lighting up then settling back down
+   */
+  triggerRipple() {
+    const { height, beadSize } = this.config;
+    const bottomY = this.config.y + height - beadSize/2 - 4;
+
+    // Clear existing animations
+    this.animatingBeads = [];
+
+    // Animate all current score beads
+    for (let i = 0; i < this.score; i++) {
+      const targetY = bottomY - (i * beadSize * 1.1);
+
+      this.animatingBeads.push({
+        index: i,
+        startY: targetY,
+        targetY: targetY,
+        startTime: performance.now() + (i * 50), // Stagger by 50ms each
+        lightUpDuration: 300,  // Flash bright for 300ms
+        fallDuration: 200,     // Quick settle back
+        phase: 'lighting',
+        updateScore: false     // Regular ripple doesn't change score
+      });
+    }
+  }
+
+  /**
+   * 🌊 GAME START RIPPLE - Animate all beads (scored and unscored) lighting up from bottom to top
+   */
+  triggerGameStartRipple() {
+    const { height, beadSize, maxScore } = this.config;
+    const bottomY = this.config.y + height - beadSize/2 - 4;
+
+    // Clear existing animations
+    this.animatingBeads = [];
+
+    // Animate ALL beads from bottom to top (both scored and unscored)
+    for (let i = 0; i < maxScore; i++) {
+      let currentY: number;
+
+      if (i < this.score) {
+        // Scored beads: use their normal stacked position
+        currentY = bottomY - (i * beadSize * 1.1);
+      } else {
+        // Unscored beads: calculate their top section position
+        const unscoredIndex = i - this.score;
+        const totalUnscored = maxScore - this.score;
+        const topSpacing = Math.min(beadSize * 1.2, (height - (this.score * beadSize * 1.1) - 20) / totalUnscored);
+        currentY = this.config.y + 10 + (unscoredIndex * topSpacing);
+      }
+
+      this.animatingBeads.push({
+        index: i,
+        startY: currentY,
+        targetY: currentY, // Stay in same position, just light up
+        startTime: performance.now() + (i * 80), // Stagger by 80ms each for wave effect
+        lightUpDuration: 500,  // Flash bright for 500ms
+        fallDuration: 300,     // Quick settle back
+        phase: 'lighting',
+        updateScore: false     // Game start ripple doesn't change score
+      });
+    }
+  }
+
   private startBeadAnimation(oldScore: number, newScore: number) {
     const { height, beadSize } = this.config;
     const bottomY = this.config.y + height - beadSize/2 - 4;
@@ -64,7 +130,8 @@ export class LEDScoreBar {
         startTime: performance.now() + (i - oldScore) * 150, // Stagger animations more
         lightUpDuration: 300, // Light up for 300ms
         fallDuration: 600,    // Then fall for 600ms (slower)
-        phase: 'lighting'
+        phase: 'lighting',
+        updateScore: true     // Scoring animation should update score
       });
     }
   }
@@ -98,7 +165,10 @@ export class LEDScoreBar {
         if (elapsed >= bead.fallDuration) {
           // Animation complete
           this.animatingBeads.splice(i, 1);
-          this.score = Math.max(this.score, bead.index + 1);
+          // Only update score if this animation is supposed to update the score
+          if (bead.updateScore) {
+            this.score = Math.max(this.score, bead.index + 1);
+          }
         }
       }
     }

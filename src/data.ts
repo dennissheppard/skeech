@@ -106,7 +106,7 @@ export class SupabaseRepo {
         p2:p2_user_id ( user_name )
       `)
       .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
-      .eq('status', 'active')
+      .in('status', ['active', 'forfeited'])
       .eq('is_solo_game', 'false')
       .order('updated_at', { ascending: false });
 

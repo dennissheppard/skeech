@@ -1,8 +1,8 @@
 import { RollInput } from './MultiPlayerModel';
 
 export class AIPlayer {
-  public readonly userId: string = 'ai_skeech_master';
-  public readonly userName: string = 'Skeech Master';
+  public readonly userId: string = 'ai_robo_roller';
+  public readonly userName: string = 'Robo Roller';
 
   private isThinking: boolean = false;
   private thinkingTimer: number | null = null;

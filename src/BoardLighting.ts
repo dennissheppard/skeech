@@ -40,7 +40,7 @@ export class BoardLighting {
 
   // 📝 PINBALL TEXT MESSAGING SYSTEM
   private messageQueue: Array<{
-    text: string;
+    lines: string[];  // Array of text lines for vertical stacking
     x: number;
     y: number;
     intensity: number;
@@ -50,6 +50,9 @@ export class BoardLighting {
     duration: number;
     effect: 'glow' | 'pulse' | 'fade';
   }> = [];
+
+  // 🎯 TURN INDICATOR LIGHTS
+  private turnIndicatorActive = false;
 
   /**
    * Set lighting for holes of a specific point value
@@ -159,8 +162,38 @@ export class BoardLighting {
 
     const finalColor = colorMap[color as keyof typeof colorMap] || color;
 
+    // Split long text into multiple lines for vertical stacking
+    const splitText = (text: string): string[] => {
+      // If text is 10 characters or less, keep it as one line
+      if (text.length <= 10) {
+        return [text];
+      }
+
+      // Split on spaces and create lines that fit within ~10 characters
+      const words = text.split(' ');
+      const lines: string[] = [];
+      let currentLine = '';
+
+      for (const word of words) {
+        if (currentLine.length === 0) {
+          currentLine = word;
+        } else if ((currentLine + ' ' + word).length <= 10) {
+          currentLine += ' ' + word;
+        } else {
+          lines.push(currentLine);
+          currentLine = word;
+        }
+      }
+
+      if (currentLine.length > 0) {
+        lines.push(currentLine);
+      }
+
+      return lines;
+    };
+
     this.messageQueue.push({
-      text,
+      lines: splitText(text),
       x,
       y,
       intensity,
@@ -177,6 +210,282 @@ export class BoardLighting {
    */
   clearMessages() {
     this.messageQueue = [];
+  }
+
+  /**
+   * 🎯 TURN INDICATOR CONTROL
+   */
+  setTurnIndicator(active: boolean) {
+    this.turnIndicatorActive = active;
+  }
+
+  /**
+   * 🥊 MATCH INTRODUCTION - Show VS screen on board
+   */
+  showMatchIntro(player1Name: string, aiName: string, duration: number = 4000) {
+    // Clear any existing messages
+    this.clearMessages();
+
+    // Show VS match-up in center of board
+    this.showMessage(player1Name.toUpperCase(), 0.5, 0.35, {
+      fontSize: 22,
+      color: 'amber',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage("VS", 0.5, 0.5, {
+      fontSize: 18,
+      color: 'white',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    // AI name suggestions: "ROBO ROLLER", "STEEL SKEECH", "CHROME CHAMPION", "DIGI DYNAMO"
+    this.showMessage(aiName.toUpperCase(), 0.5, 0.65, {
+      fontSize: 22,
+      color: 'blue',
+      effect: 'glow',
+      duration: duration
+    });
+  }
+
+  /**
+   * 🎯 FLICK TO ROLL SEQUENCE - Animated instruction sequence
+   */
+  showFlickToRollSequence() {
+    // Clear any existing messages
+    this.clearMessages();
+
+    // Sequential animation: "Flick" → "To" → "Roll"
+    // Each word fades in, stays lit, then fades as next appears
+
+    // "Flick" appears first (bottom of launch area)
+    this.showMessage("FLICK", 0.5, 0.85, {
+      fontSize: 24,
+      color: 'amber',
+      effect: 'fade',
+      duration: 1200
+    });
+
+    // "To" appears after 800ms (middle)
+    setTimeout(() => {
+      this.showMessage("TO", 0.5, 0.80, {
+        fontSize: 20,
+        color: 'amber',
+        effect: 'fade',
+        duration: 1200
+      });
+    }, 800);
+
+    // "Roll" appears after 1600ms (top)
+    setTimeout(() => {
+      this.showMessage("ROLL", 0.5, 0.75, {
+        fontSize: 24,
+        color: 'amber',
+        effect: 'fade',
+        duration: 1200
+      });
+    }, 1600);
+  }
+
+  /**
+   * ⚔️ RETRIBUTION ROUND - Show retribution message on board
+   */
+  showRetributionMessage(playerName: string, duration: number = 4000) {
+    this.clearMessages();
+
+    this.showMessage("RETRIBUTION", 0.5, 0.35, {
+      fontSize: 26,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage("ROUND", 0.5, 0.45, {
+      fontSize: 22,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage("LAST", 0.5, 0.58, {
+      fontSize: 18,
+      color: 'orange',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage("CHANCE", 0.5, 0.65, {
+      fontSize: 18,
+      color: 'orange',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage("FOR", 0.5, 0.72, {
+      fontSize: 16,
+      color: 'orange',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage(playerName.toUpperCase(), 0.5, 0.79, {
+      fontSize: 20,
+      color: 'white',
+      effect: 'glow',
+      duration: duration
+    });
+  }
+
+  /**
+   * ⚡ SUDDEN DEATH - Show sudden death message on board
+   */
+  showSuddenDeathMessage(roundNumber: number, playerName: string, duration: number = 4000) {
+    this.clearMessages();
+
+    this.showMessage("SUDDEN DEATH", 0.5, 0.35, {
+      fontSize: 24,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage(`ROUND ${roundNumber}`, 0.5, 0.45, {
+      fontSize: 20,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage("BOTH TIED AT 21!", 0.5, 0.58, {
+      fontSize: 16,
+      color: 'orange',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage(`${playerName.toUpperCase()} STARTS`, 0.5, 0.68, {
+      fontSize: 18,
+      color: 'white',
+      effect: 'glow',
+      duration: duration
+    });
+
+    this.showMessage("HIGHEST SCORE WINS!", 0.5, 0.78, {
+      fontSize: 16,
+      color: 'amber',
+      effect: 'glow',
+      duration: duration
+    });
+  }
+
+  /**
+   * 💥 BUST MESSAGE - Show when player busts
+   */
+  showBustMessage(playerName: string, bustTo: number, duration: number = 3000) {
+    this.clearMessages();
+
+    this.showMessage(playerName.toUpperCase(), 0.5, 0.45, {
+      fontSize: 22,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage("BUSTS", 0.5, 0.55, {
+      fontSize: 26,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage("😱", 0.5, 0.65, {
+      fontSize: 30,
+      color: 'red',
+      effect: 'pulse',
+      duration: duration
+    });
+
+    this.showMessage(`BACK TO ${bustTo}`, 0.5, 0.75, {
+      fontSize: 16,
+      color: 'orange',
+      effect: 'glow',
+      duration: duration
+    });
+  }
+
+  /**
+   * 🏆 GAME OVER MESSAGE - Show win/loss on board
+   */
+  showGameOverMessage(isWinner: boolean, winnerName: string, loserName?: string, winnerScore?: number, loserScore?: number, isMultiplayer = false) {
+    this.clearMessages();
+
+    if (isWinner) {
+      // Victory messages
+      this.showMessage("VICTORY!", 0.5, 0.3, {
+        fontSize: 32,
+        color: 'green',
+        effect: 'pulse',
+        duration: Infinity // Stay forever
+      });
+
+      if (isMultiplayer && loserName) {
+        this.showMessage(`YOU BEAT`, 0.5, 0.45, {
+          fontSize: 18,
+          color: 'white',
+          effect: 'glow',
+          duration: Infinity // Stay forever
+        });
+
+        this.showMessage(loserName.toUpperCase(), 0.5, 0.55, {
+          fontSize: 20,
+          color: 'amber',
+          effect: 'glow',
+          duration: Infinity // Stay forever
+        });
+      } else {
+        this.showMessage("YOU HIT 21!", 0.5, 0.5, {
+          fontSize: 22,
+          color: 'amber',
+          effect: 'glow',
+          duration: Infinity // Stay forever
+        });
+      }
+    } else {
+      // Loss messages
+      this.showMessage("GAME OVER", 0.5, 0.3, {
+        fontSize: 28,
+        color: 'red',
+        effect: 'pulse',
+        duration: Infinity // Stay forever
+      });
+
+      this.showMessage(`${winnerName.toUpperCase()} WINS!`, 0.5, 0.5, {
+        fontSize: 20,
+        color: 'orange',
+        effect: 'glow',
+        duration: Infinity // Stay forever
+      });
+    }
+
+    // Show scores if multiplayer
+    if (isMultiplayer && winnerScore !== undefined && loserScore !== undefined) {
+      this.showMessage(`${winnerScore} - ${loserScore}`, 0.5, 0.65, {
+        fontSize: 16,
+        color: 'white',
+        effect: 'glow',
+        duration: Infinity // Stay forever
+      });
+    }
+
+    // Arrow pointing to menu (bottom right)
+    this.showMessage("MENU ⤷", 0.85, 0.9, {
+      fontSize: 16,
+      color: 'amber',
+      effect: 'pulse',
+      duration: Infinity // Stay forever
+    });
   }
 
   /**
@@ -497,29 +806,107 @@ export class BoardLighting {
       ctx.textBaseline = 'middle';
 
       // 🌟 GLOW EFFECT - Multiple layers for authentic pinball glow
+      // Draw each line vertically stacked with Star Wars perspective
 
-      // Outer glow (largest, most transparent)
-      ctx.shadowColor = msg.color;
-      ctx.shadowBlur = 20;
-      ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.3})`);
-      ctx.fillText(msg.text, x, y);
+      const lineSpacing = msg.fontSize * 1.2; // Space between lines
+      const totalHeight = (msg.lines.length - 1) * lineSpacing;
+      const startY = y - totalHeight / 2; // Center the multi-line text vertically
 
-      // Middle glow
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.6})`);
-      ctx.fillText(msg.text, x, y);
+      msg.lines.forEach((line, index) => {
+        const lineY = startY + index * lineSpacing;
 
-      // Inner bright core
-      ctx.shadowBlur = 5;
-      ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`);
-      ctx.fillText(msg.text, x, y);
+        // 🎬 STAR WARS PERSPECTIVE - Each line gets smaller as it goes "up" (further away)
+        const perspectiveFactor = 1 - (index * 0.15); // Each line 15% smaller than the one below
+        const lineScale = Math.max(0.3, perspectiveFactor); // Don't shrink below 30%
 
-      // Bright center (no shadow)
-      ctx.shadowBlur = 0;
-      ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`);
-      ctx.fillText(msg.text, x, y);
+        ctx.save(); // Save state for this line
+
+        // Apply perspective scaling centered on the text position
+        ctx.translate(x, lineY); // Move to text position
+        ctx.scale(lineScale, lineScale); // Scale down for perspective
+        ctx.translate(-x, -lineY); // Move back
+
+        // Outer glow (largest, most transparent)
+        ctx.shadowColor = msg.color;
+        ctx.shadowBlur = 20;
+        ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.3})`);
+        ctx.fillText(line, x, lineY);
+
+        // Middle glow
+        ctx.shadowBlur = 10;
+        ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.6})`);
+        ctx.fillText(line, x, lineY);
+
+        // Inner bright core
+        ctx.shadowBlur = 5;
+        ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`);
+        ctx.fillText(line, x, lineY);
+
+        // Bright center (no shadow)
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = msg.color.replace('hsl', 'hsla').replace(')', `, ${alpha})`);
+        ctx.fillText(line, x, lineY);
+
+        ctx.restore(); // Restore state for this line
+      });
 
       ctx.restore();
     });
+  }
+
+  /**
+   * 🎯 DRAW TURN INDICATOR LIGHTS - "YOUR" and "TURN" in corners
+   */
+  drawTurnIndicators(ctx: CanvasRenderingContext2D, boardRect: { x: number; y: number; w: number; h: number }) {
+    if (!this.turnIndicatorActive) return;
+
+    const now = performance.now();
+
+    // 💡 TURN INDICATOR STYLING
+    const fontSize = 20;
+    const color = 'hsl(35, 80%, 60%)'; // Amber
+    const pulseIntensity = 0.7 + 0.3 * Math.sin(now * 0.008); // Slow pulse
+
+    ctx.save();
+    ctx.font = `bold ${fontSize}px 'Arial Black', Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // "YOUR" in bottom left
+    const yourX = boardRect.x + 30; // was 40
+    const yourY = boardRect.y + boardRect.h - 10; // was 30
+
+    // Multi-layer glow effect
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.4})`);
+    ctx.fillText("YOUR", yourX, yourY);
+
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.7})`);
+    ctx.fillText("YOUR", yourX, yourY);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity})`);
+    ctx.fillText("YOUR", yourX, yourY);
+
+    // "TURN" in bottom right
+    const turnX = boardRect.x + boardRect.w - 30;
+    const turnY = boardRect.y + boardRect.h - 10;
+
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.4})`);
+    ctx.fillText("TURN", turnX, turnY);
+
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.7})`);
+    ctx.fillText("TURN", turnX, turnY);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity})`);
+    ctx.fillText("TURN", turnX, turnY);
+
+    ctx.restore();
   }
 }

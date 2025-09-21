@@ -19,11 +19,20 @@ export class ActiveGamesDisplay {
         this.onForfeitRequested = onForfeitRequested;
     }
 
-    public show(games: GameWithPlayerNames[], currentUserId: string) {
+    public show(games: GameWithPlayerNames[], currentUserId: string, lastSeenTime: number) {
         this.container.innerHTML = ''; // Clear previous content
         this.container.style.display = 'flex';
 
-        if (games.length === 0) {
+        const filteredGames = games.filter(game => {
+            if (game.status === 'forfeited') {
+                const gameForfeitTime = new Date(game.updated_at).getTime();
+                const twoHours = 2 * 60 * 60 * 1000; // 2 hours in milliseconds
+                return gameForfeitTime > (lastSeenTime - twoHours);
+            }
+            return true; // Keep all other games
+        });
+
+        if (filteredGames.length === 0) {
             this.showEmptyState();
             return;
         }
@@ -38,7 +47,7 @@ export class ActiveGamesDisplay {
         const list = document.createElement('div');
         list.className = 'active-games-list';
 
-        games.forEach(game => {
+        filteredGames.forEach(game => {
             const isPlayer1 = game.p1_user_id === currentUserId;
             const myPlayerIndex = isPlayer1 ? 0 : 1;
             const isMyTurn = game.game_state_json?.currentPlayer === myPlayerIndex;
@@ -55,48 +64,56 @@ export class ActiveGamesDisplay {
 
             const gameCard = document.createElement('div');
             gameCard.className = 'skeech-card game-card';
-            if (isMyTurn) {
+            if (isMyTurn && game.status !== 'forfeited') {
                 gameCard.classList.add('my-turn');
             }
-            
-            // --- Gesture Handling ---
-            let pressTimer: number;
 
-            const showForfeitConfirmation = () => {
-                this.onForfeitRequested(game.id, isMyTurn, game.updated_at);
-                
-                // Clean up listeners on this card to prevent memory leaks
-                gameCard.removeEventListener('pointerup', onPointerUp);
-                gameCard.removeEventListener('pointerleave', onPointerUp);
-                gameCard.removeEventListener('pointerdown', onPointerDown);
-                gameCard.removeEventListener('contextmenu', onContextMenu);
-            };
+            if (game.status === 'forfeited') {
+                gameCard.classList.add('forfeited');
+                const forfeitStamp = document.createElement('div');
+                forfeitStamp.className = 'forfeit-stamp';
+                forfeitStamp.textContent = 'OPPONENT FORFEIT';
+                gameCard.appendChild(forfeitStamp);
+            } else {
+                // --- Gesture Handling ---
+                let pressTimer: number;
 
-            const onPointerUp = () => {
-                clearTimeout(pressTimer);
-            };
+                const showForfeitConfirmation = () => {
+                    this.onForfeitRequested(game.id, isMyTurn, game.updated_at);
+                    
+                    // Clean up listeners on this card to prevent memory leaks
+                    gameCard.removeEventListener('pointerup', onPointerUp);
+                    gameCard.removeEventListener('pointerleave', onPointerUp);
+                    gameCard.removeEventListener('pointerdown', onPointerDown);
+                    gameCard.removeEventListener('contextmenu', onContextMenu);
+                };
 
-            const onPointerDown = (e: PointerEvent) => {
-                // Only trigger for left-click/touch
-                if (e.button !== 0) return;
-                pressTimer = window.setTimeout(() => {
+                const onPointerUp = () => {
+                    clearTimeout(pressTimer);
+                };
+
+                const onPointerDown = (e: PointerEvent) => {
+                    // Only trigger for left-click/touch
+                    if (e.button !== 0) return;
+                    pressTimer = window.setTimeout(() => {
+                        showForfeitConfirmation();
+                    }, 500); // 500ms for long press
+                };
+
+                const onContextMenu = (e: MouseEvent) => {
+                    e.preventDefault();
                     showForfeitConfirmation();
-                }, 500); // 500ms for long press
-            };
+                };
 
-            const onContextMenu = (e: MouseEvent) => {
-                e.preventDefault();
-                showForfeitConfirmation();
-            };
+                // Regular click to enter the game
+                gameCard.onclick = () => this.onGameSelected(game.id);
 
-            // Regular click to enter the game
-            gameCard.onclick = () => this.onGameSelected(game.id);
-
-            // Add gesture event listeners
-            gameCard.addEventListener('pointerdown', onPointerDown);
-            gameCard.addEventListener('pointerup', onPointerUp);
-            gameCard.addEventListener('pointerleave', onPointerUp); // Cancel on leave
-            gameCard.addEventListener('contextmenu', onContextMenu);
+                // Add gesture event listeners
+                gameCard.addEventListener('pointerdown', onPointerDown);
+                gameCard.addEventListener('pointerup', onPointerUp);
+                gameCard.addEventListener('pointerleave', onPointerUp); // Cancel on leave
+                gameCard.addEventListener('contextmenu', onContextMenu);
+            }
 
             // --- Element Creation ---
             const opponentDiv = document.createElement('div');
@@ -132,6 +149,10 @@ export class ActiveGamesDisplay {
             turnDiv.style.fontWeight = 'bold';
             turnDiv.style.color = isMyTurn ? '#4CAF50' : '#ccc';
             turnDiv.textContent = isMyTurn ? 'Your Turn' : "Opponent's Turn";
+
+            if (game.status === 'forfeited') {
+                turnDiv.style.display = 'none';
+            }
 
             gameCard.appendChild(opponentDiv);
             gameCard.appendChild(scoreLine);

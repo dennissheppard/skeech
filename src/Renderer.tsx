@@ -196,14 +196,14 @@ export class Renderer {
     const { frame, moat, slab } = this.board.rects(this.canvas, this.dpr);
 
     // Score bar dimensions
-    const barWidth = 24; // Wider to accommodate larger beads
-    const barHeight = 300; // Taller for better bead spacing
-    const beadSize = 10; // Larger beads like metro map
+    const barWidth = 18; // Wider to accommodate larger beads
+    const barHeight = 330; // Taller for better bead spacing
+    const beadSize = 8; // Larger beads like metro map
     const maxScore = 21; // Maximum possible score in skeech
 
     // Position lower on the board (center + half bar height down)
     const boardCenterY = slab.y + slab.h / 2;
-    const barY = boardCenterY + (barHeight / 3); // Bottom of bar at center, so bar extends down
+    const barY = boardCenterY;// + (barHeight / 4); // Bottom of bar at center, so bar extends down
 
     // Player 1 score bar (left side of board)
     const player1Config: LEDScoreBarConfig = {
@@ -263,6 +263,9 @@ export class Renderer {
 
     // Draw pinball messages (text with glow effects)
     this.boardLighting.drawMessages(ctx, moat);
+
+    // Draw turn indicators ("YOUR" and "TURN" in corners)
+    this.boardLighting.drawTurnIndicators(ctx, moat);
 
     const yg = this.board.holeGroups();
     const drawChevron = (ny: number, leftEdge: number, rightEdge: number, apexDepth: number) => {
@@ -374,6 +377,79 @@ export class Renderer {
 
   public clearPinballMessages() {
     this.boardLighting.clearMessages();
+  }
+
+  /**
+   * 🌊 TRIGGER SCORING BEAD RIPPLE EFFECT
+   */
+  public triggerScoringRipple() {
+    if (this.player1LEDBar) {
+      this.player1LEDBar.triggerRipple();
+    }
+    if (this.player2LEDBar) {
+      this.player2LEDBar.triggerRipple();
+    }
+  }
+
+  /**
+   * 🌊 TRIGGER GAME START RIPPLE EFFECT - Animates all beads lighting up
+   */
+  public triggerGameStartRipple() {
+    if (this.player1LEDBar) {
+      this.player1LEDBar.triggerGameStartRipple();
+    }
+    if (this.player2LEDBar) {
+      this.player2LEDBar.triggerGameStartRipple();
+    }
+  }
+
+  /**
+   * 🎯 TURN INDICATOR CONTROL
+   */
+  public setTurnIndicator(active: boolean) {
+    this.boardLighting.setTurnIndicator(active);
+  }
+
+  /**
+   * 🥊 SHOW MATCH INTRODUCTION ON BOARD
+   */
+  public showMatchIntroOnBoard(player1Name: string, aiName: string, duration?: number) {
+    this.boardLighting.showMatchIntro(player1Name, aiName, duration);
+  }
+
+  /**
+   * 🎯 SHOW FLICK TO ROLL SEQUENCE
+   */
+  public showFlickToRollSequence() {
+    this.boardLighting.showFlickToRollSequence();
+  }
+
+  /**
+   * ⚔️ SHOW RETRIBUTION MESSAGE ON BOARD
+   */
+  public showRetributionOnBoard(playerName: string, duration?: number) {
+    this.boardLighting.showRetributionMessage(playerName, duration);
+  }
+
+  /**
+   * ⚡ SHOW SUDDEN DEATH MESSAGE ON BOARD
+   */
+  public showSuddenDeathOnBoard(roundNumber: number, playerName: string, duration?: number) {
+    this.boardLighting.showSuddenDeathMessage(roundNumber, playerName, duration);
+  }
+
+  /**
+   * 💥 SHOW BUST MESSAGE ON BOARD
+   */
+  public showBustOnBoard(playerName: string, bustTo: number, duration?: number) {
+    this.boardLighting.showBustMessage(playerName, bustTo, duration);
+  }
+
+  /**
+   * 🏆 SHOW GAME OVER MESSAGE ON BOARD
+   */
+  public showGameOverOnBoard(isWinner: boolean, winnerName: string, loserName?: string, winnerScore?: number, loserScore?: number, isMultiplayer = false) {
+    this.boardLighting.showGameOverMessage(isWinner, winnerName, loserName, winnerScore, loserScore, isMultiplayer);
   }
 
   // LED Score Bar control methods
@@ -1182,8 +1258,25 @@ export class Renderer {
       this.opponentHasQuit = false; // Reset for next game
       return;
     }
-    this.ensureWinOverlay(winner, loser, scores, currentUser);
-    this.showOverlay();
+
+    // Use board-based messaging instead of modal overlay
+    const winnerId = 'userId' in winner ? winner.userId : winner.id;
+    const isWinner = currentUser?.id === winnerId;
+    const isMultiplayer = loser !== undefined && loser !== null;
+
+    // Map scores correctly - scores array is [player0Score, player1Score]
+    const winnerScore = 21; // Winner always has 21 (hit target)
+    const loserScore = isMultiplayer && scores ? (scores[0] === 21 ? scores[1] : scores[0]) : 0;
+
+    // Show game over message on board
+    this.showGameOverOnBoard(
+      isWinner,
+      winner.userName,
+      loser?.userName,
+      winnerScore,
+      loserScore,
+      isMultiplayer
+    );
   }
 
   private ensureWinOverlay(winner: IUser | { userId: string; userName: string }, loser?: IUser | { userId: string; userName: string } | null, scores?: [number, number], currentUser?: IUser) {

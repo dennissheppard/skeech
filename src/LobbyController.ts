@@ -10,13 +10,16 @@ type LobbyControllerHandlers = {
 export class LobbyController {
     private activeGamesDisplay: ActiveGamesDisplay;
     private handlers: LobbyControllerHandlers;
+    private lastSeenTime: number;
 
     constructor(
         private repo: RepoAsync,
         private lobbyElement: HTMLElement,
-        handlers: LobbyControllerHandlers
+        handlers: LobbyControllerHandlers,
+        lastSeenTime: number
     ) {
         this.handlers = handlers;
+        this.lastSeenTime = lastSeenTime;
         const gamesContainer = lobbyElement.querySelector('#active-games-container') as HTMLElement;
         
         this.activeGamesDisplay = new ActiveGamesDisplay(
@@ -35,7 +38,7 @@ export class LobbyController {
         const games = await this.repo.listActiveGamesByUser(currentUser.id);
 
         // Show the display
-        this.activeGamesDisplay.show(games, currentUser.id);
+        this.activeGamesDisplay.show(games, currentUser.id, this.lastSeenTime);
     }
 
     public hide() {

@@ -31,6 +31,7 @@ class Skeech {
   // Repo & user
   repo: RepoAsync = createRepo();
   currentUser!: IUser;
+  lastSeenTime: number = 0;
  
   // ---------------------------
   // Game state
@@ -401,17 +402,25 @@ class Skeech {
             const winner = originalWinner === 0 ? this.player1 : this.player2;
             const loser = originalWinner === 0 ? this.player2 : this.player1;
 
-            const isIWinner = winner?.userId === this.currentUser.id;
-            this.renderer.showModal({
-              title: isIWinner ? "You Win!" : "Game Over",
-              body: isIWinner
-                ? `<strong>${winner?.userName}</strong> wins! Retribution failed.`
-                : `<strong>${winner?.userName}</strong> wins! Retribution failed.`,
-              button: "Continue",
-              onClose: () => {
-                this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
-              }
+            // Show retribution failed message on board
+            this.renderer.showPinballMessage("RETRIBUTION", 0.5, 0.3, {
+              fontSize: 24,
+              color: 'red',
+              effect: 'pulse',
+              duration: 3000
             });
+
+            this.renderer.showPinballMessage("FAILED!", 0.5, 0.5, {
+              fontSize: 20,
+              color: 'orange',
+              effect: 'glow',
+              duration: 3000
+            });
+
+            // Show game over after short delay
+            setTimeout(() => {
+              this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+            }, 2000);
           } else if (receivedPhase === 'over' && this.phase === 'sudden_death') {
             // Active player determined sudden death winner
             console.log('Passive player: Received game over from sudden death');
@@ -522,6 +531,10 @@ class Skeech {
     
     this.currentUser = await this.loginManager.initLoginFlow();
     if(!this.currentUser) return;
+
+    // Get last seen time before we do anything else
+    this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
+
     this.lobbyManager.userJoin(this.currentUser);
     this.renderer.setCurrentUser(this.currentUser);
     this.renderer.buildDOM();
@@ -534,13 +547,14 @@ class Skeech {
     this.lobbyController = new LobbyController(this.repo, lobbyEl, {
         loadGame: (gameId) => this.loadGame(gameId),
         forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt),
-    });
+    }, this.lastSeenTime);
 
     this.lobbyManager.userJoin(this.currentUser);
     await this.lobbyManager.initialSyncComplete;
 
     // Tell the lobby controller to fetch games and render its UI
     this.lobbyController.enterLobby(this.currentUser);
+    this.updateLastSeenTime();
     
 
     
@@ -548,6 +562,10 @@ class Skeech {
     this.renderer.updatePlayerCards(this.currentUser.userName, this.currentUser.id);
 
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players, this.currentUser.id, undefined);
+  }
+
+  updateLastSeenTime() {
+    localStorage.setItem('lastSeenTime', new Date().toISOString());
   }
 
   async handleForfeitRequest(gameId: string, isMyTurn: boolean, updatedAt: string) {
@@ -799,6 +817,8 @@ class Skeech {
             fontSize: 26,
             duration: 2000
           });
+          // 🌊 TRIGGER RIPPLE for big scores
+          this.renderer.triggerScoringRipple();
         } else if (pts === 3) {
           this.renderer.showPinballMessage("NICE SHOT!", 0.5, 0.6, {
             color: 'blue',
@@ -950,8 +970,15 @@ class Skeech {
       }
     }
 
-    if (this.scores[this.currentPlayer] > this.target) { 
-      this.scores[this.currentPlayer] = this.bustTo;      
+    if (this.scores[this.currentPlayer] > this.target) {
+      // Player busted! Show dramatic bust message
+      const playerName = this.currentPlayer === 0 ?
+        (this.player1?.userName || this.currentUser.userName) :
+        (this.player2?.userName || this.opponent?.userName || 'Opponent');
+
+      this.renderer.showBustOnBoard(playerName, this.bustTo, 3000);
+
+      this.scores[this.currentPlayer] = this.bustTo;
     }
 
     if (this.phase === 'retribution' && this.scores[this.currentPlayer] === this.target) {
@@ -1052,24 +1079,28 @@ class Skeech {
     // Show dramatic retribution overlay
     this.renderer.showRetributionOverlay();
 
-    // Show retribution notification
+    // 🔥 SHOW RETRIBUTION ON BOARD instead of modal
     const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-    this.renderer.showModal({
-      title: "Retribution Round!",
-      body: `<strong>${retributionPlayerName}</strong> gets one final turn to tie the game at 21!`,
-      button: "Got it",
-      onClose: () => {
-        // Start pinball light show for retribution phase
-        this.renderer.startPinballLightShow();
+    this.renderer.showRetributionOnBoard(retributionPlayerName ?? '', 4000);
 
-        if (this.isMyTurn) {
-          this.setRollDeadline();
-        } else {
-          // Trigger AI if it's their retribution turn
-          this.triggerAITurnIfNeeded();
-        }
+    // Start pinball light show for retribution phase
+    this.renderer.startPinballLightShow();
+
+    // Auto-start after message duration
+    setTimeout(() => {
+      if (this.isMyTurn) {
+        this.setRollDeadline();
+        this.renderer.setTurnIndicator(true);
+
+        // Show Flick/To/Roll sequence
+        setTimeout(() => {
+          this.renderer.showFlickToRollSequence();
+        }, 500);
+      } else {
+        // Trigger AI if it's their retribution turn
+        this.triggerAITurnIfNeeded();
       }
-    });
+    }, 4000);
     this.saveGameStateToDb();
   }
 
@@ -1111,18 +1142,25 @@ class Skeech {
       const winner = originalWinner === 0 ? this.player1 : this.player2;
       const loser = originalWinner === 0 ? this.player2 : this.player1;
 
-      // Show result modal to both players
-      const isIWinner = winner?.userId === this.currentUser.id;
-      this.renderer.showModal({
-        title: isIWinner ? "You Win!" : "Game Over",
-        body: isIWinner
-          ? `<strong>${winner?.userName}</strong> wins! Retribution failed.`
-          : `<strong>${winner?.userName}</strong> wins! Retribution failed.`,
-        button: "Continue",
-        onClose: () => {
-          this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
-        }
+      // Show retribution failed message on board
+      this.renderer.showPinballMessage("RETRIBUTION", 0.5, 0.3, {
+        fontSize: 24,
+        color: 'red',
+        effect: 'pulse',
+        duration: 3000
       });
+
+      this.renderer.showPinballMessage("FAILED!", 0.5, 0.5, {
+        fontSize: 20,
+        color: 'orange',
+        effect: 'glow',
+        duration: 3000
+      });
+
+      // Show game over after short delay
+      setTimeout(() => {
+        this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+      }, 2000);
     }
     this.saveGameStateToDb();
   }
@@ -1163,24 +1201,28 @@ class Skeech {
     this.renderer.ballsLeft = this.ballsLeft;
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
-    // Show sudden death notification
+    // ⚡ SHOW SUDDEN DEATH ON BOARD instead of modal
     const currentPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-    this.renderer.showModal({
-      title: `Sudden Death Round ${this.suddenDeathRound}!`,
-      body: `Both players tied at 21! <strong>${currentPlayerName}</strong> starts sudden death - highest score wins!`,
-      button: "Let's Go!",
-      onClose: () => {
-        // Start pinball light show for sudden death
-        this.renderer.startPinballLightShow();
+    this.renderer.showSuddenDeathOnBoard(this.suddenDeathRound, currentPlayerName ?? '', 4000);
 
-        if (this.isMyTurn) {
-          this.setRollDeadline();
-        } else {
-          // Trigger AI if it's their sudden death turn
-          this.triggerAITurnIfNeeded();
-        }
+    // Start pinball light show for sudden death
+    this.renderer.startPinballLightShow();
+
+    // Auto-start after message duration
+    setTimeout(() => {
+      if (this.isMyTurn) {
+        this.setRollDeadline();
+        this.renderer.setTurnIndicator(true);
+
+        // Show Flick/To/Roll sequence
+        setTimeout(() => {
+          this.renderer.showFlickToRollSequence();
+        }, 500);
+      } else {
+        // Trigger AI if it's their sudden death turn
+        this.triggerAITurnIfNeeded();
       }
-    });
+    }, 4000);
     this.saveGameStateToDb();
   }
 
@@ -1508,34 +1550,32 @@ class Skeech {
     // Reset ball for new turn/round
     this.resetBall();
     
-    // Show turn notification modal
+    // 🎪 NO MORE TURN MODALS - Use board lighting only
     if (this.isMultiplayer) {
-      const playerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-      this.renderer.showModal({
-        title: `Round ${this.round}`,
-        body: this.isMyTurn 
-          ? `<strong>${playerName}</strong>, it's your turn! Roll 4 balls.`
-          : `<strong>${playerName}</strong>'s turn. Wait your turn.`,
-        button: "Got it",
-        onClose: () => {
-          // Start pinball light show for new turn
-          this.renderer.startPinballLightShow();
+      // Start pinball light show for new turn
+      this.renderer.startPinballLightShow();
 
-          // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification
-          const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
-          this.renderer.showPinballMessage(playerName, 0.5, 0.75, {
-            color: this.isMyTurn ? 'amber' : 'blue',
-            effect: 'glow',
-            fontSize: 28,
-            duration: 3000
-          });
-
-          // After modal is dismissed, ensure active player can roll
-          if (this.isMyTurn) {
-            this.setRollDeadline();
-          }
-        }
+      // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification
+      const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
+      this.renderer.showPinballMessage(playerName, 0.5, 0.75, {
+        color: this.isMyTurn ? 'amber' : 'blue',
+        effect: 'glow',
+        fontSize: 18,
+        duration: 3000
       });
+
+      // 🎯 TURN INDICATOR LIGHTS - Show "YOUR TURN" only when it's your turn
+      this.renderer.setTurnIndicator(this.isMyTurn);
+
+      // Ensure active player can roll
+      if (this.isMyTurn) {
+        this.setRollDeadline();
+
+        // 🎯 SHOW FLICK TO ROLL SEQUENCE when it's your turn
+        setTimeout(() => {
+          this.renderer.showFlickToRollSequence();
+        }, 1000); // Wait 1 second after turn message
+      }
     }
 
     // For AI games, start light show immediately since there's no turn modal
@@ -1830,16 +1870,26 @@ class Skeech {
     // Start pinball light show
     this.renderer.startPinballLightShow();
 
-    // Show game started modal
-    this.renderer.showModal({
-      title: "AI Challenge Started!",
-      body: `You're playing against <strong>${this.aiPlayer.userName}</strong>. You go first!<br><br><small>Tip: Access AI config via <code>game.aiPlayer.config</code> in browser console</small>`,
-      button: "Let's Play!",
-      onClose: () => {
-        this.renderer.showBoard();
-        this.renderer.setIsMyTurn(true);
-      }
-    });
+    // 🥊 SHOW MATCH INTRO ON BOARD instead of modal
+    this.renderer.showMatchIntroOnBoard(this.currentUser.userName, this.aiPlayer.userName, 5000);
+
+    // 🌊 TRIGGER GAME START RIPPLE for dramatic effect
+    this.renderer.triggerGameStartRipple();
+
+    // Auto-start after intro duration
+    setTimeout(() => {
+      this.renderer.showBoard();
+      this.renderer.setIsMyTurn(true);
+      this.renderer.setTurnIndicator(true); // Turn on "YOUR TURN" lights
+
+      // 🌊 GAME START RIPPLE EFFECT - Animate all beads
+      this.renderer.triggerGameStartRipple();
+
+      // 🎯 SHOW FLICK TO ROLL SEQUENCE after turn indicator
+      setTimeout(() => {
+        this.renderer.showFlickToRollSequence();
+      }, 500);
+    }, 5000);
   }
 
   /**

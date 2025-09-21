@@ -1437,3 +1437,30 @@ html, body {
 .search-cancel-btn {
   width: auto;
 }
+
+.game-card.forfeited {
+  opacity: 0.6;
+  position: relative;
+  overflow: hidden;
+}
+
+.forfeit-stamp {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 110%;
+  transform: translate(-50%, -50%) rotate(-20deg);
+  background-color: rgba(192, 57, 43, 0.85);
+  color: white;
+  padding: 8px 15px;
+  font-size: 22px;
+  font-weight: 900;
+  border: 4px double white;
+  border-radius: 8px;
+  text-align: center;
+  z-index: 10;
+  pointer-events: none;
+  text-transform: uppercase;
+  font-family: 'Arial Black', Gadget, sans-serif;
+  box-shadow: 0 0 10px rgba(0,0,0,0.5);
+}
