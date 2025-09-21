@@ -790,7 +790,31 @@ class Skeech {
         const { play: playW } = this.world.worldRects();
         const screenPos = this.world.worldToScreen(this.ball.pos, playPx, playW);
         this.renderer.notifyScored(screenPos.x, screenPos.y, pts);
-        
+
+        // 🎯 SCORING FEEDBACK - Show pinball messages for different scores
+        if (pts === 5) {
+          this.renderer.showPinballMessage("BULLSEYE!", 0.5, 0.6, {
+            color: 'green',
+            effect: 'pulse',
+            fontSize: 26,
+            duration: 2000
+          });
+        } else if (pts === 3) {
+          this.renderer.showPinballMessage("NICE SHOT!", 0.5, 0.6, {
+            color: 'blue',
+            effect: 'glow',
+            fontSize: 22,
+            duration: 1500
+          });
+        } else if (pts === 1) {
+          this.renderer.showPinballMessage("GOOD!", 0.5, 0.6, {
+            color: 'amber',
+            effect: 'fade',
+            fontSize: 20,
+            duration: 1200
+          });
+        }
+
         this.startSinkHandledByPhysics(pts); }
       });
     } else {
@@ -1035,6 +1059,9 @@ class Skeech {
       body: `<strong>${retributionPlayerName}</strong> gets one final turn to tie the game at 21!`,
       button: "Got it",
       onClose: () => {
+        // Start pinball light show for retribution phase
+        this.renderer.startPinballLightShow();
+
         if (this.isMyTurn) {
           this.setRollDeadline();
         } else {
@@ -1143,6 +1170,9 @@ class Skeech {
       body: `Both players tied at 21! <strong>${currentPlayerName}</strong> starts sudden death - highest score wins!`,
       button: "Let's Go!",
       onClose: () => {
+        // Start pinball light show for sudden death
+        this.renderer.startPinballLightShow();
+
         if (this.isMyTurn) {
           this.setRollDeadline();
         } else {
@@ -1488,12 +1518,29 @@ class Skeech {
           : `<strong>${playerName}</strong>'s turn. Wait your turn.`,
         button: "Got it",
         onClose: () => {
+          // Start pinball light show for new turn
+          this.renderer.startPinballLightShow();
+
+          // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification
+          const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
+          this.renderer.showPinballMessage(playerName, 0.5, 0.75, {
+            color: this.isMyTurn ? 'amber' : 'blue',
+            effect: 'glow',
+            fontSize: 28,
+            duration: 3000
+          });
+
           // After modal is dismissed, ensure active player can roll
           if (this.isMyTurn) {
             this.setRollDeadline();
           }
         }
       });
+    }
+
+    // For AI games, start light show immediately since there's no turn modal
+    if (this.aiPlayer) {
+      this.renderer.startPinballLightShow();
     }
 
     // Trigger AI move if it's the AI's turn
@@ -1519,6 +1566,11 @@ class Skeech {
         x: playW.x + playW.w / 2,
         y: playW.y + playW.h - launchMarginW
       };
+
+      // Stop pinball light show when AI starts its turn
+      if (this.renderer.isPinballShowActive()) {
+        this.renderer.stopPinballLightShow();
+      }
 
       // Trigger AI move with current game state
       this.aiPlayer.startTurn(
@@ -1686,6 +1738,23 @@ class Skeech {
     const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
     if (vy >= -20 || this.ball.rolling) { return; }
 
+    // 🎯 VELOCITY WARNING - Show pinball message for fast shots
+    if (vy < -425) {
+      this.renderer.showPinballMessage("SLOW DOWN", 0.5, 0.3, {
+        color: 'red',
+        effect: 'pulse',
+        fontSize: 28,
+        duration: 2500
+      });
+    } else if (vy < -350) {
+      this.renderer.showPinballMessage("EASY THERE", 0.5, 0.35, {
+        color: 'orange',
+        effect: 'glow',
+        fontSize: 24,
+        duration: 2000
+      });
+    }
+
     const spin = estimateSpin(pts);
     
 
@@ -1757,6 +1826,9 @@ class Skeech {
 
     // Expose AI config for tuning (accessible via browser console: game.aiPlayer.config)
     (window as any).game = this;
+
+    // Start pinball light show
+    this.renderer.startPinballLightShow();
 
     // Show game started modal
     this.renderer.showModal({

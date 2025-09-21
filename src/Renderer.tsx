@@ -258,6 +258,12 @@ export class Renderer {
     ctx.fillStyle = maple; ctx.fillRect(frame.x, frame.y, frame.w, frame.h);
     ctx.fillStyle = this.boardBackgroundColor; ctx.fillRect(moat.x, moat.y, moat.w, moat.h);
 
+    // Draw perimeter chaser lights for pinball effect
+    this.boardLighting.drawPerimeterChaser(ctx, moat);
+
+    // Draw pinball messages (text with glow effects)
+    this.boardLighting.drawMessages(ctx, moat);
+
     const yg = this.board.holeGroups();
     const drawChevron = (ny: number, leftEdge: number, rightEdge: number, apexDepth: number) => {
       const y = slab.y + ny * slab.h;
@@ -334,6 +340,40 @@ export class Renderer {
 
   public clearBoardLighting() {
     this.boardLighting.clearAll();
+  }
+
+  public startPinballLightShow() {
+    this.boardLighting.startPinballShow();
+  }
+
+  public stopPinballLightShow() {
+    this.boardLighting.stopPinballShow();
+  }
+
+  public isPinballShowActive(): boolean {
+    return this.boardLighting.isShowActive();
+  }
+
+  /**
+   * 💬 SHOW PINBALL MESSAGE - Display glowing text on the board
+   *
+   * USAGE EXAMPLES:
+   * - showPinballMessage("SLOW DOWN", 0.5, 0.3, { color: 'red', effect: 'pulse' })
+   * - showPinballMessage("YOUR TURN", 0.5, 0.7, { color: 'amber', fontSize: 32 })
+   * - showPinballMessage("NICE SHOT!", 0.5, 0.5, { color: 'green', effect: 'fade' })
+   */
+  public showPinballMessage(text: string, x: number, y: number, options?: {
+    duration?: number;
+    fontSize?: number;
+    color?: string;
+    effect?: 'glow' | 'pulse' | 'fade';
+    intensity?: number;
+  }) {
+    this.boardLighting.showMessage(text, x, y, options);
+  }
+
+  public clearPinballMessages() {
+    this.boardLighting.clearMessages();
   }
 
   // LED Score Bar control methods
@@ -841,6 +881,12 @@ export class Renderer {
 
   private handleDown(e: PointerEvent) {
     if (!this.isMyTurn) return;
+
+    // Stop pinball light show when player starts rolling
+    if (this.isPinballShowActive()) {
+      this.stopPinballLightShow();
+    }
+
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     if (!this.touchedThisBall) {
@@ -1636,6 +1682,9 @@ export class Renderer {
   }
 
   public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void) {
+    // Start pinball light show for multiplayer matches
+    this.startPinballLightShow();
+
     this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting);
     this.overlay.style.display = 'flex';
     this.modalOpen = true;
