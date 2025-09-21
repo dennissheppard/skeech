@@ -179,7 +179,9 @@ export const RendererTemplates = {
       <div class="search-spinner-container">
         <div class="search-spinner"></div>
       </div>
-      <button id="cancelSearchBtn" class="skeech-btn-secondary search-cancel-btn">Cancel</button>
+      <div id="search-actions" style="display: flex; flex-direction: column; gap: 10px; align-items: center;">
+        <button id="cancelSearchBtn" class="skeech-btn-secondary search-cancel-btn">Cancel</button>
+      </div>
     </div>
     <style>
       @keyframes spin {

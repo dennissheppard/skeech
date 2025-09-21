@@ -520,6 +520,9 @@ class Skeech {
       showMatchSearching: (cancelSearch: () => void) => {
         this.renderer.showMatchSearching(cancelSearch);
       },
+      showAIPrompt: () => {
+        this.renderer.showAIPromptInSearchModal();
+      },
       onMatchFound: (opponent: PresenceMeta, matchId: string) => {
         this.renderer.hideSearchingDialog();
         // Match found notification could go here if needed
@@ -657,19 +660,17 @@ class Skeech {
     // Update HUD to show turn status
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
     
-    // Show initial turn notification modal
-    const firstPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-    this.renderer.showModal({
-      title: "Game Started!",
-      body: this.isMyTurn 
-        ? `You go first! Roll 4 balls.`
-        : `<strong>${firstPlayerName}</strong> goes first. Wait for your turn.`,
-      button: "Got it",
-      onClose: () => {
-        this.renderer.showBoard();
-      }
+    // Start pinball light show (consistent with AI Challenge)
+    this.renderer.startPinballLightShow();
 
-    });
+    // 🌊 GAME START RIPPLE EFFECT - Animate all beads (consistent with AI Challenge)
+    this.renderer.triggerGameStartRipple();
+
+    // 🥊 SHOW MATCH INTRO ON BOARD instead of modal (consistent with AI Challenge)
+    this.renderer.showMatchIntroOnBoard(this.player1.userName, this.player2.userName, 5000);
+
+    // Show board immediately
+    this.renderer.showBoard();
   }
 
   async loadGame(gameId: string) {

@@ -1792,6 +1792,30 @@ export class Renderer {
     }
   }
 
+  public showAIPromptInSearchModal() {
+    if (!this.modalOpen) return; // Only act if the search modal is open
+
+    const body = this.overlay.querySelector('.search-body') as HTMLDivElement;
+    const actions = this.overlay.querySelector('#search-actions') as HTMLDivElement;
+
+    if (body) {
+      body.textContent = "It's a ghost town in here. Play the AI instead?";
+    }
+
+    if (actions && !actions.querySelector('#playAIFromSearch')) {
+      const playAIButton = document.createElement('button');
+      playAIButton.id = 'playAIFromSearch';
+      playAIButton.className = 'skeech-btn skeech-btn-primary'; // Use primary button style
+      playAIButton.textContent = 'Play AI';
+      playAIButton.onclick = () => {
+        this.hideOverlay();
+        this.handlers.lobbySolo?.();
+      };
+      // Add the Play AI button before the Cancel button
+      actions.prepend(playAIButton);
+    }
+  }
+
 
 
 }

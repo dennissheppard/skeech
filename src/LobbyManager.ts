@@ -37,6 +37,7 @@ export type LobbyHandlers = {
   onReadyForNext?: (ready: ReadyForNext) => void;
   onStateSync?: (sync: StateSync) => void;
   showMatchSearching?: (cancelSearch: () => void) => void;
+  showAIPrompt?: () => void;
   onMatchFound?: (opponent: PresenceMeta, matchId: string) => void;
   showMatchIntroduction?: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void) => void;
 };
@@ -416,6 +417,12 @@ export class LobbyManager {
 
     // Show searching dialog to user
     this.handlers.showMatchSearching?.(() => this.cancelMatchSearch());
+
+    setTimeout(() => {
+      if (this.searchingForMatch) {
+        this.handlers.showAIPrompt?.();
+      }
+    }, 3000);
 
     // Check if there are already users searching
     const peers = this.getList();

@@ -670,7 +670,7 @@ export class BoardLighting {
 
     // 🏎️ CHASER SPEED: How fast the ON/OFF pattern travels
     // 0.00005 = very slow, 0.0002 = normal, 0.001 = fast
-    const chaserSpeed = 0.001;
+    const chaserSpeed = 0.0005;
 
     // 💡 BULB DENSITY: Number of fixed bulbs per side
     // Use frame dimensions divided by this factor
