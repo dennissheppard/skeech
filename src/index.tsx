@@ -1352,6 +1352,9 @@ class Skeech {
 
     this.ballsLeft--;
     this.rollsThisGame += 1;
+
+    // Update balls left display (show one fewer since rightmost ball rolls to launch)
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
     
     const left = this.ballsLeft;
     this.myRollResult.result = result;
@@ -1517,6 +1520,7 @@ class Skeech {
         this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
         BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
+        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
         const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
       } else {
         // Player 1 (host) finished, round is complete - start new round with Player 0 (guest)
@@ -1526,6 +1530,7 @@ class Skeech {
         this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
         BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
+        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
         this.renderer.round = this.round;
         const p0Name = this.isHost ? this.opponent?.userName : this.currentUser?.userName;
         this.physics.jitterTilt();
@@ -1932,6 +1937,9 @@ class Skeech {
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;
     BallsLeftValidator.validateGameStart(this.ballsLeft);
+
+    // Initialize balls left display (show one fewer since rightmost ball rolls to launch)
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
     this.turnHits = [];
     this.turnHasFailed = false;
     this.isSkeechPossible = false;

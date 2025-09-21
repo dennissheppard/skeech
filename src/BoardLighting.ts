@@ -54,6 +54,10 @@ export class BoardLighting {
   // 🎯 TURN INDICATOR LIGHTS
   private turnIndicatorActive = false;
 
+  // ⚽ BALLS LEFT DISPLAY
+  private ballsLeft = 4;
+  private ballsLeftVisible = true;
+
   /**
    * Set lighting for holes of a specific point value
    * @param points Hole point value (1, 3, 5)
@@ -217,6 +221,17 @@ export class BoardLighting {
    */
   setTurnIndicator(active: boolean) {
     this.turnIndicatorActive = active;
+  }
+
+  /**
+   * ⚽ BALLS LEFT DISPLAY CONTROL
+   */
+  setBallsLeft(count: number) {
+    this.ballsLeft = Math.max(0, count);
+  }
+
+  setBallsLeftVisible(visible: boolean) {
+    this.ballsLeftVisible = visible;
   }
 
   /**
@@ -906,6 +921,50 @@ export class BoardLighting {
     ctx.shadowBlur = 0;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity})`);
     ctx.fillText("TURN", turnX, turnY);
+
+    ctx.restore();
+  }
+
+  /**
+   * ⚽ Draw balls left display in lower left corner of board
+   */
+  drawBallsLeft(ctx: CanvasRenderingContext2D, boardBounds: { x: number, y: number, width: number, height: number }) {
+    if (!this.ballsLeftVisible || this.ballsLeft <= 0) return;
+
+    ctx.save();
+
+    // Position in lower left corner of board
+    const displayX = boardBounds.x + 20;
+    const displayY = boardBounds.y + boardBounds.height - 60;
+    const ballRadius = 8;
+    const ballSpacing = 20;
+
+    // Draw "BALLS LEFT:" label
+    ctx.fillStyle = '#FFD700';
+    ctx.font = 'bold 14px Arial';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('BALLS LEFT:', displayX, displayY - 25);
+
+    // Draw remaining balls
+    for (let i = 0; i < this.ballsLeft; i++) {
+      const ballX = displayX + (i * ballSpacing);
+      const ballY = displayY;
+
+      // Draw ball with glow effect
+      ctx.shadowColor = '#FFD700';
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#FFD700';
+      ctx.beginPath();
+      ctx.arc(ballX, ballY, ballRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Add rim for definition
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#CC9900';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
 
     ctx.restore();
   }

@@ -267,6 +267,9 @@ export class Renderer {
     // Draw turn indicators ("YOUR" and "TURN" in corners)
     this.boardLighting.drawTurnIndicators(ctx, moat);
 
+    // Draw balls left display in lower left corner
+    this.boardLighting.drawBallsLeft(ctx, { x: moat.x, y: moat.y, width: moat.w, height: moat.h });
+
     const yg = this.board.holeGroups();
     const drawChevron = (ny: number, leftEdge: number, rightEdge: number, apexDepth: number) => {
       const y = slab.y + ny * slab.h;
@@ -450,6 +453,13 @@ export class Renderer {
    */
   public showGameOverOnBoard(isWinner: boolean, winnerName: string, loserName?: string, winnerScore?: number, loserScore?: number, isMultiplayer = false) {
     this.boardLighting.showGameOverMessage(isWinner, winnerName, loserName, winnerScore, loserScore, isMultiplayer);
+  }
+
+  /**
+   * ⚽ SET BALLS LEFT DISPLAY COUNT
+   */
+  public setBallsLeft(count: number) {
+    this.boardLighting.setBallsLeft(count);
   }
 
   // LED Score Bar control methods
@@ -887,6 +897,34 @@ export class Renderer {
     
     const rightPlayerCard = this.createPlayerCard("", "", 1);
     rightPanel.appendChild(rightPlayerCard);
+
+    // Menu button (offset color from Next Ball button)
+    const menuButton = document.createElement("button");
+    menuButton.textContent = "Menu";
+    menuButton.className = "menu-btn";
+    menuButton.onclick = () => this.toggleMenu('game-menu-dropdown');
+    rightPanel.appendChild(menuButton);
+
+    // Menu dropdown for the new menu button
+    const menuDropdown = document.createElement("div");
+    menuDropdown.className = "menu-dropdown";
+    menuDropdown.id = "game-menu-dropdown";
+
+    const menuItems = [
+      { label: "Back to Lobby", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } },
+      { label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } },
+      { label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } }
+    ];
+
+    menuItems.forEach((item, index) => {
+      const menuItem = document.createElement("button");
+      menuItem.className = "menu-item";
+      menuItem.textContent = item.label;
+      menuItem.onclick = item.handler;
+      menuDropdown.appendChild(menuItem);
+    });
+
+    rightPanel.appendChild(menuDropdown);
     
     // const rightAbacus = this.createAbacusSection("Player 2");
     // rightPanel.appendChild(rightAbacus);
@@ -894,14 +932,10 @@ export class Renderer {
     // const rightSkeechTracker = this.createSkeechTracker(1);
     // rightPanel.appendChild(rightSkeechTracker);
 
-    // Bottom bar
-    const bottomBar = this.createBottomBar();
-
-    // Mount panels and bottom bar
+    // Mount panels (bottom bar removed)
     root.appendChild(leftPanel);
     root.appendChild(centerCol);
     root.appendChild(rightPanel);
-    root.appendChild(bottomBar);
 
     // Remove only the existing game root if it exists, preserve other elements like profile modal
     const existingRoot = document.getElementById('skeech-root');
@@ -943,12 +977,12 @@ export class Renderer {
     };
     this.raf = requestAnimationFrame(step);
 
-    // Close menu when clicking outside
+    // Close game menu when clicking outside
     document.addEventListener('click', (e) => {
-      const dropdown = document.getElementById("bottom-menu-dropdown");
+      const dropdown = document.getElementById("game-menu-dropdown");
       const menuBtn = e.target as HTMLElement;
-      if (dropdown && dropdown.classList.contains('visible') && !dropdown.contains(menuBtn) && !menuBtn.classList.contains('topbar-menu-btn')) {
-        this.hideMenu('bottom-menu-dropdown');
+      if (dropdown && dropdown.classList.contains('visible') && !dropdown.contains(menuBtn) && !menuBtn.classList.contains('menu-btn')) {
+        this.hideMenu('game-menu-dropdown');
       }
     });
 
@@ -1026,11 +1060,7 @@ export class Renderer {
       roundInfo.textContent = `Round ${this.round}`;
     }
 
-    // Update bottom bar ball dots
-    const ballsContainer = document.getElementById("bottombar-balls");
-    if (ballsContainer) {
-      this.updateBallDots(ballsContainer);
-    }
+    // Bottom bar balls display removed
 
     // Update player cards and apply active turn indicator
     const leftCard = document.getElementById("player-card-0");
