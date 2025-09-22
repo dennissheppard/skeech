@@ -5,6 +5,7 @@ export type LightingEffect = 'glow' | 'pulse' | 'rainbow';
 export interface LightingState {
   intensity: number; // 0-1 (brightness level)
   effect: LightingEffect;
+  fill?: boolean;
 }
 
 /**
@@ -78,12 +79,13 @@ export class BoardLighting {
    * @param points Hole point value (1, 3, 5)
    * @param intensity Light intensity (0-1, 0 = off)
    * @param effect Lighting effect type
+   * @param fill should the hole be filled... with light
    */
-  setHoleLighting(points: number, intensity: number = 0, effect: LightingEffect = 'glow') {
+  setHoleLighting(points: number, intensity: number = 0, effect: LightingEffect = 'glow', fill:boolean = false) {
     if (intensity <= 0) {
       this.holes.delete(points);
     } else {
-      this.holes.set(points, { intensity: Math.max(0, Math.min(1, intensity)), effect });
+      this.holes.set(points, { intensity: Math.max(0, Math.min(1, intensity)), effect, fill });
     }
   }
 
@@ -779,80 +781,72 @@ export class BoardLighting {
   drawHoleWithLighting(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, pts: number) {
     const lighting = this.holes.get(pts);
 
-    // Draw outer ring
+    // 1. Draw outer ring
     ctx.beginPath();
     ctx.arc(cx, cy, r + 3, 0, Math.PI * 2);
     ctx.fillStyle = '#140f0b';
     ctx.fill();
 
-    // Draw hole interior (black background)
+    // 2. Draw hole interior (black background), covering any glow bleed
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fillStyle = '#000';
     ctx.fill();
 
-    // Draw lighting glow if active
+    // 3. Draw lighting effects if active
     if (lighting && lighting.intensity > 0) {
       ctx.save();
-      const alpha = lighting.intensity;
+      const alpha = lighting.intensity; // This will be 1.0 in your scenario
       const now = performance.now();
-
+      
       let glowColor = '#ffffff';
-      let pulseIntensity = 1;
+      let pulseIntensity = 1; // Default for 'glow', but used by 'pulse'
 
       if (lighting.effect === 'pulse') {
         pulseIntensity = 0.7 + 0.3 * Math.sin(now * 0.008);
       } else if (lighting.effect === 'rainbow') {
-        const marqueeSpeed = 0.2;
-        const phaseOffset = pts === 1 ? 0 : pts === 3 ? 2.1 : 4.2;
-        const marqueeCycle = (now * marqueeSpeed + phaseOffset) % (Math.PI * 2);
-        const marqueeIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(marqueeCycle));
-        
-        // Use time-based hue for rainbow effect
+        // For rainbow, we just cycle the color. The brightness is now controlled by `alpha`.
         const hue = (now * 0.1) % 360;
-        const saturation = 80;
-        const lightness = 60;
-
-        glowColor = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
-        pulseIntensity = marqueeIntensity;
+        glowColor = `hsl(${hue}, 80%, 60%)`;
       }
 
-      // Create radial gradient for glow
+      // --- Outer Glow ---
       const gradient = ctx.createRadialGradient(cx, cy, r, cx, cy, r + 15);
+      const finalGlowAlpha = alpha * pulseIntensity; // Use pulseIntensity only for pulse effect
+
       if (lighting.effect === 'rainbow') {
-        gradient.addColorStop(0, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * pulseIntensity * 0.8})`));
-        gradient.addColorStop(0.5, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * pulseIntensity * 0.3})`));
+        gradient.addColorStop(0, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.8})`)); // Use full alpha
+        gradient.addColorStop(0.5, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * 0.3})`));
         gradient.addColorStop(1, glowColor.replace('hsl', 'hsla').replace(')', `, 0)`));
       } else {
-        const baseIntensity = alpha * pulseIntensity;
-        gradient.addColorStop(0, `rgba(255, 255, 255, ${baseIntensity * 0.9})`);
-        gradient.addColorStop(0.5, `rgba(255, 255, 255, ${baseIntensity * 0.4})`);
+        gradient.addColorStop(0, `rgba(255, 255, 255, ${finalGlowAlpha * 0.9})`);
+        gradient.addColorStop(0.5, `rgba(255, 255, 255, ${finalGlowAlpha * 0.4})`);
         gradient.addColorStop(1, 'rgba(255, 255, 255, 0)');
       }
-
       ctx.fillStyle = gradient;
       ctx.beginPath();
       ctx.arc(cx, cy, r + 15, 0, Math.PI * 2);
       ctx.fill();
-
-      // "Flashlight" effect: fill the hole interior if intensity is high
-      if (lighting.intensity >= 1.0) {
-        ctx.fillStyle = `rgba(255, 255, 255, 0.6)`;
+      
+      // --- "Flashlight" Fill ---
+      if (lighting.fill) {
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.3 + (alpha * 0.3)})`; // Link brightness to intensity
         ctx.beginPath();
-        ctx.arc(cx, cy, r - 2, 0, Math.PI * 2); // Slightly smaller to leave black rim
+        ctx.arc(cx, cy, r - 2, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Draw bright rim / rainbow pinwheel border
+      // --- Rim Effect ---
       if (lighting.effect === 'rainbow') {
-          ctx.lineWidth = 3; // Thicker border for the pinwheel
+          ctx.lineWidth = 3;
           const segmentCount = 18;
-          const rotation = (now / 500) * Math.PI; // Spin speed
+          const rotation = (now / 500) * Math.PI;
           for (let i = 0; i < segmentCount; i++) {
               const startAngle = rotation + (i / segmentCount) * Math.PI * 2;
               const endAngle = rotation + ((i + 1) / segmentCount) * Math.PI * 2;
               const hue = ((now / 10) + (i / segmentCount) * 360) % 360;
               ctx.strokeStyle = `hsl(${hue}, 100%, 70%)`;
+              ctx.globalAlpha = alpha; // Use the full intensity
               ctx.beginPath();
               ctx.arc(cx, cy, r + 1.5, startAngle, endAngle);
               ctx.stroke();
@@ -1241,8 +1235,8 @@ export class BoardLighting {
     ctx.textBaseline = 'middle';
 
     // "YOUR" in bottom left
-    const yourX = boardRect.x + 30; // was 40
-    const yourY = boardRect.y + boardRect.h - 10; // was 30
+    const yourX = boardRect.x + 33; 
+    const yourY = boardRect.y + boardRect.h - 10;
 
     // Multi-layer glow effect
     ctx.shadowColor = color;
@@ -1259,7 +1253,7 @@ export class BoardLighting {
     ctx.fillText("YOUR", yourX, yourY);
 
     // "TURN" in bottom right
-    const turnX = boardRect.x + boardRect.w - 30;
+    const turnX = boardRect.x + boardRect.w - 33;
     const turnY = boardRect.y + boardRect.h - 10;
 
     ctx.shadowColor = color;

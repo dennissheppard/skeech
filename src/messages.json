@@ -186,7 +186,7 @@
         "mode": "roll-zones",
         "duration": 2200,
         "color": "green",
-        "fontSize": 30,
+        "fontSize": 28,
         "effect": "pulse"
       }
     },
@@ -312,9 +312,12 @@
     {
       "id": "velocity_spicy",
       "text": ["SPICY"],
-      "type": "general",
+      "type": "roll-feedback",
       "trigger": "high_velocity",
       "triggerValue": -1100,
+      "rollFeedback": {
+        "zone": "right"
+      },
       "positioning": {
         "mode": "roll-zones",
         "color": "red",
@@ -357,7 +360,7 @@
     },
     {
       "id": "score3_cheers",
-      "text": ["CHEERS!"],
+      "text": ["BUCKET!"],
       "type": "general",
       "trigger": "score_3_points",
       "positioning": {
@@ -372,9 +375,12 @@
     },
     {
       "id": "score3_for_three",
-      "text": ["FOR THREE!"],
+      "text": ["FOR", "THREE!"],
       "type": "roll-feedback",
       "trigger": "score_3_points",
+      "rollFeedback": {
+        "zone": "right"
+      },
       "positioning": {
         "mode": "roll-zones",
         "duration": 2200,
@@ -396,7 +402,7 @@
         "startX": 0.1,
         "startY": 0.10,
         "color": "green",
-        "fontSize": 30,
+        "fontSize": 28,
         "effect": "pulse",
         "duration": 2200
       }
@@ -841,6 +847,7 @@
     { "id": "rand_rimrunner_ready", "text": ["rimrunner ready"], "type": "general" },
     { "id": "rand_aim_low_roll_long", "text": ["aim low, roll long"], "type": "general" },
     { "id": "rand_may_the_force", "text": ["may the skroll be with you"], "type": "general" },
+    { "id": "rand_calm", "text": ["keep calm and skroll on"], "type": "general" },
 
 
     {

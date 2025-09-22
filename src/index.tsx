@@ -1602,7 +1602,7 @@ class Skeech {
 
       // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification (moved to avoid message conflicts)
       const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
-      this.renderer.showPinballMessage(playerName, 0.5, 0.35, { // Moved to top
+      this.renderer.showPinballMessage(playerName, 0.5, 0.40, {
         color: this.isMyTurn ? 'amber' : 'blue',
         effect: 'glow',
         fontSize: 16, // Smaller to be less intrusive
@@ -1899,7 +1899,7 @@ class Skeech {
       setTimeout(() => {
         this.triggerTurnStartMessage();
       }, 500);
-    }, 5000);
+    }, 3000);
   }
 
   /**

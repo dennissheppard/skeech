@@ -338,8 +338,8 @@ export class Renderer {
   }
 
   // Board lighting control methods
-  public setHoleLighting(points: number, intensity: number = 0, effect: 'glow' | 'pulse' | 'rainbow' = 'glow') {
-    this.boardLighting.setHoleLighting(points, intensity, effect);
+  public setHoleLighting(points: number, intensity: number = 0, effect: 'glow' | 'pulse' | 'rainbow' = 'glow', fill: boolean = false) {
+    this.boardLighting.setHoleLighting(points, intensity, effect, fill);
   }
 
   public setZoneLighting(points: number, intensity: number = 0, effect: 'glow' | 'pulse' | 'rainbow' = 'glow') {
@@ -497,7 +497,7 @@ export class Renderer {
   }
 
 
-  private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
+private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
     this.clearBoardLighting();
 
     if (!isSkeechPossible || turnHits.length === 0) {
@@ -508,40 +508,57 @@ export class Renderer {
     const uniqueSkeechHits = new Set(turnHits.filter(h => skeechHoles.includes(h)));
     const numUniqueSkeechHits = uniqueSkeechHits.size;
 
-    // --- Base Lighting ---
-    // Light up holes that have been hit with brightness based on progress
     if (numUniqueSkeechHits > 0) {
-        let brightness = 0;
-        if (numUniqueSkeechHits === 1) brightness = 0.33;
-        if (numUniqueSkeechHits === 2) brightness = 0.66;
-        if (numUniqueSkeechHits === 3) brightness = 1.0;
+        const counts = new Map<number, number>();
+        turnHits.forEach(hit => {
+            if (skeechHoles.includes(hit)) {
+                counts.set(hit, (counts.get(hit) || 0) + 1);
+            }
+        });
 
         uniqueSkeechHits.forEach(hitValue => {
-            this.setHoleLighting(hitValue, brightness, 'glow');
+            // Start with base brightness
+            let brightness = 0;
+            if (numUniqueSkeechHits === 1) brightness = 0.33;
+            if (numUniqueSkeechHits === 2) brightness = 0.66;
+            if (numUniqueSkeechHits === 3) brightness = 1.0;
+
+            let shouldFill = false;
+            const hitCount = counts.get(hitValue) || 0;
+
+            // Condition 1: Double hit on first two rolls — triggers fill and full brightness
+            if (turnHits.length <= 2 && hitCount >= 2) {
+                shouldFill = true;
+                brightness = 1.0;
+            }
+            // Condition 2: Third roll or later — triggers fill and full brightness for all hit holes
+            if (turnHits.length >= 3) {
+                shouldFill = true;
+                brightness = 1.0;
+            }
+
+            this.setHoleLighting(hitValue, brightness, 'glow', shouldFill);
             this.setZoneLighting(hitValue, brightness * 0.75, 'glow');
         });
     }
 
     // --- Special Overlays for "One-Shot-Away" ---
-    // After 3rd ball, if you need one more type for a skeech
+    // This logic will correctly apply on top of the base lighting.
     if (turnHits.length === 3 && numUniqueSkeechHits === 2) {
         const neededHole = skeechHoles.find(h => !uniqueSkeechHits.has(h));
         if (neededHole) {
-            // Set hit holes to 100% brightness (which will trigger flashlight)
-            uniqueSkeechHits.forEach(hitValue => {
-                this.setHoleLighting(hitValue, 1.0, 'glow');
-                this.setZoneLighting(hitValue, 0.8, 'glow');
-            });
-            // Set needed hole to rainbow
-            this.setHoleLighting(neededHole, 0.6, 'rainbow');
+            // The hit holes are already set to fill and 1.0 brightness by the logic above.
+            // We just need to add the rainbow effect to the "needed" hole.
+            this.setHoleLighting(neededHole, 0.6, 'rainbow', false);
             this.setZoneLighting(neededHole, 0.4, 'rainbow');
         }
     }
     // If you have all 3 types, any of them will do for the 4th ball
     else if (numUniqueSkeechHits === 3) {
         uniqueSkeechHits.forEach(hitValue => {
-            this.setHoleLighting(hitValue, 1.0, 'rainbow'); // 1.0 intensity will trigger flashlight
-            this.setZoneLighting(hitValue, 0.7, 'rainbow');
+            // This overrides the 'glow' effect with 'rainbow' and ensures fill is true.
+            this.setHoleLighting(hitValue, 1.0, 'rainbow', true);
+            this.setZoneLighting(hitValue, 1.0, 'rainbow');
         });
     }
   }
