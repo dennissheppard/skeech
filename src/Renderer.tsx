@@ -171,20 +171,9 @@ export class Renderer {
   private addFloater(x:number, y:number, pts:number) {
     if (pts <= 0) return; // Don't show floaters for 0 or negative points
 
-    if (pts === 5) {
-      console.log(`🎯 5-HOLE DEBUG - addFloater called:`, {
-        x, y, pts,
-        floaterCount: this.floaters.length,
-        duration: pts===5 ? 900 : 650,
-        timestamp: performance.now()
-      });
-    }
-
     this.floaters.push({ x, y, pts, born: performance.now(), dur: pts===5 ? 900 : 650 });
 
-    if (pts === 5) {
-      console.log(`🎯 5-HOLE DEBUG - Floater added. Total floaters:`, this.floaters.length);
-    }
+    
   }
 
   
@@ -216,7 +205,7 @@ export class Renderer {
     const barWidth = 18; // Wider to accommodate larger beads
     const barHeight = 330; // Taller for better bead spacing
     const beadSize = 8; // Larger beads like metro map
-    const maxScore = 21; // Maximum possible score in skeech
+    const maxScore = 21; // Maximum possible score in skrollrollr
 
     // Position lower on the board (center + half bar height down)
     const boardCenterY = slab.y + slab.h / 2;
@@ -345,13 +334,6 @@ export class Renderer {
   }
 
   public notifyScored(cx:number, cy:number, pts:number) {
-    if (pts === 5) {
-      console.log(`🎯 5-HOLE DEBUG - notifyScored called:`, {
-        cx, cy, pts,
-        isValidCoords: !isNaN(cx) && !isNaN(cy),
-        canvasSize: { w: this.canvas.width, h: this.canvas.height }
-      });
-    }
     this.addFloater(cx, cy, pts);
   }
 
@@ -482,12 +464,7 @@ export class Renderer {
     this.boardLighting.setBallsLeftColor(this.ballColor);
   }
 
-  /**
-   * 📩 SHOW ANIMATED MESSAGE - Public access to board lighting messages
-   */
-  public showAnimatedMessage(message: string) {
-    this.boardLighting.showAnimatedMessage(message);
-  }
+  // 🚫 LEGACY METHOD REMOVED - Use showPositionedMessage() instead
 
   /**
    * 🎯 SHOW POSITIONED MESSAGE - Public access to positioned message system
@@ -521,63 +498,51 @@ export class Renderer {
 
 
   private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
-    // Clear all lighting first
     this.clearBoardLighting();
 
-    // Only show lighting during skeech possibilities
-    if (isSkeechPossible && turnHits.length > 0) {
-      const uniqueHits = Array.from(new Set(turnHits)); // Get unique hit values
-      const neededHoles = [1, 3, 5].filter(value => !uniqueHits.includes(value));
+    if (!isSkeechPossible || turnHits.length === 0) {
+        return;
+    }
 
-      // Check special cases for rainbow effects
-      const onlyNeedWildcard = uniqueHits.length === 3 && wildcardHit === null;
-      const onlyNeedOneType = neededHoles.length === 1; // Only need 1s, 3s, or 5s
+    const skeechHoles = [1, 3, 5];
+    const uniqueSkeechHits = new Set(turnHits.filter(h => skeechHoles.includes(h)));
+    const numUniqueSkeechHits = uniqueSkeechHits.size;
 
-      if (onlyNeedWildcard) {
-        // Marquee effect - cycle through hit holes with rainbow
-        uniqueHits.forEach(hitValue => {
-          this.setHoleLighting(hitValue, 0.9, 'rainbow');
-          this.setZoneLighting(hitValue, 0.7, 'rainbow');
+    // --- Base Lighting ---
+    // Light up holes that have been hit with brightness based on progress
+    if (numUniqueSkeechHits > 0) {
+        let brightness = 0;
+        if (numUniqueSkeechHits === 1) brightness = 0.33;
+        if (numUniqueSkeechHits === 2) brightness = 0.66;
+        if (numUniqueSkeechHits === 3) brightness = 1.0;
+
+        uniqueSkeechHits.forEach(hitValue => {
+            this.setHoleLighting(hitValue, brightness, 'glow');
+            this.setZoneLighting(hitValue, brightness * 0.75, 'glow');
         });
-      } else if (onlyNeedOneType) {
-        // Rainbow effect for the single type we still need
-        const neededType = neededHoles[0];
-        this.setHoleLighting(neededType, 0.6, 'rainbow');
-        this.setZoneLighting(neededType, 0.4, 'rainbow');
+    }
 
-        // Progressive lighting for hit holes based on number of unique hits
-        const progressiveIntensity = uniqueHits.length === 1 ? 0.33 : 0.66; // 33% for 1 hit, 66% for 2 hits
-        uniqueHits.forEach(hitValue => {
-          this.setHoleLighting(hitValue, progressiveIntensity, 'glow');
-          this.setZoneLighting(hitValue, progressiveIntensity * 0.75, 'glow');
-        });
-
-        // Double hits get full brightness and fill
-        if (wildcardHit !== null) {
-          this.setHoleLighting(wildcardHit, 1.0, 'glow');
-          this.setZoneLighting(wildcardHit, 0.8, 'glow');
+    // --- Special Overlays for "One-Shot-Away" ---
+    // After 3rd ball, if you need one more type for a skeech
+    if (turnHits.length === 3 && numUniqueSkeechHits === 2) {
+        const neededHole = skeechHoles.find(h => !uniqueSkeechHits.has(h));
+        if (neededHole) {
+            // Set hit holes to 100% brightness (which will trigger flashlight)
+            uniqueSkeechHits.forEach(hitValue => {
+                this.setHoleLighting(hitValue, 1.0, 'glow');
+                this.setZoneLighting(hitValue, 0.8, 'glow');
+            });
+            // Set needed hole to rainbow
+            this.setHoleLighting(neededHole, 0.6, 'rainbow');
+            this.setZoneLighting(neededHole, 0.4, 'rainbow');
         }
-      } else {
-        // Normal skeech lighting with progressive intensity
-        const progressiveIntensity = uniqueHits.length === 1 ? 0.33 : uniqueHits.length === 2 ? 0.66 : 1.0;
-
-        // Light up holes that have been hit during this turn
-        uniqueHits.forEach(hitValue => {
-          this.setHoleLighting(hitValue, progressiveIntensity, 'glow');
-          this.setZoneLighting(hitValue, progressiveIntensity * 0.75, 'glow');
+    }
+    // If you have all 3 types, any of them will do for the 4th ball
+    else if (numUniqueSkeechHits === 3) {
+        uniqueSkeechHits.forEach(hitValue => {
+            this.setHoleLighting(hitValue, 1.0, 'rainbow'); // 1.0 intensity will trigger flashlight
+            this.setZoneLighting(hitValue, 0.7, 'rainbow');
         });
-
-        // Double hits get full brightness and fill
-        if (wildcardHit !== null) {
-          this.setHoleLighting(wildcardHit, 1.0, 'glow');
-          this.setZoneLighting(wildcardHit, 0.8, 'glow');
-        }
-
-        // Light up remaining holes needed for skeech with pulse effect
-        neededHoles.forEach(value => {
-          this.setHoleLighting(value, 0.4, 'pulse');
-        });
-      }
     }
   }
 
@@ -761,10 +726,17 @@ export class Renderer {
     return bottomBar;
   }
 
-  private toggleMenu(menuId: string) {
+  private toggleMenu(menuId: string, buttonElement?: HTMLElement) {
     const dropdown = document.getElementById(menuId);
     if (dropdown) {
-      dropdown.classList.toggle("visible");
+        const isVisible = dropdown.classList.toggle("visible");
+
+        if (isVisible && buttonElement) {
+            const btnRect = buttonElement.getBoundingClientRect();
+            dropdown.style.position = 'fixed';
+            dropdown.style.right = `${window.innerWidth - btnRect.right}px`;
+            dropdown.style.bottom = `${window.innerHeight - btnRect.top}px`;
+        }
     }
   }
 
@@ -848,14 +820,7 @@ export class Renderer {
     }
   }
 
-  private createSkeechTracker(playerIndex: number): HTMLDivElement {
-    const trackerContainer = document.createElement("div");
-    trackerContainer.id = `skeech-tracker-card-${playerIndex}`;
-    trackerContainer.className = "skeech-tracker-card hidden"; // Initially hidden via CSS
-
-    trackerContainer.innerHTML = RendererTemplates.skeechTracker();
-    return trackerContainer;
-  }
+  
 
   private createAbacusSection(playerId: string): HTMLDivElement {
     const abacusContainer = document.createElement("div");
@@ -961,7 +926,7 @@ export class Renderer {
     menuButton.textContent = "Menu";
     menuButton.className = "menu-btn";
     menuButton.style.marginTop = "auto"; // Push to bottom like Next Ball button
-    menuButton.onclick = () => this.toggleMenu('game-menu-dropdown');
+    menuButton.onclick = () => this.toggleMenu('game-menu-dropdown', menuButton);
     rightPanel.appendChild(menuButton);
 
     // Menu dropdown for the new menu button
@@ -1083,17 +1048,8 @@ export class Renderer {
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.up?.(p, performance.now());
 
-    // Get and show a message at the end of a roll
-    if (this.stats && this.gameState && this.currentUser && !this.isIntroActive) {
-        if (this.boardLighting.isMessageQueueEmpty()) {
-            if (Math.random() < 0.25) { // 25% chance per roll
-                const message = messageManager.getMessage(this.currentUser, this.gameState);
-                if (message) {
-                    this.boardLighting.showAnimatedMessage(message);
-                }
-            }
-        }
-    }
+    // 🚫 LEGACY MESSAGE SYSTEM REMOVED - Now using unified message manager in index.tsx
+    // All messages are handled through getMessageWithPriority() in the main game logic
   }
 
   // Runtime self-tests
@@ -1164,103 +1120,7 @@ export class Renderer {
         rightCard.classList.toggle('active-turn', currentPlayer === 1);
     }
 
-    // --- Update Skeech Trackers ---
-    // Show the CURRENT PLAYER's tracker under BOTH player HUDs in multiplayer
-    // This way both players can see the active player's skeech potential
-    for (let i = 0; i < 2; i++) {
-        const trackerCard = document.getElementById(`skeech-tracker-card-${i}`);
-        if (!trackerCard) continue;
-
-        const isCurrentPlayerTracker = (currentPlayer === i);
-        // Show tracker when skeech is possible and there are hits
-        // In solo: only show current player's tracker
-        // In multiplayer: show both trackers (so both players can see the skeech potential)
-        const players = playerCount ?? this.players; // Use passed playerCount or fallback to this.players
-        // Hide skeech tracker since we now have board lighting
-        const shouldBeVisible = false;
-
-
-        const isCurrentlyVisible = trackerCard.classList.contains('visible');
-
-        if (shouldBeVisible) {
-            trackerCard.classList.remove('hidden', 'hiding');
-            trackerCard.classList.add('visible');
-
-            const hits = turnHits;
-            const allHoles = trackerCard.querySelectorAll('.skeech-tracker-hole');
-            const tracker = trackerCard.querySelector('.skeech-tracker');
-
-            // Count total lit holes (including wildcard if present)
-            const requiredHits = [1, 3, 5].filter(val => hits.includes(val));
-            const totalLit = requiredHits.length + (wildcardHit ? 1 : 0);
-
-            // Clear all previous classes
-            allHoles.forEach(hole => {
-                hole.classList.remove('lit', 'dim', 'bright', 'blazing', 'next-up', 'wildcard');
-            });
-            tracker?.classList.remove('jackpot-ready');
-
-            // Apply progressive lighting - all lit holes have same brightness based on total progress
-            let brightnessLevel = 'dim';
-            if (totalLit >= 2) brightnessLevel = 'bright';
-            if (totalLit >= 3) brightnessLevel = 'blazing';
-
-            // Light up ALL holes of the same type when that value is hit (crossing off the requirement)
-            [1, 3, 5].forEach(val => {
-                const holesOfType = trackerCard.querySelectorAll(`.hole-${val}`);
-                const wasHit = hits.includes(val);
-
-                // If this hole value was hit, light up ALL holes of this type
-                if (wasHit) {
-                    holesOfType.forEach(hole => {
-                        hole.classList.add('lit', brightnessLevel);
-                    });
-                }
-            });
-
-            // Apply wildcard rainbow border to double-hit holes
-            if (wildcardHit !== null) {
-                const wildcardHoles = trackerCard.querySelectorAll(`.hole-${wildcardHit}`);
-                const hitCount = hits.filter(hit => hit === wildcardHit).length;
-
-                // Apply wildcard border to the second occurrence of the double-hit hole
-                if (hitCount >= 2 && wildcardHoles.length >= 2) {
-                    wildcardHoles[1].classList.add('wildcard');
-                }
-            }
-
-            // Only show spinning borders when 3 holes are lit (waiting for the 4th)
-            if (totalLit === 3) {
-                // Add jackpot-ready state for anticipation
-                tracker?.classList.add('jackpot-ready');
-
-                // Find which holes are still unlit and give them the spinning border
-                [1, 3, 5].forEach(val => {
-                    if (!hits.includes(val)) {
-                        const holesOfType = trackerCard.querySelectorAll(`.hole-${val}`);
-                        holesOfType.forEach(hole => {
-                            if (!hole.classList.contains('lit')) {
-                                hole.classList.add('next-up');
-                            }
-                        });
-                    }
-                });
-            }
-
-            if (isSkeechSuccess) {
-                trackerCard.classList.add('success');
-            }
-
-        } else if (isCurrentlyVisible) {
-            trackerCard.classList.remove('visible');
-            trackerCard.classList.add('hiding');
-            trackerCard.addEventListener('animationend', () => {
-                trackerCard.classList.add('hidden');
-                trackerCard.classList.remove('hiding', 'success');
-                trackerCard.querySelectorAll('.lit').forEach(el => el.classList.remove('lit'));
-            }, { once: true });
-        }
-    }
+    
 
     // --- Update Widgets ---
     if (this.currentUser) {
@@ -1516,8 +1376,8 @@ export class Renderer {
   /** Show lobby and hide the board grid */
   public showLobby(users: PresenceMeta[]) {
     // Defensive guard: Ensure lobby and board are mutually exclusive
-    console.log("showing lobby ");
-    console.trace();
+    //console.log("showing lobby ");
+    //console.trace();
     const root = document.getElementById('skeech-root');
     if (root) root.style.display = 'none';
 

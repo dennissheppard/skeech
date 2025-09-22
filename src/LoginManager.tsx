@@ -32,7 +32,7 @@ export class LoginManager {
             this.loginDlg.style.cssText = 'position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:1000';
             this.loginDlg.innerHTML = `
   <form id="loginForm" style="color:#fff;background:#111;padding:18px 20px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:280px;max-width:90vw">
-    <div style="font-weight:700;margin-bottom:8px;font-size:18px">Welcome to Skeech</div>
+    <div style="font-weight:700;margin-bottom:8px;font-size:18px">Welcome to skrollrollr</div>
     <div style="opacity:.85;font-size:13px;line-height:1.3;margin-bottom:10px">
       Roll the ball to make <strong>21</strong>!<br/>
       But don’t go over, or your score resets to <strong>15</strong>.

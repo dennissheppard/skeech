@@ -308,22 +308,6 @@ export class BoardLighting {
     return this.messageQueue.length === 0;
   }
 
-  public showAnimatedMessage(text: string, options?: any) {
-    const words = text.split(' ');
-    const startY = Math.random() * 0.2 + 0.4; // Random starting Y position between 0.4 and 0.6
-    const verticalSpacing = 0.05; // Space between words vertically
-
-    words.forEach((word, i) => {
-      setTimeout(() => {
-        const x = Math.random() * 0.4 + 0.3; // Random horizontal position between 0.3 and 0.7
-        const y = startY + (i * verticalSpacing); // Increment Y position for each word (downward)
-        this.showMessage(word, x, y, {
-          ...options,
-          duration: 1500, // Make each word stay for 1.5 seconds
-        });
-      }, i * 800); // Show each word 800ms after the previous one
-    });
-  }
 
   /**
    * 🎯 SHOW POSITIONED MESSAGE - Display message with full positioning control
@@ -336,7 +320,6 @@ export class BoardLighting {
       words = messageData.text; // Use the full array for time-based multi-part
     } else if (messageData.type === 'roll-feedback') {
       words = messageData.text; // Use the full array for roll-feedback messages
-      console.log(`🎯 ROLL-FEEDBACK: Using full text array: [${words.join(', ')}]`);
     } else {
       words = text.split(' '); // Split single text for regular messages
     }
@@ -398,7 +381,7 @@ export class BoardLighting {
       });
     } else if (mode === 'reading') {
       // READING MODE: Words appear left-to-right, then wrap to next line
-      // Perfect for natural text flow like "Keep calm" -> new line "play more" -> new line "skeech!"
+      // Perfect for natural text flow like "Keep calm" -> new line "play more" -> new line "skrollrollr!"
       const wordsPerLine = positioning.wordsPerLine || 2; // Configurable words per line
       const horizontalSpacing = positioning.horizontalSpacing || 0.15; // Space between words on same line
       const lineSpacing = positioning.lineSpacing || verticalSpacing; // Space between lines
@@ -424,33 +407,28 @@ export class BoardLighting {
       // ROLL-ZONES MODE: Dedicated zones for immediate roll feedback
       // Used by roll-feedback type messages for consistent player feedback locations
       if (messageData.type === 'roll-feedback') {
+        // 🎯 FINAL CHEVRON POSITIONING - Tuned to match actual chevrons
+        (window as any).CHEVRON_DEBUG = (window as any).CHEVRON_DEBUG || {
+          leftX: 0.25,
+          leftY: 0.265,
+          rightX: 0.75,
+          rightY: 0.265,
+          leftRotation: 0.555,
+          rightRotation: -0.555,
+          verticalSpacing: 0.05,
+          showGuides: false  // Set to true to show debug guides again
+        };
+
         // Define feedback zone positions
         const leftZone = { x: 0.18, y: 0.02 };    // Upper left corner
         const rightZone = { x: 0.82, y: 0.02 };   // Upper right corner
-        const chevronLeft = { x: 0.25, y: 0.35 }; // Along left chevron
-        const chevronRight = { x: 0.75, y: 0.35 }; // Along right chevron
+        const chevronLeft = { x: (window as any).CHEVRON_DEBUG.leftX, y: (window as any).CHEVRON_DEBUG.leftY };
+        const chevronRight = { x: (window as any).CHEVRON_DEBUG.rightX, y: (window as any).CHEVRON_DEBUG.rightY };
 
-        // Auto-split words for dual-zone display (e.g., "SLOW DOWN")
-        if (words.length === 2) {
-          // Two words: first goes left, second goes right
-          console.log(`🎯 ROLL-ZONES: Showing "${words[0]}" at left (${leftZone.x}, ${leftZone.y})`);
-          this.showMessage(words[0], leftZone.x, leftZone.y, {
-            duration,
-            fontSize,
-            color,
-            effect
-          });
-          console.log(`🎯 ROLL-ZONES: Showing "${words[1]}" at right (${rightZone.x}, ${rightZone.y})`);
-          this.showMessage(words[1], rightZone.x, rightZone.y, {
-            duration,
-            fontSize,
-            color,
-            effect
-          });
-        } else if (words.length === 1) {
-          // Single word: use specified zone or default to left
-          const zone = messageData.rollFeedback?.zone || 'left';
-          let zonePos;
+        // Check if a specific zone is requested first
+        if (messageData.rollFeedback?.zone) {
+          const zone = messageData.rollFeedback.zone;
+          let zonePos: { x: number; y: number };
 
           switch (zone) {
             case 'right':
@@ -467,15 +445,57 @@ export class BoardLighting {
               zonePos = leftZone;
           }
 
-          // Add rotation for chevron zones
-          const rotation = zone === 'chevron-left' ? -Math.PI / 8 : zone === 'chevron-right' ? Math.PI / 8 : undefined;
+          // Add rotation for chevron zones (using debug values)
+          const rotation = zone === 'chevron-left' ? (window as any).CHEVRON_DEBUG.leftRotation :
+                          zone === 'chevron-right' ? (window as any).CHEVRON_DEBUG.rightRotation : undefined;
 
-          this.showMessage(words[0], zonePos.x, zonePos.y, {
+
+          // Special handling for two-word chevron messages: first word on left chevron, second on right
+          if (words.length === 2 && (zone === 'chevron-left' || zone === 'chevron-right')) {
+
+            // First word on left chevron
+            this.showMessage(words[0], chevronLeft.x, chevronLeft.y, {
+              duration,
+              fontSize,
+              color,
+              effect,
+              rotation: (window as any).CHEVRON_DEBUG.leftRotation
+            });
+
+            // Second word on right chevron
+            this.showMessage(words[1], chevronRight.x, chevronRight.y, {
+              duration,
+              fontSize,
+              color,
+              effect,
+              rotation: (window as any).CHEVRON_DEBUG.rightRotation
+            });
+          } else {
+            // Single word or 3+ words: show all in the specified zone (stacked vertically if multiple)
+            words.forEach((word, i) => {
+              this.showMessage(word, zonePos.x, zonePos.y + (i * (window as any).CHEVRON_DEBUG.verticalSpacing), {
+                duration,
+                fontSize,
+                color,
+                effect,
+                rotation
+              });
+            });
+          }
+
+        } else if (words.length === 2) {
+          // Auto-split words for dual-zone display (e.g., "SLOW DOWN") only if no specific zone requested
+          this.showMessage(words[0], leftZone.x, leftZone.y, {
             duration,
             fontSize,
             color,
-            effect,
-            rotation
+            effect
+          });
+          this.showMessage(words[1], rightZone.x, rightZone.y, {
+            duration,
+            fontSize,
+            color,
+            effect
           });
         } else {
           // 3+ words: distribute across zones
@@ -545,7 +565,6 @@ export class BoardLighting {
       duration: duration
     });
 
-    // AI name suggestions: "ROBO ROLLER", "STEEL SKEECH", "CHROME CHAMPION", "DIGI DYNAMO"
     this.showMessage(aiName.toUpperCase(), 0.5, 0.65, {
       fontSize: 22,
       color: 'blue',
@@ -766,6 +785,12 @@ export class BoardLighting {
     ctx.fillStyle = '#140f0b';
     ctx.fill();
 
+    // Draw hole interior (black background)
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fillStyle = '#000';
+    ctx.fill();
+
     // Draw lighting glow if active
     if (lighting && lighting.intensity > 0) {
       ctx.save();
@@ -776,38 +801,17 @@ export class BoardLighting {
       let pulseIntensity = 1;
 
       if (lighting.effect === 'pulse') {
-        // 🔵 PULSE EFFECT CUSTOMIZATION
-        // Speed: 0.008 = slow pulse, 0.02 = fast pulse
-        // Range: 0.7 to 1.0 brightness (0.7 + 0.3 * sin)
         pulseIntensity = 0.7 + 0.3 * Math.sin(now * 0.008);
       } else if (lighting.effect === 'rainbow') {
-        // 🌈 RAINBOW MARQUEE EFFECT CUSTOMIZATION
-
-        // Marquee travel speed: how fast the "wave" of brightness moves
-        // 0.05 = very slow, 0.2 = normal, 0.5 = fast, 1.0 = very fast
         const marqueeSpeed = 0.2;
-
-        // Phase offsets create staggered timing between hole types
-        // Adjust these to change the wave pattern (0 to 6.28)
         const phaseOffset = pts === 1 ? 0 : pts === 3 ? 2.1 : 4.2;
         const marqueeCycle = (now * marqueeSpeed + phaseOffset) % (Math.PI * 2);
-
-        // Brightness wave: 0.3 minimum + 0.7 maximum intensity
-        // Adjust these ranges: (0.1 + 0.9) = higher contrast, (0.5 + 0.5) = subtle
         const marqueeIntensity = 0.3 + 0.7 * Math.max(0, Math.sin(marqueeCycle));
-
-        // 🍺 HOLE COLOR CUSTOMIZATION - GRUNGY BAR AESTHETIC
-
-        // STYLE OPTIONS:
-        // Option 1 - Grungy amber holes (like old bar machines)
-        const hue = 35;          // 35 = amber, 45 = orange, 25 = red-orange
-        const saturation = 50;   // 50% = muted, 80% = more vivid
-        const lightness = 45;    // 45% = dim, 60% = brighter
-
-        // Option 2 - Slow rainbow (uncomment to use instead)
-        // const hue = (now * 0.1) % 360;  // Very slow color change
-        // const saturation = 40;   // Muted colors
-        // const lightness = 35;    // Dim
+        
+        // Use time-based hue for rainbow effect
+        const hue = (now * 0.1) % 360;
+        const saturation = 80;
+        const lightness = 60;
 
         glowColor = `hsl(${hue}, ${saturation}%, ${lightness}%)`;
         pulseIntensity = marqueeIntensity;
@@ -816,12 +820,10 @@ export class BoardLighting {
       // Create radial gradient for glow
       const gradient = ctx.createRadialGradient(cx, cy, r, cx, cy, r + 15);
       if (lighting.effect === 'rainbow') {
-        // For rainbow effect, use the colored gradient - just use the HSL color directly
         gradient.addColorStop(0, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * pulseIntensity * 0.8})`));
         gradient.addColorStop(0.5, glowColor.replace('hsl', 'hsla').replace(')', `, ${alpha * pulseIntensity * 0.3})`));
         gradient.addColorStop(1, glowColor.replace('hsl', 'hsla').replace(')', `, 0)`));
       } else {
-        // White glow for normal effects
         const baseIntensity = alpha * pulseIntensity;
         gradient.addColorStop(0, `rgba(255, 255, 255, ${baseIntensity * 0.9})`);
         gradient.addColorStop(0.5, `rgba(255, 255, 255, ${baseIntensity * 0.4})`);
@@ -833,30 +835,39 @@ export class BoardLighting {
       ctx.arc(cx, cy, r + 15, 0, Math.PI * 2);
       ctx.fill();
 
-      // For high intensity glow (double hits), fill the hole interior with bright white
-      if (lighting.effect === 'glow' && lighting.intensity >= 1.0) {
+      // "Flashlight" effect: fill the hole interior if intensity is high
+      if (lighting.intensity >= 1.0) {
         ctx.fillStyle = `rgba(255, 255, 255, 0.6)`;
         ctx.beginPath();
         ctx.arc(cx, cy, r - 2, 0, Math.PI * 2); // Slightly smaller to leave black rim
         ctx.fill();
       }
 
-      // Draw bright rim
-      ctx.strokeStyle = lighting.effect === 'rainbow' ? glowColor : '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = alpha * pulseIntensity;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r + 1, 0, Math.PI * 2);
-      ctx.stroke();
+      // Draw bright rim / rainbow pinwheel border
+      if (lighting.effect === 'rainbow') {
+          ctx.lineWidth = 3; // Thicker border for the pinwheel
+          const segmentCount = 18;
+          const rotation = (now / 500) * Math.PI; // Spin speed
+          for (let i = 0; i < segmentCount; i++) {
+              const startAngle = rotation + (i / segmentCount) * Math.PI * 2;
+              const endAngle = rotation + ((i + 1) / segmentCount) * Math.PI * 2;
+              const hue = ((now / 10) + (i / segmentCount) * 360) % 360;
+              ctx.strokeStyle = `hsl(${hue}, 100%, 70%)`;
+              ctx.beginPath();
+              ctx.arc(cx, cy, r + 1.5, startAngle, endAngle);
+              ctx.stroke();
+          }
+      } else {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.globalAlpha = alpha * pulseIntensity;
+          ctx.beginPath();
+          ctx.arc(cx, cy, r + 1, 0, Math.PI * 2);
+          ctx.stroke();
+      }
 
       ctx.restore();
     }
-
-    // Draw hole interior
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fillStyle = '#000';
-    ctx.fill();
   }
 
   /**
@@ -1038,6 +1049,87 @@ export class BoardLighting {
   }
 
   /**
+   * 🔧 DRAW DEBUG CHEVRON GUIDES - Temporary positioning helpers
+   */
+  private drawChevronDebugGuides(ctx: CanvasRenderingContext2D, boardRect: { x: number; y: number; w: number; h: number }) {
+    // Only draw if debug mode is enabled
+    if (!(window as any).CHEVRON_DEBUG?.showGuides) return;
+
+    const debug = (window as any).CHEVRON_DEBUG;
+
+    ctx.save();
+
+    // Calculate positions
+    const leftX = boardRect.x + debug.leftX * boardRect.w;
+    const leftY = boardRect.y + debug.leftY * boardRect.h;
+    const rightX = boardRect.x + debug.rightX * boardRect.w;
+    const rightY = boardRect.y + debug.rightY * boardRect.h;
+
+    // Set up font for debug text
+    ctx.font = `bold 24px 'Arial Black', Arial, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Draw left chevron guide
+    ctx.save();
+    ctx.translate(leftX, leftY);
+    ctx.rotate(debug.leftRotation);
+
+    // Glow effect for visibility
+    ctx.shadowColor = 'hsl(120, 80%, 60%)';
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = 'hsl(120, 80%, 60%)';
+    ctx.fillText('LEFT', 0, 0);
+
+    // Bright center
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'hsl(120, 80%, 90%)';
+    ctx.fillText('LEFT', 0, 0);
+
+    ctx.restore();
+
+    // Draw right chevron guide
+    ctx.save();
+    ctx.translate(rightX, rightY);
+    ctx.rotate(debug.rightRotation);
+
+    // Glow effect for visibility
+    ctx.shadowColor = 'hsl(0, 80%, 60%)';
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = 'hsl(0, 80%, 60%)';
+    ctx.fillText('RIGHT', 0, 0);
+
+    // Bright center
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'hsl(0, 80%, 90%)';
+    ctx.fillText('RIGHT', 0, 0);
+
+    ctx.restore();
+
+    // Draw positioning crosshairs
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+    ctx.lineWidth = 1;
+
+    // Left crosshair
+    ctx.beginPath();
+    ctx.moveTo(leftX - 10, leftY);
+    ctx.lineTo(leftX + 10, leftY);
+    ctx.moveTo(leftX, leftY - 10);
+    ctx.lineTo(leftX, leftY + 10);
+    ctx.stroke();
+
+    // Right crosshair
+    ctx.beginPath();
+    ctx.moveTo(rightX - 10, rightY);
+    ctx.lineTo(rightX + 10, rightY);
+    ctx.moveTo(rightX, rightY - 10);
+    ctx.lineTo(rightX, rightY + 10);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  /**
    * 🔤 DRAW PINBALL MESSAGES - Render all active text with glow effects
    */
   drawMessages(ctx: CanvasRenderingContext2D, boardRect: { x: number; y: number; w: number; h: number }) {
@@ -1056,10 +1148,6 @@ export class BoardLighting {
       const x = msg.x <= 1 ? boardRect.x + msg.x * boardRect.w : msg.x;
       const y = msg.y <= 1 ? boardRect.y + msg.y * boardRect.h : msg.y;
 
-      // Debug logging for roll-feedback messages
-      if (msg.lines.some(line => line.includes('SLOW') || line.includes('DOWN'))) {
-        console.log(`🎯 RENDERING: "${msg.lines[0]}" at (${x.toFixed(1)}, ${y.toFixed(1)}) - boardRect: ${boardRect.x}, ${boardRect.y}, ${boardRect.w}x${boardRect.h}`);
-      }
 
       // Calculate alpha based on effect
       let alpha = msg.intensity;
@@ -1129,6 +1217,9 @@ export class BoardLighting {
 
       ctx.restore();
     });
+
+    // 🔧 Draw debug guides for chevron positioning
+    this.drawChevronDebugGuides(ctx, boardRect);
   }
 
   /**

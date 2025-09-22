@@ -7,6 +7,11 @@ export interface GameState {
     lastScore?: number;
     isTurnStart?: boolean;
     retributionFailed?: boolean;
+    almostSkeech?: boolean;
+    skeechAchieved?: boolean;
+    skeechLeadsToRetribution?: boolean;
+    skeechTiesSuddenDeath?: boolean;
+    skeechEndsSuddenDeath?: boolean;
 }
 
 export interface Message {
@@ -119,6 +124,21 @@ class MessageManager {
             if (m.trigger === 'retribution_failed' && gameState.retributionFailed) {
                 return true;
             }
+            if (m.trigger === 'almostSkeech' && gameState.almostSkeech) {
+                return true;
+            }
+            if (m.trigger === 'skeechAchieved' && gameState.skeechAchieved) {
+                return true;
+            }
+            if (m.trigger === 'skeechLeadsToRetribution' && gameState.skeechLeadsToRetribution) {
+                return true;
+            }
+            if (m.trigger === 'skeechTiesSuddenDeath' && gameState.skeechTiesSuddenDeath) {
+                return true;
+            }
+            if (m.trigger === 'skeechEndsSuddenDeath' && gameState.skeechEndsSuddenDeath) {
+                return true;
+            }
             return false;
         });
 
@@ -216,6 +236,21 @@ class MessageManager {
             if (m.trigger === 'retribution_failed' && gameState.retributionFailed) {
                 return true;
             }
+            if (m.trigger === 'almostSkeech' && gameState.almostSkeech) {
+                return true;
+            }
+            if (m.trigger === 'skeechAchieved' && gameState.skeechAchieved) {
+                return true;
+            }
+            if (m.trigger === 'skeechLeadsToRetribution' && gameState.skeechLeadsToRetribution) {
+                return true;
+            }
+            if (m.trigger === 'skeechTiesSuddenDeath' && gameState.skeechTiesSuddenDeath) {
+                return true;
+            }
+            if (m.trigger === 'skeechEndsSuddenDeath' && gameState.skeechEndsSuddenDeath) {
+                return true;
+            }
             return false;
         });
 
@@ -280,43 +315,53 @@ class MessageManager {
     public getMessageWithPriority(stats: IUser, gameState: GameState): { text: string; message: Message } | null {
         const now = performance.now();
 
-        // Check if current message is still active
-        if (now < this.currentMessageEndTime && this.currentMessagePriority >= 0) {
-            // Continue roll-based multi-part sequence if active (time-based handled by BoardLighting)
-            if (this.multipartMessageState) {
-                const message = this.messages.find(m => m.id === this.multipartMessageState!.messageId);
-                if (message && !message.positioning?.delay) {
-                    // Roll-based multi-part - show next part on this call
-                    const nextPart = this.multipartMessageState.part;
-                    if (nextPart < message.text.length) {
-                        this.multipartMessageState.part++;
-                        return { text: message.text[nextPart], message };
-                    } else {
-                        this.multipartMessageState = null;
-                        this.currentMessagePriority = -1;
-                    }
+        // Continue roll-based multi-part sequence if active (time-based handled by BoardLighting)
+        if (this.multipartMessageState && now < this.currentMessageEndTime && this.currentMessagePriority >= 0) {
+            const message = this.messages.find(m => m.id === this.multipartMessageState!.messageId);
+            if (message && !message.positioning?.delay) {
+                // Roll-based multi-part - show next part on this call
+                const nextPart = this.multipartMessageState.part;
+                if (nextPart < message.text.length) {
+                    this.multipartMessageState.part++;
+                    return { text: message.text[nextPart], message };
+                } else {
+                    this.multipartMessageState = null;
+                    this.currentMessagePriority = -1;
                 }
             }
-            return null; // Current message still active
         }
 
         // Find triggered messages
         const triggeredMessages = this.messages.filter(m => this.isTriggered(m, gameState));
 
-        // Get the highest priority triggered message
+
+        // Get the highest priority triggered messages (with random selection for same priority)
         let bestMessage: Message | null = null;
         let bestText: string | null = null;
+        let highestPriority = -1;
+        let candidatesAtHighestPriority: Message[] = [];
+
 
         for (const message of triggeredMessages) {
             const priority = this.getMessagePriority(message);
 
             // Only consider if priority is higher than current or current has expired
             if (priority > this.currentMessagePriority || now >= this.currentMessageEndTime) {
-                if (!bestMessage || priority > this.getMessagePriority(bestMessage)) {
-                    bestMessage = message;
-                    bestText = message.text[0];
+                if (priority > highestPriority) {
+                    // Found a higher priority message, reset candidates
+                    highestPriority = priority;
+                    candidatesAtHighestPriority = [message];
+                } else if (priority === highestPriority) {
+                    // Same priority, add to candidates for random selection
+                    candidatesAtHighestPriority.push(message);
                 }
             }
+        }
+
+        // Randomly select from the highest priority candidates
+        if (candidatesAtHighestPriority.length > 0) {
+            bestMessage = candidatesAtHighestPriority[Math.floor(Math.random() * candidatesAtHighestPriority.length)];
+            bestText = bestMessage.text[0];
         }
 
         // Try story messages first (between triggered and random)
@@ -340,17 +385,21 @@ class MessageManager {
 
             if (shouldShowRandom) {
                 const availableMessages = this.getAvailableRandomMessages(stats);
+
                 if (availableMessages.length > 0) {
                     const randomMessage = availableMessages[Math.floor(Math.random() * availableMessages.length)];
                     const randomPriority = this.getMessagePriority(randomMessage);
+
 
                     // Only show random message if slot is available
                     if (this.isMessageSlotAvailable(randomPriority)) {
                         bestMessage = randomMessage;
                         bestText = randomMessage.text[0];
                         this.lastRandomMessageTime = now; // Track timing
+                    } else {
                     }
                 }
+            } else {
             }
         }
 
@@ -382,6 +431,7 @@ class MessageManager {
     private isTriggered(message: Message, gameState: GameState): boolean {
         if (!message.trigger) return false;
 
+
         if (message.trigger === 'consecutiveDitches' && gameState.consecutiveDitches >= message.triggerValue) {
             return true;
         }
@@ -406,6 +456,21 @@ class MessageManager {
         if (message.trigger === 'retribution_failed' && gameState.retributionFailed) {
             return true;
         }
+        if (message.trigger === 'almostSkeech' && gameState.almostSkeech) {
+            return true;
+        }
+        if (message.trigger === 'skeechAchieved' && gameState.skeechAchieved) {
+            return true;
+        }
+        if (message.trigger === 'skeechLeadsToRetribution' && gameState.skeechLeadsToRetribution) {
+            return true;
+        }
+        if (message.trigger === 'skeechTiesSuddenDeath' && gameState.skeechTiesSuddenDeath) {
+            return true;
+        }
+        if (message.trigger === 'skeechEndsSuddenDeath' && gameState.skeechEndsSuddenDeath) {
+            return true;
+        }
         return false;
     }
 
@@ -416,6 +481,21 @@ class MessageManager {
         }
 
         // Auto-assign priorities based on trigger type
+        if (message.trigger === 'skeechAchieved') {
+            return 10; // Critical: Skeech achievement (highest priority!)
+        }
+        if (message.trigger === 'skeechLeadsToRetribution') {
+            return 11; // CRITICAL: Skeech-to-retribution transition (INTERRUPTS EVERYTHING!)
+        }
+        if (message.trigger === 'skeechTiesSuddenDeath') {
+            return 11; // CRITICAL: Skeech ties game to sudden death (INTERRUPTS EVERYTHING!)
+        }
+        if (message.trigger === 'skeechEndsSuddenDeath') {
+            return 11; // CRITICAL: Skeech ends sudden death game (INTERRUPTS EVERYTHING!)
+        }
+        if (message.trigger === 'almostSkeech') {
+            return 6; // Achievement notifications: Skeech is possible!
+        }
         if (message.trigger === 'score_5_points' || message.trigger === 'score_3_points' || message.trigger === 'score_1_point') {
             return 10; // Critical: Score feedback
         }

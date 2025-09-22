@@ -52,6 +52,74 @@
       "trigger": "almostSkeech"
     },
     {
+      "id": "skeech_possible_smell",
+      "text": ["I", "SMELL", "A", "SKEECH!"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.06,
+        "delay": 400,
+        "duration": 2400,
+        "color": "green",
+        "fontSize": 28,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_possible_any_hole",
+      "text": ["ANY", "HOLE", "WILL", "DO!"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.28,
+        "verticalSpacing": 0.05,
+        "delay": 350,
+        "duration": 2200,
+        "color": "amber",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "skeech_possible_do_it",
+      "text": ["FINISH", "IT!"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.32,
+        "verticalSpacing": 0.07,
+        "delay": 500,
+        "duration": 1800,
+        "color": "blue",
+        "fontSize": 26,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_possible_glory",
+      "text": ["GLORY", "AWAITS"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.30,
+        "verticalSpacing": 0.06,
+        "delay": 450,
+        "duration": 2000,
+        "color": "green",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
       "id": "nice_roll",
       "text": ["Nice roll!"],
       "type": "general"
@@ -94,20 +162,19 @@
     },
     {
       "id": "easy_there_velocity",
-      "text": ["EASY THERE"],
-      "type": "general",
+      "text": ["EASY", "THERE"],
+      "type": "roll-feedback",
       "trigger": "medium_velocity",
       "triggerValue": -350,
+      "rollFeedback": {
+        "zone": "chevron-left"
+      },
       "positioning": {
-        "mode": "staggered",
-        "startX": 0.5,
-        "startY": 0.45,
-        "verticalSpacing": 0.06,
-        "delay": 400,
-        "duration": 1600,
-        "color": "orange",
-        "fontSize": 24,
-        "effect": "glow"
+        "mode": "roll-zones",
+        "color": "blue",
+        "fontSize": 18,
+        "effect": "pulse",
+        "duration": 2000
       }
     },
     {
@@ -125,16 +192,32 @@
     },
     {
       "id": "bullseye_score",
-      "text": ["BULLSEYE!"],
+      "text": ["BULLS", "EYE!"],
       "type": "roll-feedback",
       "trigger": "score_5_points",
       "rollFeedback": {
-        "zone": "right"
+        "zone": "chevron-left"
       },
       "positioning": {
         "mode": "roll-zones",
         "color": "green",
         "fontSize": 26,
+        "effect": "pulse",
+        "duration": 2000
+      }
+    },
+    {
+      "id": "nail_score",
+      "text": ["Nailed", "It!"],
+      "type": "roll-feedback",
+      "trigger": "score_5_points",
+      "rollFeedback": {
+        "zone": "chevron-left"
+      },
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "green",
+        "fontSize": 24,
         "effect": "pulse",
         "duration": 2000
       }
@@ -164,10 +247,10 @@
       "positioning": {
         "mode": "staggered",
         "startX": 0.5,
-        "startY": 0.3,
+        "startY": 0.35,
         "verticalSpacing": 0.07,
-        "delay": 480,
-        "duration": 1600,
+        "delay": 380,
+        "duration": 1000,
         "color": "blue",
         "fontSize": 26,
         "effect": "glow"
@@ -259,7 +342,7 @@
 
     {
       "id": "score1_chip",
-      "text": ["CHIP"],
+      "text": ["and 1"],
       "type": "general",
       "trigger": "score_1_point",
       "positioning": {
@@ -279,8 +362,8 @@
       "trigger": "score_3_points",
       "positioning": {
         "mode": "fixed",
-        "startX": 0.8,
-        "startY": 0.22,
+        "startX": 0.6,
+        "startY": 0.38,
         "color": "green",
         "fontSize": 22,
         "effect": "glow",
@@ -288,12 +371,28 @@
       }
     },
     {
+      "id": "score3_for_three",
+      "text": ["FOR THREE!"],
+      "type": "roll-feedback",
+      "trigger": "score_3_points",
+      "positioning": {
+        "mode": "roll-zones",
+        "duration": 2200,
+        "color": "blue",
+        "fontSize": 24,
+        "effect":"glow"
+      }
+    },
+    {
       "id": "score5_wow",
       "text": ["WOW!"],
-      "type": "general",
+      "type": "roll-feedback",
       "trigger": "score_5_points",
+      "rollFeedback": {
+        "zone": "left"
+      },
       "positioning": {
-        "mode": "fixed",
+        "mode": "roll-zones",
         "startX": 0.1,
         "startY": 0.10,
         "color": "green",
@@ -305,10 +404,13 @@
     {
       "id": "score5_the_perfect_drop",
       "text": ["PERFECT", "DROP"],
-      "type": "multi-part",
+      "type": "roll-feedback",
       "trigger": "score_5_points",
+      "rollFeedback": {
+        "zone": "chevron-left"
+      },
       "positioning": {
-        "mode": "staggered",
+        "mode": "roll-zones",
         "startX": 0.5,
         "startY": 0.18,
         "verticalSpacing": 0.06,
@@ -643,7 +745,7 @@
       "positioning": {
         "mode": "staggered",
         "startX": 0.52,
-        "startY": 0.26,
+        "startY": 0.36,
         "verticalSpacing": 0.06,
         "delay": 520,
         "duration": 1800,
@@ -654,16 +756,16 @@
     },
     {
       "id": "enc_halfway",
-      "text": ["HALFWAY", "THERE"],
+      "text": ["Are", "we", "there", "yet?"],
       "type": "multi-part",
       "progression": { "minRolls": 40 },
       "positioning": {
         "mode": "staggered",
         "startX": 0.5,
-        "startY": 0.28,
-        "verticalSpacing": 0.05,
+        "startY": 0.32,
+        "verticalSpacing": 0.04,
         "delay": 480,
-        "duration": 1600,
+        "duration": 1000,
         "color": "blue",
         "fontSize": 22,
         "effect": "fade"
@@ -680,11 +782,11 @@
         "mode": "staggered",
         "startX": 0.48,
         "startY": 0.36,
-        "verticalSpacing": 0.05,
+        "verticalSpacing": 0.06,
         "delay": 520,
-        "duration": 2200,
+        "duration": 1200,
         "color": "blue",
-        "fontSize": 20,
+        "fontSize": 22,
         "effect": "glow"
       }
     },
@@ -706,9 +808,9 @@
       }
     },
 
-    { "id": "rand_ggez", "text": ["gg ez"], "type": "general", "progression": { "minGames": 10 } },
     { "id": "rand_lfg", "text": ["LFG"], "type": "general" },    
     { "id": "rand_who_needs_sleep", "text": ["who needs sleep?"], "type": "general" },
+    { "id": "rand_social_media", "text": ["skrolling > social media"], "type": "general" },
     { "id": "rand_rim_gremlin", "text": ["rim gremlin is watching"], "type": "general" },
     { "id": "rand_rim_gremlin_friend", "text": ["rim gremlin is your pal"], "type": "general" },
     { "id": "rand_peach_love", "text": ["peace. love. skrollrollr."], "type": "general" },
@@ -740,7 +842,90 @@
     { "id": "rand_aim_low_roll_long", "text": ["aim low, roll long"], "type": "general" },
     { "id": "rand_may_the_force", "text": ["may the skroll be with you"], "type": "general" },
 
-    
+
+    {
+      "id": "skeech_achieved_celebration",
+      "text": ["SKEECH!"],
+      "type": "roll-feedback",
+      "trigger": "skeechAchieved",
+      "rollFeedback": {
+        "zone": "left"
+      },
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "green",
+        "fontSize": 36,
+        "effect": "pulse",
+        "duration": 3000
+      }
+    },
+    {
+      "id": "skeech_achieved_legendary",
+      "text": ["LEGENDARY!"],
+      "type": "general",
+      "trigger": "skeechAchieved",
+      "positioning": {
+        "mode": "fixed",
+        "startX": 0.5,
+        "startY": 0.4,
+        "color": "green",
+        "fontSize": 32,
+        "effect": "pulse",
+        "duration": 3500
+      }
+    },
+    {
+      "id": "skeech_achieved_perfect",
+      "text": ["PERFECT", "SKEECH!"],
+      "type": "roll-feedback",
+      "trigger": "skeechAchieved",
+      "rollFeedback": {
+        "zone": "chevron-left"
+      },
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "green",
+        "fontSize": 28,
+        "effect": "pulse",
+        "duration": 3000
+      }
+    },
+    {
+      "id": "skeech_achieved_master",
+      "text": ["SKEECH", "MASTER!"],
+      "type": "multi-part",
+      "trigger": "skeechAchieved",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.08,
+        "delay": 600,
+        "duration": 3500,
+        "color": "green",
+        "fontSize": 32,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_achieved_impossible",
+      "text": ["THE", "IMPOSSIBLE", "ACHIEVED!"],
+      "type": "multi-part",
+      "trigger": "skeechAchieved",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.22,
+        "verticalSpacing": 0.06,
+        "delay": 450,
+        "duration": 3500,
+        "color": "green",
+        "fontSize": 26,
+        "effect": "glow"
+      }
+    },
+
+
     {
       "id": "fact_21_rule",
       "text": ["Roll to 21.", "Go over?", "Back to 15."],
@@ -773,6 +958,219 @@
         "color": "blue",
         "fontSize": 20,
         "effect": "fade"
+      }
+    },
+
+    {
+      "id": "skeech_to_retribution_but_wait",
+      "text": ["SKEECH!", "BUT", "WAIT..."],
+      "type": "multi-part",
+      "trigger": "skeechLeadsToRetribution",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.3,
+        "verticalSpacing": 0.08,
+        "delay": 800,
+        "duration": 2800,
+        "color": "green",
+        "fontSize": 30,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_to_retribution_fight_back",
+      "text": ["SKEECH!", "BUT", "THEY", "FIGHT", "BACK!"],
+      "type": "multi-part",
+      "trigger": "skeechLeadsToRetribution",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.06,
+        "delay": 600,
+        "duration": 3200,
+        "color": "amber",
+        "fontSize": 26,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "skeech_to_retribution_not_over",
+      "text": ["PERFECT!", "BUT", "IT'S", "NOT", "OVER!"],
+      "type": "multi-part",
+      "trigger": "skeechLeadsToRetribution",
+      "positioning": {
+        "mode": "reading",
+        "startX": 0.5,
+        "startY": 0.35,
+        "wordsPerLine": 2,
+        "horizontalSpacing": 0.12,
+        "lineSpacing": 0.08,
+        "delay": 700,
+        "duration": 3000,
+        "color": "red",
+        "fontSize": 28,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_to_retribution_vengeance",
+      "text": ["LEGENDARY!", "VENGEANCE", "AWAITS!"],
+      "type": "multi-part",
+      "trigger": "skeechLeadsToRetribution",
+      "positioning": {
+        "mode": "reverse-stagger",
+        "startX": 0.5,
+        "startY": 0.65,
+        "verticalSpacing": 0.07,
+        "delay": 750,
+        "duration": 2600,
+        "color": "orange",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+
+    {
+      "id": "skeech_ties_sudden_death_epic",
+      "text": ["SKEECH!", "TIED!", "SUDDEN", "DEATH!"],
+      "type": "multi-part",
+      "trigger": "skeechTiesSuddenDeath",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.08,
+        "delay": 700,
+        "duration": 3200,
+        "color": "red",
+        "fontSize": 32,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_ties_sudden_death_incredible",
+      "text": ["INCREDIBLE!", "ALL", "TIED", "UP!"],
+      "type": "multi-part",
+      "trigger": "skeechTiesSuddenDeath",
+      "positioning": {
+        "mode": "reading",
+        "startX": 0.5,
+        "startY": 0.35,
+        "wordsPerLine": 2,
+        "horizontalSpacing": 0.12,
+        "lineSpacing": 0.08,
+        "delay": 650,
+        "duration": 2800,
+        "color": "orange",
+        "fontSize": 28,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "skeech_ties_sudden_death_unbelievable",
+      "text": ["UNBELIEVABLE!", "OVERTIME!"],
+      "type": "multi-part",
+      "trigger": "skeechTiesSuddenDeath",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.3,
+        "verticalSpacing": 0.1,
+        "delay": 800,
+        "duration": 2600,
+        "color": "amber",
+        "fontSize": 30,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_ties_sudden_death_dramatic",
+      "text": ["SKEECH!", "EVERYTHING", "ON", "THE", "LINE!"],
+      "type": "multi-part",
+      "trigger": "skeechTiesSuddenDeath",
+      "positioning": {
+        "mode": "reverse-stagger",
+        "startX": 0.5,
+        "startY": 0.7,
+        "verticalSpacing": 0.06,
+        "delay": 600,
+        "duration": 3000,
+        "color": "red",
+        "fontSize": 26,
+        "effect": "glow"
+      }
+    },
+
+    {
+      "id": "skeech_ends_sudden_death_victory",
+      "text": ["SKEECH!", "VICTORY!", "GAME", "OVER!"],
+      "type": "multi-part",
+      "trigger": "skeechEndsSuddenDeath",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.2,
+        "verticalSpacing": 0.09,
+        "delay": 750,
+        "duration": 3500,
+        "color": "green",
+        "fontSize": 34,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_ends_sudden_death_champion",
+      "text": ["CHAMPION!", "SKEECH", "WINS", "IT", "ALL!"],
+      "type": "multi-part",
+      "trigger": "skeechEndsSuddenDeath",
+      "positioning": {
+        "mode": "reading",
+        "startX": 0.5,
+        "startY": 0.3,
+        "wordsPerLine": 2,
+        "horizontalSpacing": 0.15,
+        "lineSpacing": 0.08,
+        "delay": 680,
+        "duration": 3200,
+        "color": "green",
+        "fontSize": 28,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "skeech_ends_sudden_death_legendary",
+      "text": ["LEGENDARY!", "FINAL", "SKEECH!"],
+      "type": "multi-part",
+      "trigger": "skeechEndsSuddenDeath",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.1,
+        "delay": 800,
+        "duration": 3000,
+        "color": "amber",
+        "fontSize": 32,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "skeech_ends_sudden_death_ultimate",
+      "text": ["ULTIMATE!", "SKEECH!", "DOMINATION!"],
+      "type": "multi-part",
+      "trigger": "skeechEndsSuddenDeath",
+      "positioning": {
+        "mode": "reverse-stagger",
+        "startX": 0.5,
+        "startY": 0.65,
+        "verticalSpacing": 0.08,
+        "delay": 720,
+        "duration": 2800,
+        "color": "green",
+        "fontSize": 30,
+        "effect": "glow"
       }
     }
   ]

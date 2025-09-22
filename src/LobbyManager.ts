@@ -107,7 +107,7 @@ export class LobbyManager {
 
       if (me?.mode === "waiting") {
         this.handlers.showLobby?.(peers);
-        console.log('showing lobby');
+        //console.log('showing lobby');
       };
     })
     .on('broadcast', { event: 'lobby' }, ({ payload }) => {

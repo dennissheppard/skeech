@@ -212,6 +212,12 @@ export class ProfileManager {
     const statsContainer = this.profileRoot.querySelector('#profileStats');
     if (!statsContainer) return;
 
+    // 🤖 SPECIAL HANDLING FOR AI PLAYER
+    if (userId === 'ai_robo_roller') {
+      statsContainer.innerHTML = this.getAIProfile();
+      return;
+    }
+
     statsContainer.innerHTML = RendererTemplates.stats.loading;
 
     try {
@@ -237,6 +243,34 @@ export class ProfileManager {
       console.error('Failed to load user stats:', error);
       statsContainer.innerHTML = RendererTemplates.stats.error;
     }
+  }
+
+  private getAIProfile(): string {
+    return `
+      <h3 style="color: #00ff88; margin-bottom: 15px;">🤖 AI Profile</h3>
+      <div style="background: rgba(0,255,136,0.1); padding: 15px; border-radius: 8px; margin-bottom: 15px;">
+        <div style="font-size: 16px; line-height: 1.6; color: #e0e0e0;">
+          <strong>Bio:</strong> Professional SkrollRollr enthusiast with a passion for perfect trajectories and sunset pina coladas.
+          Enjoys long walks on digital beaches and calculating optimal ball physics in spare cycles.
+        </div>
+      </div>
+
+      <h4 style="color: #00ff88; margin-bottom: 10px;">🏆 Achievements</h4>
+      <div style="background: rgba(0,255,136,0.05); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
+        <div style="margin-bottom: 8px;">⚡ <strong>Lightning Calculator:</strong> Processes trajectory in 0.003ms</div>
+        <div style="margin-bottom: 8px;">🎯 <strong>Precision Master:</strong> 99.7% accuracy rating</div>
+        <div style="margin-bottom: 8px;">🌊 <strong>Zen Roller:</strong> Maintains perfect calm under pressure</div>
+        <div style="margin-bottom: 8px;">🏖️ <strong>Beach Lover:</strong> Dreams of tropical skrollrollr tournaments</div>
+      </div>
+
+      <h4 style="color: #00ff88; margin-bottom: 10px;">🔧 Tech Specs</h4>
+      <div style="background: rgba(0,255,136,0.05); padding: 10px; border-radius: 6px;">
+        <div style="margin-bottom: 6px;"><strong>CPU:</strong> Quantum Ball Physics Processor v3.14</div>
+        <div style="margin-bottom: 6px;"><strong>RAM:</strong> 42TB of skeech pattern memory</div>
+        <div style="margin-bottom: 6px;"><strong>Favorite Drink:</strong> Electric pina coladas ⚡🥥</div>
+        <div><strong>Motto:</strong> "Beep boop, let's skroll!" 🎳</div>
+      </div>
+    `;
   }
 
   private async loadUserPreferences() {

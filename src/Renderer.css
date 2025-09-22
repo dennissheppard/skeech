@@ -37,6 +37,8 @@ html, body {
 }
 
 #skeech-left-panel, #skeech-right-panel {
+  position: relative; /* Added for positioning context */
+  z-index: 10; /* Ensure panels are above the center canvas */
   grid-row: 1;
   background: #0f0f0f;
   display: flex;
@@ -44,7 +46,6 @@ html, body {
   padding: 6px;
   gap: 6px;
   min-width: 0;
-  overflow-x: hidden;
   overflow-y: auto;
 }
 
@@ -100,19 +101,25 @@ html, body {
 }
 
 .menu-dropdown {
-  position: absolute;
-  bottom: 100%; /* Menu flies up from bottom bar */
-  right: 0;
+  position: fixed; /* Changed from absolute */
   background: #222;
   border: 1px solid #444;
   border-radius: 8px;
-  box-shadow: 0 -4px 12px rgba(0,0,0,0.5); /* Shadow above instead of below */
-  z-index: 200;
-  display: none;
-  min-width: 120px;
+  box-shadow: 0 0 15px rgba(0,0,0,0.5); /* Changed to all-around shadow */
+  z-index: 9999; /* Make it highest */
+  min-width: 160px; /* Give it a bit more width */
+  /* Animation */
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition: opacity 0.2s ease-out, transform 0.2s ease-out, visibility 0.2s;
 }
 
-.menu-dropdown.visible { display: block; }
+.menu-dropdown.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
 
 .menu-item {
   padding: 8px 12px;

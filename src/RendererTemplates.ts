@@ -10,7 +10,7 @@ export const RendererTemplates = {
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
         <button id="lobbyProfile" class="skeech-btn-secondary profile-close-btn">Profile</button>
-        <div class="skeech-lobby-title">Skeech</div>
+        <div class="skeech-lobby-title">skrollrollr</div>
         <button id="lobbyLogout" class="skeech-btn-secondary profile-close-btn">Logout</button>
       </div>
 
@@ -32,23 +32,7 @@ export const RendererTemplates = {
     </div>
   `,
 
-  // Skeech tracker pyramid template
-  skeechTracker: () => `
-    <div class="skeech-tracker-label">Skeech-Tracker</div>
-    <div class="skeech-tracker">
-      <div class="skeech-pyramid-row top-row">
-        <div class="skeech-tracker-hole hole-5" data-hole="5"></div>
-      </div>
-      <div class="skeech-pyramid-row middle-row">
-        <div class="skeech-tracker-hole hole-3" data-hole="3"></div>
-        <div class="skeech-tracker-hole hole-3" data-hole="3"></div>
-      </div>
-      <div class="skeech-pyramid-row bottom-row">
-        <div class="skeech-tracker-hole hole-1" data-hole="1"></div>
-        <div class="skeech-tracker-hole hole-1" data-hole="1"></div>
-      </div>
-    </div>
-  `,
+  
 
   // Profile modal template
   profile: (userName: string) => `
