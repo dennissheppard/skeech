@@ -7,8 +7,12 @@ import { WorldSpace } from './WorldSpace';
 import { RendererTemplates } from './RendererTemplates';
 import { ProfileManager, ProfileHandlers } from './ProfileManager';
 import { BoardLighting } from './BoardLighting';
+import { messageManager, GameState } from './messageManager';
 import { LEDScoreBar, LEDScoreBarConfig } from './LEDScoreBar';
 import './Renderer.css';
+import './widgets/Widgets.css';
+import { WidgetManager } from './widgets/WidgetManager';
+import { sidePanelConfig } from './widgets/widgetConfig';
 export type BallView = { pos:{x:number;y:number}; r:number };
 
 
@@ -69,6 +73,11 @@ export class Renderer {
   private lobbySelected: PresenceMeta | null = null;
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
+  private isIntroActive = false;
+  public gameState: GameState | null = null;
+  public stats: IUser | null = null;
+  private leftWidgetManager?: WidgetManager;
+  private rightWidgetManager?: WidgetManager;
 
   public reset() {
     this.opponentHasQuit = false;
@@ -110,6 +119,14 @@ export class Renderer {
     if (this.profileManager) {
       this.profileManager.setCurrentUser(user);
     }
+  }
+
+  public setGameState(gameState: GameState) {
+    this.gameState = gameState;
+  }
+
+  public setStats(stats: IUser) {
+    this.stats = stats;
   }
   
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
@@ -242,7 +259,7 @@ export class Renderer {
       ctx.fillStyle = "#fff";
       ctx.font = `bold ${Math.round(18*scale)}px system-ui,Segoe UI,Roboto`;
       ctx.textAlign = "center";
-      ctx.fillText("+"+f.pts, f.x, f.y + dy);
+      ctx.fillText("+ "+f.pts, f.x, f.y + dy);
       ctx.restore();
     }
   }
@@ -307,19 +324,22 @@ export class Renderer {
       this.player2LEDBar.draw(ctx);
     }
 
-    const { play:playW } = this.world.worldRects();
-    const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
-    const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
-    const g = ctx.createRadialGradient(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * + ballScreenR, Math.max(0.1, 0.1 * ballScreenR), ballScreen.x, ballScreen.y, ballScreenR);
-    const gradientColors = this.generateBallGradient(this.ballColor);
-    g.addColorStop(0.0, gradientColors[0]);
-    g.addColorStop(0.2, gradientColors[1]);
-    g.addColorStop(0.55, gradientColors[2]);
-    g.addColorStop(0.85, gradientColors[3]);
-    g.addColorStop(1.0, gradientColors[4]);
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+    // Only draw the game ball if rolling animation is not active (to prevent double ball illusion)
+    if (!this.boardLighting.isRollingAnimationActive()) {
+      const { play:playW } = this.world.worldRects();
+      const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
+      const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
+      const g = ctx.createRadialGradient(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * + ballScreenR, Math.max(0.1, 0.1 * ballScreenR), ballScreen.x, ballScreen.y, ballScreenR);
+      const gradientColors = this.generateBallGradient(this.ballColor);
+      g.addColorStop(0.0, gradientColors[0]);
+      g.addColorStop(0.2, gradientColors[1]);
+      g.addColorStop(0.55, gradientColors[2]);
+      g.addColorStop(0.85, gradientColors[3]);
+      g.addColorStop(1.0, gradientColors[4]);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+    }
 
     this.drawFloaters(ctx, performance.now());
   }
@@ -416,16 +436,14 @@ export class Renderer {
   /**
    * 🥊 SHOW MATCH INTRODUCTION ON BOARD
    */
-  public showMatchIntroOnBoard(player1Name: string, aiName: string, duration?: number) {
+  public showMatchIntroOnBoard(player1Name: string, aiName: string, duration: number = 4000) {
+    this.isIntroActive = true;
     this.boardLighting.showMatchIntro(player1Name, aiName, duration);
+    setTimeout(() => {
+        this.isIntroActive = false;
+    }, duration);
   }
 
-  /**
-   * 🎯 SHOW FLICK TO ROLL SEQUENCE
-   */
-  public showFlickToRollSequence() {
-    this.boardLighting.showFlickToRollSequence();
-  }
 
   /**
    * ⚔️ SHOW RETRIBUTION MESSAGE ON BOARD
@@ -460,6 +478,35 @@ export class Renderer {
    */
   public setBallsLeft(count: number) {
     this.boardLighting.setBallsLeft(count);
+    // Also update the display color to match the current ball color
+    this.boardLighting.setBallsLeftColor(this.ballColor);
+  }
+
+  /**
+   * 📩 SHOW ANIMATED MESSAGE - Public access to board lighting messages
+   */
+  public showAnimatedMessage(message: string) {
+    this.boardLighting.showAnimatedMessage(message);
+  }
+
+  /**
+   * 🎯 SHOW POSITIONED MESSAGE - Public access to positioned message system
+   */
+  public showPositionedMessage(text: string, messageData: any) {
+    this.boardLighting.showPositionedMessage(text, messageData);
+  }
+
+
+  /**
+   * 🎯 START BALL ROLLING ANIMATION
+   */
+  public startBallRollingAnimation(targetScreenPos?: { x: number, y: number }) {
+    const { frame, moat } = this.board.rects(this.canvas, this.dpr);
+    this.boardLighting.startBallRollingAnimation(
+      { x: moat.x, y: moat.y, width: moat.w, height: moat.h },
+      this.ballColor,
+      targetScreenPos
+    );
   }
 
   // LED Score Bar control methods
@@ -830,6 +877,9 @@ export class Renderer {
   }
 
   private buildBoard() {
+    this.leftWidgetManager?.cleanup();
+    this.rightWidgetManager?.cleanup();
+
     const root = document.createElement("div");
     root.id = "skeech-root";
 
@@ -881,6 +931,10 @@ export class Renderer {
     // --- Player cards for side panels ---
     const leftPlayerCard = this.createPlayerCard("", "", 0);
     leftPanel.appendChild(leftPlayerCard);
+
+    const leftWidgetArea = document.createElement("div");
+    leftWidgetArea.style.minHeight = "0";
+    leftPanel.appendChild(leftWidgetArea);
     
     // const leftAbacus = this.createAbacusSection("Player 1");
     // leftPanel.appendChild(leftAbacus);
@@ -898,10 +952,15 @@ export class Renderer {
     const rightPlayerCard = this.createPlayerCard("", "", 1);
     rightPanel.appendChild(rightPlayerCard);
 
-    // Menu button (offset color from Next Ball button)
+    const rightWidgetArea = document.createElement("div");
+    rightWidgetArea.style.minHeight = "0";
+    rightPanel.appendChild(rightWidgetArea);
+
+    // Menu button (offset color from Next Ball button) - positioned at bottom right
     const menuButton = document.createElement("button");
     menuButton.textContent = "Menu";
     menuButton.className = "menu-btn";
+    menuButton.style.marginTop = "auto"; // Push to bottom like Next Ball button
     menuButton.onclick = () => this.toggleMenu('game-menu-dropdown');
     rightPanel.appendChild(menuButton);
 
@@ -944,6 +1003,9 @@ export class Renderer {
     }
     document.body.appendChild(root);
 
+    this.leftWidgetManager = new WidgetManager(sidePanelConfig.leftPanel, leftWidgetArea);
+    this.rightWidgetManager = new WidgetManager(sidePanelConfig.rightPanel, rightWidgetArea);
+
     // Profile modal is now handled by ProfileManager
     // Context + loop
     const ctx = this.canvas.getContext("2d");
@@ -971,6 +1033,10 @@ export class Renderer {
       // Cap dt to prevent physics glitches on long frames
       const maxDt = 1 / 30;
       this.handlers.update?.(Math.min(dt, maxDt));
+
+      if (this.stats && this.gameState && this.currentUser) {
+        // Message logic moved to handleUp
+      }
 
       this.draw(this.ctx, this.dpr, this.canvas, this.ball);
       this.raf = requestAnimationFrame(step); 
@@ -1016,6 +1082,18 @@ export class Renderer {
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.up?.(p, performance.now());
+
+    // Get and show a message at the end of a roll
+    if (this.stats && this.gameState && this.currentUser && !this.isIntroActive) {
+        if (this.boardLighting.isMessageQueueEmpty()) {
+            if (Math.random() < 0.25) { // 25% chance per roll
+                const message = messageManager.getMessage(this.currentUser, this.gameState);
+                if (message) {
+                    this.boardLighting.showAnimatedMessage(message);
+                }
+            }
+        }
+    }
   }
 
   // Runtime self-tests
@@ -1044,8 +1122,6 @@ export class Renderer {
   }
 
   updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number, p1UserId?: string, p2UserId?: string) {
-    console.log('Renderer.updateHUD called with scores:', scores);
-
     // Update board lighting based on skeech status
     this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
 
@@ -1186,14 +1262,25 @@ export class Renderer {
         }
     }
 
+    // --- Update Widgets ---
+    if (this.currentUser) {
+        const widgetGameState = {
+            round: this.round,
+            roll: 3 - this.ballsLeft, // Assuming 3 balls per turn
+            turnHits: turnHits,
+            scores: scores,
+            currentPlayerId: this.currentUser.id,
+        };
+        this.leftWidgetManager?.updateState(widgetGameState);
+        this.rightWidgetManager?.updateState(widgetGameState);
+    }
+
     // Update abacus scores
     const player1Abacus = document.getElementById("abacus-player1");
     const player2Abacus = document.getElementById("abacus-player2");
 
     // Debug: Check what abacus elements actually exist
     const allElements = document.querySelectorAll('[id*="abacus"]');
-    console.log('All abacus elements in DOM:', Array.from(allElements).map(el => el.id));
-    console.log('Found abacus elements:', { player1Abacus: !!player1Abacus, player2Abacus: !!player2Abacus });
     
     if (player1Abacus && scores.length > 0) {
       const scoreEl = player1Abacus.querySelector(".abacus-score");
@@ -1263,16 +1350,6 @@ export class Renderer {
       ? `Great round! You scored <strong>${ptsThisRound}</strong> in round ${round}. Only <strong>${toGo}</strong> to go!`
       : `Nice try! You scored <strong>${ptsThisRound}</strong> in round ${round}. Only <strong>${toGo}</strong> to go!`;
     this.showModal({ title: "Round complete", body: msg, button: "Continue" });
-  }
-
-  public showTurnNotification(isMyTurn: boolean, playerName: string, round: number, onClose: () => void) {
-    const title = `Round ${round}`;
-    const body = isMyTurn
-      ? `Your turn, <strong>${playerName}</strong>!`
-      : `It's <strong>${playerName}</strong>'s turn.`;
-    const button = "Continue";
-
-    this.showModal({ title, body, button, onClose });
   }
 
   public updateModalBody(newBody: string) {
@@ -1415,8 +1492,10 @@ export class Renderer {
   showTwoButtonDialog(msg: string, button1Text: string, button1Handler: () => void, button2Text: string, button2Handler: () => void) {
     // Create custom HTML with two buttons
     this.overlay.innerHTML = `
-      <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-        <div style="font-weight:700;font-size:18px;margin-bottom:16px;color:#fff;line-height:1.4">${msg}</div>
+      <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:280px;max-width:90vw;text-align:center">
+        <div style="font-weight:700;font-size:18px;margin-bottom:16px;color:#fff;line-height:1.4">
+          ${msg}
+        </div>
         <div style="display:flex;gap:12px;justify-content:center">
           <button id="btn1" class="skeech-btn" style="width:auto;background:#333">${button1Text}</button>
           <button id="btn2" class="skeech-btn" style="width:auto">${button2Text}</button>
@@ -1437,6 +1516,8 @@ export class Renderer {
   /** Show lobby and hide the board grid */
   public showLobby(users: PresenceMeta[]) {
     // Defensive guard: Ensure lobby and board are mutually exclusive
+    console.log("showing lobby ");
+    console.trace();
     const root = document.getElementById('skeech-root');
     if (root) root.style.display = 'none';
 
@@ -1470,11 +1551,6 @@ export class Renderer {
     }
     this.showBoard();
   }
-
-
-
-
-
 
 
 
@@ -1689,7 +1765,7 @@ export class Renderer {
   public showInviteCancelled(fromUserName: string) {
     this.showModal({
       title: "Invite Canceled",
-      body: `Your match invite from <strong>${fromUserName}</strong> was canceled.`,
+      body: `Your match invite from <strong>${fromUserName}</strong> was canceled.`, 
       button: "OK"
     });
   }
@@ -1747,7 +1823,7 @@ export class Renderer {
   public showRestartDeclined(fromUserName: string) {
     this.showModal({
       title: "Restart Declined",
-      body: `<strong>${fromUserName}</strong> demands the game be fought to the last breath!`,
+      body: `<strong>${fromUserName}</strong> demands the game be fought to the last breath!`, 
       button: "OK"
     });
   }

@@ -1,0 +1,34 @@
+
+.widget-container {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid #333;
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 8px;
+    opacity: 0;
+    transition: opacity 0.5s ease-in-out;
+    overflow-wrap: break-word;
+    display: none;
+}
+
+.widget-container.fade-in {
+    opacity: 1;
+}
+
+.widget-container.fade-out {
+    opacity: 0;
+}
+
+.widget-title {
+    font-size: 12px;
+    font-weight: bold;
+    color: #ccc;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+}
+
+.widget-content {
+    font-size: 14px;
+    color: #fff;
+}

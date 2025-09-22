@@ -12,11 +12,11 @@ import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
 import { ReadyForNext, RollInput, RollResult, StateSync, GameStateSync } from './MultiPlayerModel';
 import { WorldSpace } from './WorldSpace';
-import { BallsLeftValidator } from './ballsLeftValidator';
 import { GameStateManager } from './GameStateManager';
 import { sb, SupabaseRepo } from './data';
 import { SupabaseRepoAdapter } from './repoToggle';
 import { LobbyController } from './LobbyController';
+import { messageManager } from './messageManager';
 import { AIPlayer } from './AIPlayer';
 sw.register();
 
@@ -76,6 +76,7 @@ class Skeech {
   wildcardHit: number | null = null;
   rollsThisGame = 0;
   skeechOccurredThisGame = false;
+  consecutiveDitches = 0;
 
   // Ball physics
   ball = { pos: { x: 0, y: 0 } as Vec, vel: { x: 0, y: 0 } as Vec, r: 10, spin: 0, rolling: false, targetPos: undefined as {x: number, y: number} | undefined };  
@@ -288,14 +289,7 @@ class Skeech {
           }
 
           if (!willBeMyTurn && !isEnteringSpecialPhase) {
-            this.ballsLeft = rollResult.gameState.ballsLeft;
-            BallsLeftValidator.validate({
-              current: this.ballsLeft,
-              expected: rollResult.gameState.ballsLeft,
-              context: "Network Sync (Passive Player)",
-              phase: this.phase,
-              isActivePlayer: false
-            });
+            this.ballsLeft = rollResult.gameState.ballsLeft;            
           }
 
           this.currentPlayer = rollResult.gameState.currentPlayer;
@@ -403,19 +397,7 @@ class Skeech {
             const loser = originalWinner === 0 ? this.player2 : this.player1;
 
             // Show retribution failed message on board
-            this.renderer.showPinballMessage("RETRIBUTION", 0.5, 0.3, {
-              fontSize: 24,
-              color: 'red',
-              effect: 'pulse',
-              duration: 3000
-            });
-
-            this.renderer.showPinballMessage("FAILED!", 0.5, 0.5, {
-              fontSize: 20,
-              color: 'orange',
-              effect: 'glow',
-              duration: 3000
-            });
+            this.triggerRetributionFailedMessage();
 
             // Show game over after short delay
             setTimeout(() => {
@@ -450,8 +432,7 @@ class Skeech {
 
           // Reset ball after every opponent roll (not just turn ends)
           // BUT: If passive player's ball is still rolling, queue the reset until physics completes
-          if (!this.isMyTurn && this.ball.rolling) {
-            console.log(`🎯 5-HOLE DEBUG - Queueing ball reset until local physics completes`);
+          if (!this.isMyTurn && this.ball.rolling) {            
             this.pendingBallReset = true;
           } else {
             this.resetBall();
@@ -650,7 +631,6 @@ class Skeech {
     this.world.moatPad        = this.board.moatPad;
     this.world.playPad        = this.board.playPad;
     this.world.slabHeightRatio= this.board.slabHeightRatio;
-    this.physics.setupPhysicsEngineForDevice();
     this.resetBall();
     this.matchControls = await this.lobbyManager.startMatch(matchId);
     
@@ -741,7 +721,6 @@ class Skeech {
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.world.setAspect(this.board.aspect);
-    this.physics.setupPhysicsEngineForDevice();
     this.resetBall();
     this.matchControls = await this.lobbyManager.startMatch(gameToLoad.id);
 
@@ -784,9 +763,14 @@ class Skeech {
     // The waiting player just displays the opponent's ball movement but doesn't trigger game logic
     // Exception: AI games need physics callbacks for both players since AI is local
     if (!this.isMultiplayer || this.isMyTurn || this.aiPlayer) {
+      if (this.currentUser) {
+        this.renderer.setStats(this.currentUser);
+      }
+      this.renderer.setGameState({ consecutiveDitches: this.consecutiveDitches });
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {      
       onDitch: () => {
+        this.consecutiveDitches++;
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
         this.nextBall('ditch');
@@ -797,6 +781,8 @@ class Skeech {
         this.nextBall('stop');
       },
       onSink: (_cx,_cy,_r, pts) => { 
+        this.consecutiveDitches = 0;
+        this.turnHasFailed = false;
         this.myRollResult.result = "hole";
         if(this.myRollResult.result === "hole") {
           this.myRollResult.cx = _cx;
@@ -812,28 +798,13 @@ class Skeech {
 
         // 🎯 SCORING FEEDBACK - Show pinball messages for different scores
         if (pts === 5) {
-          this.renderer.showPinballMessage("BULLSEYE!", 0.5, 0.6, {
-            color: 'green',
-            effect: 'pulse',
-            fontSize: 26,
-            duration: 2000
-          });
+          this.triggerScoreMessage(pts);
           // 🌊 TRIGGER RIPPLE for big scores
           this.renderer.triggerScoringRipple();
         } else if (pts === 3) {
-          this.renderer.showPinballMessage("NICE SHOT!", 0.5, 0.6, {
-            color: 'blue',
-            effect: 'glow',
-            fontSize: 22,
-            duration: 1500
-          });
+          this.triggerScoreMessage(pts);
         } else if (pts === 1) {
-          this.renderer.showPinballMessage("GOOD!", 0.5, 0.6, {
-            color: 'amber',
-            effect: 'fade',
-            fontSize: 20,
-            duration: 1200
-          });
+          this.triggerScoreMessage(pts);
         }
 
         this.startSinkHandledByPhysics(pts); }
@@ -1060,7 +1031,6 @@ class Skeech {
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.ballsLeft = this.ballsPerTurn;
-    BallsLeftValidator.validateRetributionStart(this.ballsLeft, this.isMyTurn);
     console.log("ballsLeft " + this.ballsLeft);
     this.turnHits = [];
     this.turnHasFailed = false;
@@ -1093,9 +1063,9 @@ class Skeech {
         this.setRollDeadline();
         this.renderer.setTurnIndicator(true);
 
-        // Show Flick/To/Roll sequence
+        // Show turn start message through unified message system
         setTimeout(() => {
-          this.renderer.showFlickToRollSequence();
+          this.triggerTurnStartMessage();
         }, 500);
       } else {
         // Trigger AI if it's their retribution turn
@@ -1106,12 +1076,8 @@ class Skeech {
   }
 
   private endRetributionPhase() {
-    console.log('BALLS_LEFT: Ending retribution phase');
-    console.log('Ending retribution phase - evaluating outcome');
-
     // If phase is no longer retribution, this has already been resolved
     if (this.phase !== 'retribution') {
-      console.log('Retribution phase already resolved, skipping');
       return;
     }
 
@@ -1144,19 +1110,7 @@ class Skeech {
       const loser = originalWinner === 0 ? this.player2 : this.player1;
 
       // Show retribution failed message on board
-      this.renderer.showPinballMessage("RETRIBUTION", 0.5, 0.3, {
-        fontSize: 24,
-        color: 'red',
-        effect: 'pulse',
-        duration: 3000
-      });
-
-      this.renderer.showPinballMessage("FAILED!", 0.5, 0.5, {
-        fontSize: 20,
-        color: 'orange',
-        effect: 'glow',
-        duration: 3000
-      });
+      this.triggerRetributionFailedMessage();
 
       // Show game over after short delay
       setTimeout(() => {
@@ -1167,9 +1121,6 @@ class Skeech {
   }
 
   private startSuddenDeath() {
-    console.log('BALLS_LEFT: Starting sudden death');
-    console.log(`Starting sudden death round ${this.suddenDeathRound}`);
-
     // Transition overlays: hide retribution, show sudden death
     this.renderer.hideRetributionOverlay();
     this.renderer.showSuddenDeathOverlay();
@@ -1186,7 +1137,6 @@ class Skeech {
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.ballsLeft = this.ballsPerTurn;
-    BallsLeftValidator.validateSuddenDeathStart(this.ballsLeft, this.isMyTurn);
     this.turnHits = [];
     this.turnHasFailed = false;
     this.isSkeechPossible = false;
@@ -1215,9 +1165,9 @@ class Skeech {
         this.setRollDeadline();
         this.renderer.setTurnIndicator(true);
 
-        // Show Flick/To/Roll sequence
+        // Show turn start message through unified message system
         setTimeout(() => {
-          this.renderer.showFlickToRollSequence();
+          this.triggerTurnStartMessage();
         }, 500);
       } else {
         // Trigger AI if it's their sudden death turn
@@ -1353,8 +1303,8 @@ class Skeech {
     this.ballsLeft--;
     this.rollsThisGame += 1;
 
-    // Update balls left display (show one fewer since rightmost ball rolls to launch)
-    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
+    // Update balls left display (show actual count remaining)
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     
     const left = this.ballsLeft;
     this.myRollResult.result = result;
@@ -1382,8 +1332,7 @@ class Skeech {
       if (this.matchControls) {
         this.matchControls.sendRollResult(this.myRollResult);
       }
-      
-      this.renderer.ballsLeft = this.ballsLeft;
+
       this.resetBall();
       
       if (!this.isMultiplayer || this.isMyTurn) {
@@ -1445,7 +1394,7 @@ class Skeech {
   }
 
   private handleTurnTransition() {
-    console.log('BALLS_LEFT: Handling turn transition');
+    this.consecutiveDitches = 0;
     // Check if this is the end of retribution phase
     // Only call endRetributionPhase if we're still in retribution and it hasn't been resolved yet
     if (this.phase === 'retribution') {
@@ -1519,8 +1468,7 @@ class Skeech {
         this.isMyTurn = this.isHost;
         this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
-        BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
-        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
+        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
         const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
       } else {
         // Player 1 (host) finished, round is complete - start new round with Player 0 (guest)
@@ -1529,8 +1477,7 @@ class Skeech {
         this.isMyTurn = !this.isHost;
         this.renderer.setIsMyTurn(this.isMyTurn);
         this.ballsLeft = this.ballsPerTurn;
-        BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, this.isMyTurn);
-        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
+        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
         this.renderer.round = this.round;
         const p0Name = this.isHost ? this.opponent?.userName : this.currentUser?.userName;
         this.physics.jitterTilt();
@@ -1540,7 +1487,6 @@ class Skeech {
       const isP1Turn = this.players === 2 && this.currentPlayer === 0;
       this.currentPlayer = isP1Turn ? 1 : 0;
       this.ballsLeft = this.ballsPerTurn;
-      BallsLeftValidator.validateTurnStart(this.ballsLeft, this.phase, true);
       if (!isP1Turn) {          
         this.round += 1;
         this.renderer.round = this.round;          
@@ -1561,13 +1507,13 @@ class Skeech {
       // Start pinball light show for new turn
       this.renderer.startPinballLightShow();
 
-      // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification
+      // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification (moved to avoid message conflicts)
       const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
-      this.renderer.showPinballMessage(playerName, 0.5, 0.75, {
+      this.renderer.showPinballMessage(playerName, 0.5, 0.35, { // Moved to top
         color: this.isMyTurn ? 'amber' : 'blue',
         effect: 'glow',
-        fontSize: 18,
-        duration: 3000
+        fontSize: 16, // Smaller to be less intrusive
+        duration: 2000 // Shorter duration
       });
 
       // 🎯 TURN INDICATOR LIGHTS - Show "YOUR TURN" only when it's your turn
@@ -1577,9 +1523,9 @@ class Skeech {
       if (this.isMyTurn) {
         this.setRollDeadline();
 
-        // 🎯 SHOW FLICK TO ROLL SEQUENCE when it's your turn
+        // 🎯 SHOW TURN START MESSAGE when it's your turn
         setTimeout(() => {
-          this.renderer.showFlickToRollSequence();
+          this.triggerTurnStartMessage();
         }, 1000); // Wait 1 second after turn message
       }
     }
@@ -1775,31 +1721,17 @@ class Skeech {
     if (!this.isAiming) return;
     this.isAiming = false;
     this.gesture.end = p; this.gesture.tEnd = t;
-    console.log("gestture ", this.gesture);
-
+    
     const pts = this.gesture.points; if (!pts.length) return;
     const N = Math.min(12, pts.length - 1);
     const a = pts[pts.length - 1 - N], b = pts[pts.length - 1];
     const dt = Math.max(0.016, (t - (this.gesture.tStart! + (pts.length - 1 - N) * 8)) / 1000);
     const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt;
     if (vy >= -20 || this.ball.rolling) { return; }
+    console.log("velocity (y): ", vy);
 
-    // 🎯 VELOCITY WARNING - Show pinball message for fast shots
-    if (vy < -425) {
-      this.renderer.showPinballMessage("SLOW DOWN", 0.5, 0.3, {
-        color: 'red',
-        effect: 'pulse',
-        fontSize: 28,
-        duration: 2500
-      });
-    } else if (vy < -350) {
-      this.renderer.showPinballMessage("EASY THERE", 0.5, 0.35, {
-        color: 'orange',
-        effect: 'glow',
-        fontSize: 24,
-        duration: 2000
-      });
-    }
+    // 🎯 VELOCITY WARNING - Trigger through unified message system
+    this.triggerVelocityMessage(vy);
 
     const spin = estimateSpin(pts);
     
@@ -1816,6 +1748,10 @@ class Skeech {
       x: (vx * this.physics.speedScale) * (playW.w / playPx.w),
       y: (vy * this.physics.speedScale) * (playW.w / playPx.w), // use width scale consistently
     };
+
+    // 🚫 RESERVE MESSAGE SLOT - Prevent conflicts with velocity messages
+    messageManager.reserveMessageSlot('velocity', velW.y);
+
     this.ball.pos = startW;
     this.ball.vel = velW;
     this.ball.spin = spin;
@@ -1843,6 +1779,9 @@ class Skeech {
   async startAIChallenge() {
     // Reset game state for fresh start
     await this.resetGame();
+
+    // Set user mode to 'solo' for presence detection
+    await this.lobbyManager.updateMode('solo');
 
     // Create AI player
     this.aiPlayer = new AIPlayer();
@@ -1891,9 +1830,9 @@ class Skeech {
       // 🌊 GAME START RIPPLE EFFECT - Animate all beads
       this.renderer.triggerGameStartRipple();
 
-      // 🎯 SHOW FLICK TO ROLL SEQUENCE after turn indicator
+      // 🎯 SHOW TURN START MESSAGE after turn indicator
       setTimeout(() => {
-        this.renderer.showFlickToRollSequence();
+        this.triggerTurnStartMessage();
       }, 500);
     }, 5000);
   }
@@ -1936,10 +1875,9 @@ class Skeech {
 
     this.scores = [0, 0]; this.round = 1; this.currentPlayer = 0;
     this.ballsLeft = this.ballsPerTurn;
-    BallsLeftValidator.validateGameStart(this.ballsLeft);
-
-    // Initialize balls left display (show one fewer since rightmost ball rolls to launch)
-    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
+    
+    // Initialize balls left display (show actual count remaining)
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.turnHits = [];
     this.turnHasFailed = false;
     this.isSkeechPossible = false;
@@ -2091,25 +2029,35 @@ class Skeech {
     }
   }
 
-  resetBall() {    
+  resetBall() {
     // CRITICAL: Stop any active sink animation that would override ball size/position
     if (this.physics.sink.active) {
       this.physics.sink.active = false;
     }
-    
+
     // RESTORE LOGICAL WORLD for multiplayer determinism
     const { play:WP } = this.world.worldRects();
-    
+
     // Ball size as fraction of world play width for consistency
     this.ball.r = this.board.ballRadiusFrac * WP.w;
-    
+
     // Position in world coordinates
     const launchMarginW = Math.max(this.ball.r * 1.25, 0.03 * WP.h);
     this.ball.pos = { x: WP.x + WP.w/2, y: WP.y + WP.h - launchMarginW };
     this.ball.vel = { x: 0, y: 0 };
     this.ball.spin = 0;
-    this.ball.rolling = false;  
-    
+    this.ball.rolling = false;
+
+    // 🎯 Start pinball-style ball rolling animation if we have balls left to show
+    if (this.ballsLeft > 0) {
+      // Convert world coordinates to screen coordinates for the animation target
+      const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
+      const screenPos = this.world.worldToScreen(this.ball.pos, playPx, WP);
+      this.renderer.startBallRollingAnimation(screenPos);
+
+      // Update display to show one fewer ball while one is rolling to launch position
+      this.renderer.setBallsLeft(Math.max(0, this.ballsLeft - 1));
+    }
   }
 
 
@@ -2120,6 +2068,71 @@ class Skeech {
   }
 
   prefix() { return `${this.currentUser ? this.currentUser.userName + ': ' : ''}`; }
+
+  // 🎯 UNIFIED MESSAGE SYSTEM TRIGGERS
+  private triggerTurnStartMessage() {
+    if (this.currentUser) {
+      const gameState = {
+        consecutiveDitches: 0, // TODO: Track actual consecutive ditches
+        isTurnStart: true
+      };
+      const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
+      if (messageData) {
+        this.renderer.showPositionedMessage(messageData.text, messageData.message);
+      }
+    }
+  }
+
+  private triggerVelocityMessage(velocityY: number) {
+    if (this.currentUser) {
+      const gameState = {
+        consecutiveDitches: 0, // TODO: Track actual consecutive ditches
+        lastVelocityY: velocityY
+      };
+      const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
+      if (messageData) {
+        this.renderer.showPositionedMessage(messageData.text, messageData.message);
+      }
+    }
+  }
+
+  private triggerScoreMessage(score: number) {
+    if (this.currentUser) {
+      const gameState = {
+        consecutiveDitches: 0, // TODO: Track actual consecutive ditches
+        lastScore: score
+      };
+      const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
+      if (messageData) {
+        this.renderer.showPositionedMessage(messageData.text, messageData.message);
+      }
+    }
+  }
+
+  private triggerRetributionFailedMessage() {
+    if (this.currentUser) {
+      const gameState = {
+        consecutiveDitches: 0,
+        retributionFailed: true
+      };
+      const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
+      if (messageData) {
+        this.renderer.showPositionedMessage(messageData.text, messageData.message);
+      }
+    }
+  }
+
+  private triggerRandomMessage() {
+    if (this.currentUser) {
+      const gameState = {
+        consecutiveDitches: 0 // Basic state for random messages
+      };
+      const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
+      if (messageData) {
+        this.renderer.showPositionedMessage(messageData.text, messageData.message);
+      }
+    }
+  }
   
 }
 

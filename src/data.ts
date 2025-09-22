@@ -154,7 +154,6 @@ export class SupabaseRepo {
   }
 
   async forfeitGame(gameId: string): Promise<void> {
-    console.log(`Attempting to forfeit game with ID: ${gameId}`);
     const { data, error } = await sb
       .from('games')
       .update({ status: 'forfeited' })
@@ -166,7 +165,6 @@ export class SupabaseRepo {
       throw error; // Make the error impossible to ignore
     }
     
-    console.log('Successfully updated game status. Rows affected:', data);
   }
 
   async createChannel(channelName: string, presenceKey: string) {

@@ -105,7 +105,10 @@ export class LobbyManager {
         this.checkForMatch(peers);
       }
 
-      if (me?.mode === "waiting") this.handlers.showLobby?.(peers);
+      if (me?.mode === "waiting") {
+        this.handlers.showLobby?.(peers);
+        console.log('showing lobby');
+      };
     })
     .on('broadcast', { event: 'lobby' }, ({ payload }) => {
       const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit | MatchFoundMessage;
@@ -330,20 +333,32 @@ export class LobbyManager {
   }
 
   async updateMode(mode: PresenceMeta['mode']) {
-    // update just the mode; presence merges on key
-    const state = this.getSelf();
-    if (!state) return;
-    await this.lobby.track({ ...state, mode });
+    if (!this.currentUser) return;
+    // This is an upsert. If presence exists, it's updated. If not, it's created.
+    await this.lobby.track({
+      userId: this.currentUser.id,
+      userName: this.currentUser.userName,
+      mode: mode,
+      wins: this.currentUser.wins,
+      losses: this.currentUser.losses,
+      avgPPR: this.currentUser.avgPPR
+    });
   }
 
   async refreshPresence() {
     // Update presence with current user data (useful when user data changes)
     if (!this.currentUser) return;
     const currentState = this.getSelf();
+
+    // If we don't have a state, we can't refresh it.
+    // This can happen if the user is not in the lobby (e.g. in a match).
+    // We can't just create a new state because we don't know the mode.
+    // So, we do nothing. When the user returns to the lobby, a new presence will be created.
+    if (!currentState) return;
+
     await this.lobby.track({
-      userId: this.currentUser.id,
+      ...currentState,
       userName: this.currentUser.userName,
-      mode: currentState?.mode || 'waiting',
       wins: this.currentUser.wins,
       losses: this.currentUser.losses,
       avgPPR: this.currentUser.avgPPR

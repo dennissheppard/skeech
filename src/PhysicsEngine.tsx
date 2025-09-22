@@ -43,7 +43,7 @@ export class PhysicsEngine {
   tiltX     = baseTiltX;
   stopSpeed = 10;       // stop threshold (px/s)
   dropSpeed = 390;      // max speed to allow a drop
-  speedScale = 1.15;
+  speedScale = 0.55;
   amountOfRandomTilt = (Math.random() * 2.4 - 1.2);
 
   // --- Rim behavior ---
@@ -75,25 +75,6 @@ export class PhysicsEngine {
     this.world = world;
   }
 
-  public setupPhysicsEngineForDevice() {
-    // This logic breaks deterministic physics across devices with different screen sizes.
-    // The physics parameters should be constant in world space.
-    /*
-    const canvas = document.querySelector('canvas') as HTMLCanvasElement;
-    const dpr = Math.max(1, (window as any).devicePixelRatio || 1);
-    const { play } = { play: { w: canvas ? ((canvas.width / dpr) - 40) : 300 } };
-    const screenWidthRatio = play.w / baseWidth;
-    
-    this.spinK     = 140 * screenWidthRatio;
-    this.tiltX     = -8  * screenWidthRatio; 
-    this.stopSpeed = 10  * screenWidthRatio;
-    this.dropSpeed = 210 * screenWidthRatio;
-    this.rimInwardPull= 140 * screenWidthRatio;
-    this.rimTangentialBoost= 30 * screenWidthRatio;
-    this.rimOuterEject = 60 * screenWidthRatio;
-    */
-  }
-  
   resetTilt() { 
     //baseTiltX = base;
     this.tiltX = baseTiltX;

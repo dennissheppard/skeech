@@ -1,4 +1,4 @@
-import type { BoardModel } from './BoardModel';
+
 
 export type LightingEffect = 'glow' | 'pulse' | 'rainbow';
 
@@ -49,6 +49,7 @@ export class BoardLighting {
     startTime: number;
     duration: number;
     effect: 'glow' | 'pulse' | 'fade';
+    rotation?: number;  // Rotation angle in radians for chevron text
   }> = [];
 
   // 🎯 TURN INDICATOR LIGHTS
@@ -57,6 +58,20 @@ export class BoardLighting {
   // ⚽ BALLS LEFT DISPLAY
   private ballsLeft = 4;
   private ballsLeftVisible = true;
+  private ballsLeftColor = '#FFD700'; // Default golden color, updated when game ball color is set
+  private pendingBallsLeft: number | null = null; // Count to apply when rolling animation completes
+
+  // 🎯 BALL ROLLING ANIMATION
+  private rollingBall: {
+    active: boolean;
+    startX: number;
+    startY: number;
+    targetX: number;
+    targetY: number;
+    startTime: number;
+    duration: number;
+    color: string;
+  } | null = null;
 
   /**
    * Set lighting for holes of a specific point value
@@ -145,13 +160,15 @@ export class BoardLighting {
     color?: string;          // 'amber' | 'red' | 'blue' | 'green' | 'white' | hsl() string
     effect?: 'glow' | 'pulse' | 'fade';  // Animation effect
     intensity?: number;       // Glow brightness (0-1)
+    rotation?: number;        // Rotation angle in radians for chevron text
   } = {}) {
     const {
       duration = 2000,
       fontSize = 24,
       color = 'amber',
       effect = 'glow',
-      intensity = 0.8
+      intensity = 0.8,
+      rotation
     } = options;
 
     // Convert color names to HSL
@@ -205,7 +222,8 @@ export class BoardLighting {
       fontSize,
       startTime: performance.now(),
       duration,
-      effect
+      effect,
+      rotation
     });
   }
 
@@ -227,11 +245,282 @@ export class BoardLighting {
    * ⚽ BALLS LEFT DISPLAY CONTROL
    */
   setBallsLeft(count: number) {
+    // If rolling animation is active, defer this update to prevent snapping
+    if (this.rollingBall?.active) {
+      // Store the pending count to apply when animation completes
+      this.pendingBallsLeft = Math.max(0, count);
+      return;
+    }
     this.ballsLeft = Math.max(0, count);
   }
 
   setBallsLeftVisible(visible: boolean) {
     this.ballsLeftVisible = visible;
+  }
+
+  setBallsLeftColor(color: string) {
+    this.ballsLeftColor = color;
+  }
+
+  /**
+   * ⚽ CHECK IF ROLLING ANIMATION IS ACTIVE
+   */
+  isRollingAnimationActive(): boolean {
+    return this.rollingBall?.active || false;
+  }
+
+  /**
+   * 🎯 Start pinball-style ball rolling animation from balls left to launch area
+   */
+  startBallRollingAnimation(
+    boardBounds: { x: number, y: number, width: number, height: number },
+    ballColor: string,
+    targetScreenPos?: { x: number, y: number }
+  ) {
+    // Update the balls left color to match the game ball
+    this.setBallsLeftColor(ballColor);
+
+    // Calculate start position (rightmost ball in balls left display)
+    // 📝 MUST MATCH THE VALUES IN drawBallsLeft() METHOD
+    const displayX = boardBounds.x + 10;  // Match drawBallsLeft positioning
+    const displayY = boardBounds.y + boardBounds.height - 40;  // Match drawBallsLeft positioning
+    const ballSpacing = 15;  // Match drawBallsLeft spacing
+    const startX = displayX + ((this.ballsLeft - 1) * ballSpacing); // Position of rightmost ball
+    const startY = displayY;
+
+    // Use provided target position or default to center-bottom
+    const targetX = targetScreenPos?.x || (boardBounds.x + (boardBounds.width * 0.5));
+    const targetY = targetScreenPos?.y || (boardBounds.y + (boardBounds.height * 0.85));
+
+    this.rollingBall = {
+      active: true,
+      startX,
+      startY,
+      targetX,
+      targetY,
+      startTime: performance.now(),
+      duration: 800, // 800ms animation
+      color: ballColor
+    };
+  }
+
+  public isMessageQueueEmpty(): boolean {
+    return this.messageQueue.length === 0;
+  }
+
+  public showAnimatedMessage(text: string, options?: any) {
+    const words = text.split(' ');
+    const startY = Math.random() * 0.2 + 0.4; // Random starting Y position between 0.4 and 0.6
+    const verticalSpacing = 0.05; // Space between words vertically
+
+    words.forEach((word, i) => {
+      setTimeout(() => {
+        const x = Math.random() * 0.4 + 0.3; // Random horizontal position between 0.3 and 0.7
+        const y = startY + (i * verticalSpacing); // Increment Y position for each word (downward)
+        this.showMessage(word, x, y, {
+          ...options,
+          duration: 1500, // Make each word stay for 1.5 seconds
+        });
+      }, i * 800); // Show each word 800ms after the previous one
+    });
+  }
+
+  /**
+   * 🎯 SHOW POSITIONED MESSAGE - Display message with full positioning control
+   * Handles messages from the unified system with positioning data
+   */
+  public showPositionedMessage(text: string, messageData: any) {
+    // For multi-part messages with delay, use the full text array; otherwise split by spaces
+    let words: string[];
+    if (messageData.type === 'multi-part' && messageData.positioning?.delay) {
+      words = messageData.text; // Use the full array for time-based multi-part
+    } else if (messageData.type === 'roll-feedback') {
+      words = messageData.text; // Use the full array for roll-feedback messages
+      console.log(`🎯 ROLL-FEEDBACK: Using full text array: [${words.join(', ')}]`);
+    } else {
+      words = text.split(' '); // Split single text for regular messages
+    }
+
+    const positioning = messageData.positioning || {};
+
+    // 📍 POSITIONING MODES
+    const mode = positioning.mode || 'random';
+    const baseStartX = positioning.startX || (mode === 'random' ? Math.random() * 0.4 + 0.3 : 0.5);
+    const baseStartY = positioning.startY || (mode === 'random' ? Math.random() * 0.2 + 0.4 : 0.5);
+    const verticalSpacing = positioning.verticalSpacing || 0.05;
+    const delay = positioning.delay || 800;
+    const duration = positioning.duration || 1500;
+    const color = positioning.color || 'amber';
+    const fontSize = positioning.fontSize || 24;
+    const effect = positioning.effect || 'glow';
+
+    if (mode === 'fixed') {
+      // FIXED MODE: All words appear at the same position, replacing each other
+      words.forEach((word, i) => {
+        setTimeout(() => {
+          this.showMessage(word, baseStartX, baseStartY, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        }, i * delay);
+      });
+    } else if (mode === 'staggered') {
+      // STAGGERED MODE: Words appear vertically stacked with precise control
+      // Perfect for "FLICK" -> "TO" -> "ROLL" effect
+      words.forEach((word, i) => {
+        setTimeout(() => {
+          const x = baseStartX;
+          const y = baseStartY + (i * verticalSpacing); // Stack vertically downward
+          this.showMessage(word, x, y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        }, i * delay);
+      });
+    } else if (mode === 'reverse-stagger') {
+      // REVERSE-STAGGER MODE: Words appear vertically stacked upward
+      // Perfect for building upward momentum
+      words.forEach((word, i) => {
+        setTimeout(() => {
+          const x = baseStartX;
+          const y = baseStartY - (i * verticalSpacing); // Stack vertically upward
+          this.showMessage(word, x, y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        }, i * delay);
+      });
+    } else if (mode === 'reading') {
+      // READING MODE: Words appear left-to-right, then wrap to next line
+      // Perfect for natural text flow like "Keep calm" -> new line "play more" -> new line "skeech!"
+      const wordsPerLine = positioning.wordsPerLine || 2; // Configurable words per line
+      const horizontalSpacing = positioning.horizontalSpacing || 0.15; // Space between words on same line
+      const lineSpacing = positioning.lineSpacing || verticalSpacing; // Space between lines
+
+      words.forEach((word, i) => {
+        setTimeout(() => {
+          const lineIndex = Math.floor(i / wordsPerLine);
+          const wordInLineIndex = i % wordsPerLine;
+
+          // Calculate position
+          const x = baseStartX + (wordInLineIndex * horizontalSpacing) - ((wordsPerLine - 1) * horizontalSpacing / 2);
+          const y = baseStartY + (lineIndex * lineSpacing);
+
+          this.showMessage(word, x, y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        }, i * delay);
+      });
+    } else if (mode === 'roll-zones') {
+      // ROLL-ZONES MODE: Dedicated zones for immediate roll feedback
+      // Used by roll-feedback type messages for consistent player feedback locations
+      if (messageData.type === 'roll-feedback') {
+        // Define feedback zone positions
+        const leftZone = { x: 0.18, y: 0.02 };    // Upper left corner
+        const rightZone = { x: 0.82, y: 0.02 };   // Upper right corner
+        const chevronLeft = { x: 0.25, y: 0.35 }; // Along left chevron
+        const chevronRight = { x: 0.75, y: 0.35 }; // Along right chevron
+
+        // Auto-split words for dual-zone display (e.g., "SLOW DOWN")
+        if (words.length === 2) {
+          // Two words: first goes left, second goes right
+          console.log(`🎯 ROLL-ZONES: Showing "${words[0]}" at left (${leftZone.x}, ${leftZone.y})`);
+          this.showMessage(words[0], leftZone.x, leftZone.y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+          console.log(`🎯 ROLL-ZONES: Showing "${words[1]}" at right (${rightZone.x}, ${rightZone.y})`);
+          this.showMessage(words[1], rightZone.x, rightZone.y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        } else if (words.length === 1) {
+          // Single word: use specified zone or default to left
+          const zone = messageData.rollFeedback?.zone || 'left';
+          let zonePos;
+
+          switch (zone) {
+            case 'right':
+              zonePos = rightZone;
+              break;
+            case 'chevron-left':
+              zonePos = chevronLeft;
+              break;
+            case 'chevron-right':
+              zonePos = chevronRight;
+              break;
+            case 'left':
+            default:
+              zonePos = leftZone;
+          }
+
+          // Add rotation for chevron zones
+          const rotation = zone === 'chevron-left' ? -Math.PI / 8 : zone === 'chevron-right' ? Math.PI / 8 : undefined;
+
+          this.showMessage(words[0], zonePos.x, zonePos.y, {
+            duration,
+            fontSize,
+            color,
+            effect,
+            rotation
+          });
+        } else {
+          // 3+ words: distribute across zones
+          words.forEach((word, i) => {
+            const isEven = i % 2 === 0;
+            const zonePos = isEven ? leftZone : rightZone;
+
+            this.showMessage(word, zonePos.x, zonePos.y + (Math.floor(i / 2) * 0.05), {
+              duration,
+              fontSize,
+              color,
+              effect
+            });
+          });
+        }
+      } else {
+        // Fallback to random if not properly configured
+        words.forEach((word, i) => {
+          setTimeout(() => {
+            const x = Math.random() * 0.4 + 0.3;
+            const y = baseStartY + (i * verticalSpacing);
+            this.showMessage(word, x, y, {
+              duration,
+              fontSize,
+              color,
+              effect
+            });
+          }, i * delay);
+        });
+      }
+    } else {
+      // RANDOM MODE: Default behavior with random positioning
+      words.forEach((word, i) => {
+        setTimeout(() => {
+          const x = Math.random() * 0.4 + 0.3;
+          const y = baseStartY + (i * verticalSpacing);
+          this.showMessage(word, x, y, {
+            duration,
+            fontSize,
+            color,
+            effect
+          });
+        }, i * delay);
+      });
+    }
   }
 
   /**
@@ -265,44 +554,6 @@ export class BoardLighting {
     });
   }
 
-  /**
-   * 🎯 FLICK TO ROLL SEQUENCE - Animated instruction sequence
-   */
-  showFlickToRollSequence() {
-    // Clear any existing messages
-    this.clearMessages();
-
-    // Sequential animation: "Flick" → "To" → "Roll"
-    // Each word fades in, stays lit, then fades as next appears
-
-    // "Flick" appears first (bottom of launch area)
-    this.showMessage("FLICK", 0.5, 0.85, {
-      fontSize: 24,
-      color: 'amber',
-      effect: 'fade',
-      duration: 1200
-    });
-
-    // "To" appears after 800ms (middle)
-    setTimeout(() => {
-      this.showMessage("TO", 0.5, 0.80, {
-        fontSize: 20,
-        color: 'amber',
-        effect: 'fade',
-        duration: 1200
-      });
-    }, 800);
-
-    // "Roll" appears after 1600ms (top)
-    setTimeout(() => {
-      this.showMessage("ROLL", 0.5, 0.75, {
-        fontSize: 24,
-        color: 'amber',
-        effect: 'fade',
-        duration: 1200
-      });
-    }, 1600);
-  }
 
   /**
    * ⚔️ RETRIBUTION ROUND - Show retribution message on board
@@ -438,8 +689,8 @@ export class BoardLighting {
 
     if (isWinner) {
       // Victory messages
-      this.showMessage("VICTORY!", 0.5, 0.3, {
-        fontSize: 32,
+      this.showMessage("VICTORY!", 0.5, 0.35, {
+        fontSize: 28,
         color: 'green',
         effect: 'pulse',
         duration: Infinity // Stay forever
@@ -495,7 +746,7 @@ export class BoardLighting {
     }
 
     // Arrow pointing to menu (bottom right)
-    this.showMessage("MENU ⤷", 0.85, 0.9, {
+    this.showMessage("MENU ⤷", 0.80, 0.95, {
       fontSize: 16,
       color: 'amber',
       effect: 'pulse',
@@ -805,6 +1056,11 @@ export class BoardLighting {
       const x = msg.x <= 1 ? boardRect.x + msg.x * boardRect.w : msg.x;
       const y = msg.y <= 1 ? boardRect.y + msg.y * boardRect.h : msg.y;
 
+      // Debug logging for roll-feedback messages
+      if (msg.lines.some(line => line.includes('SLOW') || line.includes('DOWN'))) {
+        console.log(`🎯 RENDERING: "${msg.lines[0]}" at (${x.toFixed(1)}, ${y.toFixed(1)}) - boardRect: ${boardRect.x}, ${boardRect.y}, ${boardRect.w}x${boardRect.h}`);
+      }
+
       // Calculate alpha based on effect
       let alpha = msg.intensity;
       if (msg.effect === 'fade') {
@@ -839,6 +1095,12 @@ export class BoardLighting {
         // Apply perspective scaling centered on the text position
         ctx.translate(x, lineY); // Move to text position
         ctx.scale(lineScale, lineScale); // Scale down for perspective
+
+        // Apply rotation if specified (for chevron messages)
+        if (msg.rotation !== undefined) {
+          ctx.rotate(msg.rotation);
+        }
+
         ctx.translate(-x, -lineY); // Move back
 
         // Outer glow (largest, most transparent)
@@ -933,39 +1195,158 @@ export class BoardLighting {
 
     ctx.save();
 
-    // Position in lower left corner of board
-    const displayX = boardBounds.x + 20;
-    const displayY = boardBounds.y + boardBounds.height - 60;
-    const ballRadius = 8;
-    const ballSpacing = 20;
+    // 📝 CONFIGURABLE POSITIONING AND STYLING
+    // Adjust these values to customize the display appearance and position
+    const displayX = boardBounds.x + 10;  // Horizontal offset from left edge (pixels)
+    const displayY = boardBounds.y + boardBounds.height - 40;  // Vertical offset from bottom (pixels)
+    const ballRadius = 6;  // Size of each ball indicator (pixels)
+    const ballSpacing = 15;  // Space between balls (pixels)
+    const ballsLeftText = "Skrollrs:";
 
-    // Draw "BALLS LEFT:" label
-    ctx.fillStyle = '#FFD700';
-    ctx.font = 'bold 14px Arial';
+    // Text configuration
+    const textOffsetY = -25;  // Distance above balls for text (negative = above)
+    const textFontSize = 14;  // Font size for "BALLS LEFT:" label
+    const textFontWeight = 'bold';  // Font weight: 'normal', 'bold', 'bolder', etc.
+    const textFontFamily = 'Arial';  // Font family: 'Arial', 'Helvetica', 'Georgia', etc.
+    const textGlowIntensity = 12;  // Glow blur radius for text (0 = no glow)
+    const ballGlowIntensity = 8;  // Glow blur radius for balls
+
+    // Draw "BALLS LEFT:" label with pinball-style glow effect
+    const textColor = this.ballsLeftColor;  // Use same color as balls for consistency
+
+    // Create glowing text effect (similar to other board text)
+    ctx.font = `${textFontWeight} ${textFontSize}px ${textFontFamily}`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('BALLS LEFT:', displayX, displayY - 25);
 
-    // Draw remaining balls
-    for (let i = 0; i < this.ballsLeft; i++) {
+    // Draw glow layer
+    ctx.shadowColor = textColor;
+    ctx.shadowBlur = textGlowIntensity;
+    ctx.fillStyle = textColor;
+    ctx.fillText(ballsLeftText, displayX - 8, displayY + textOffsetY);
+
+    // Draw main text (brighter, no shadow)
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = textColor;
+    ctx.fillText(ballsLeftText, displayX - 7, displayY + textOffsetY);
+
+    // Update rolling ball animation
+    this.updateRollingBallAnimation();
+
+    // Draw remaining balls (skip the rightmost one if it's rolling)
+    const ballsToShow = this.rollingBall?.active ? Math.max(0, this.ballsLeft - 1) : this.ballsLeft;
+    for (let i = 0; i < ballsToShow; i++) {
       const ballX = displayX + (i * ballSpacing);
       const ballY = displayY;
 
-      // Draw ball with glow effect
-      ctx.shadowColor = '#FFD700';
-      ctx.shadowBlur = 8;
-      ctx.fillStyle = '#FFD700';
+      // Draw ball with glow effect using game ball color
+      ctx.shadowColor = this.ballsLeftColor;
+      ctx.shadowBlur = ballGlowIntensity;
+      ctx.fillStyle = this.ballsLeftColor;
       ctx.beginPath();
       ctx.arc(ballX, ballY, ballRadius, 0, Math.PI * 2);
       ctx.fill();
 
-      // Add rim for definition
+      // Add rim for definition (darker version of ball color)
       ctx.shadowBlur = 0;
-      ctx.strokeStyle = '#CC9900';
+      const rimColor = this.darkenColor(this.ballsLeftColor, 0.3);
+      ctx.strokeStyle = rimColor;
       ctx.lineWidth = 1;
       ctx.stroke();
     }
 
+    // Draw rolling ball if animation is active
+    if (this.rollingBall?.active) {
+      this.drawRollingBall(ctx, ballRadius);
+    }
+
     ctx.restore();
+  }
+
+  /**
+   * 🎯 Update rolling ball animation
+   */
+  private updateRollingBallAnimation() {
+    if (!this.rollingBall?.active) return;
+
+    const now = performance.now();
+    const elapsed = now - this.rollingBall.startTime;
+
+    if (elapsed >= this.rollingBall.duration) {
+      // Animation complete - ball should persist at target position as the game ball
+      this.rollingBall.active = false;
+      // Don't set to null - keep the ball at target position for drawing
+
+      // Apply any pending ball count update that was deferred during animation
+      if (this.pendingBallsLeft !== null) {
+        this.ballsLeft = this.pendingBallsLeft;
+        this.pendingBallsLeft = null;
+      }
+    }
+  }
+
+  /**
+   * 🎯 Draw the rolling ball animation
+   */
+  private drawRollingBall(ctx: CanvasRenderingContext2D, ballRadius: number) {
+    if (!this.rollingBall) return;
+
+    let currentX, currentY;
+
+    if (this.rollingBall.active) {
+      // Ball is animating
+      const now = performance.now();
+      const elapsed = now - this.rollingBall.startTime;
+      const progress = Math.min(elapsed / this.rollingBall.duration, 1);
+
+      // Ease-out animation for smooth deceleration
+      const easedProgress = 1 - Math.pow(1 - progress, 3);
+
+      // Calculate current position
+      currentX = this.rollingBall.startX + (this.rollingBall.targetX - this.rollingBall.startX) * easedProgress;
+      currentY = this.rollingBall.startY + (this.rollingBall.targetY - this.rollingBall.startY) * easedProgress;
+    } else {
+      // Ball animation is complete, show ball at target position
+      currentX = this.rollingBall.targetX;
+      currentY = this.rollingBall.targetY;
+    }
+
+    // Draw the ball using game ball color
+    const ballColor = this.rollingBall.color;
+    ctx.shadowColor = ballColor;
+    ctx.shadowBlur = this.rollingBall.active ? 12 : 8; // More glow when moving
+    ctx.fillStyle = ballColor;
+    ctx.beginPath();
+    ctx.arc(currentX, currentY, ballRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Add rim for definition (darker version of ball color)
+    ctx.shadowBlur = 0;
+    // Create a darker version of the ball color for the rim
+    const darkerColor = this.darkenColor(ballColor, 0.3);
+    ctx.strokeStyle = darkerColor;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  /**
+   * Helper to darken a color
+   */
+  private darkenColor(color: string, factor: number): string {
+    // Simple darkening for hex colors
+    if (color.startsWith('#')) {
+      const hex = color.slice(1);
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+
+      const newR = Math.floor(r * (1 - factor));
+      const newG = Math.floor(g * (1 - factor));
+      const newB = Math.floor(b * (1 - factor));
+
+      return `#${newR.toString(16).padStart(2, '0')}${newG.toString(16).padStart(2, '0')}${newB.toString(16).padStart(2, '0')}`;
+    }
+    // Fallback for non-hex colors
+    return color;
   }
 }

@@ -1,0 +1,779 @@
+{
+  "messages": [
+    {
+      "id": "peace_love_skeech",
+      "text": ["Peace, Love, Skeech"],
+      "type": "general"
+    },
+    {
+      "id": "cake_is_a_lie",
+      "text": ["The cake is a lie"],
+      "type": "general"
+    },
+    {
+      "id": "tell_your_friends",
+      "text": ["Tell your friends about Skeech!"],
+      "type": "general"
+    },
+    {
+      "id": "skeech_hint",
+      "text": ["Hint: to get a skeech, roll a 1, 3, and 5 in one frame."],
+      "type": "hint",
+      "progression": { "minGames": 5 }
+    },
+    {
+      "id": "knock_knock_joke",
+      "text": ["Knock knock...", "Who's there?", "Skeech.", "Skeech who?", "Skeech you later!"],
+      "type": "multi-part",
+      "progression": { "minGames": 20 }
+    },
+    {
+      "id": "three_ditch_shots",
+      "text": ["dang, 3 in a row?", "you ok bro?"],
+      "type": "general",
+      "trigger": "consecutiveDitches",
+      "triggerValue": 3,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.35,
+        "verticalSpacing": 0.08,
+        "delay": 300,
+        "duration": 2000,
+        "color": "red",
+        "fontSize": 18,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "almost_a_skeech",
+      "text": ["So close to a Skeech!"],
+      "type": "general",
+      "trigger": "almostSkeech"
+    },
+    {
+      "id": "nice_roll",
+      "text": ["Nice roll!"],
+      "type": "general"
+    },
+    {
+      "id": "keep_it_up",
+      "text": ["Keep it up!"],
+      "type": "general"
+    },
+    {
+      "id": "flick_to_roll",
+      "text": ["SCROLL", "TO", "ROLL"],
+      "type": "multi-part",
+      "trigger": "turn_start",
+      "positioning": {
+        "mode": "reverse-stagger",
+        "startX": 0.5,
+        "startY": 0.8,
+        "verticalSpacing": 0.03,
+        "delay": 500,
+        "duration": 1000,
+        "color": "amber",
+        "fontSize": 18,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "slow_down_velocity",
+      "text": ["SLOW", "DOWN"],
+      "type": "roll-feedback",
+      "trigger": "high_velocity",
+      "triggerValue": -1425,
+      "positioning": {
+        "mode": "roll-zones",
+        "duration": 1800,
+        "color": "red",
+        "fontSize": 26,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "easy_there_velocity",
+      "text": ["EASY THERE"],
+      "type": "general",
+      "trigger": "medium_velocity",
+      "triggerValue": -350,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.45,
+        "verticalSpacing": 0.06,
+        "delay": 400,
+        "duration": 1600,
+        "color": "orange",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "nice_shot_score",
+      "text": ["NICE", "SHOT!"],
+      "type": "roll-feedback",
+      "trigger": "score_3_points",
+      "positioning": {
+        "mode": "roll-zones",
+        "duration": 2200,
+        "color": "green",
+        "fontSize": 30,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "bullseye_score",
+      "text": ["BULLSEYE!"],
+      "type": "roll-feedback",
+      "trigger": "score_5_points",
+      "rollFeedback": {
+        "zone": "right"
+      },
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "green",
+        "fontSize": 26,
+        "effect": "pulse",
+        "duration": 2000
+      }
+    },
+    {
+      "id": "good_score",
+      "text": ["GOOD!"],
+      "type": "roll-feedback",
+      "trigger": "score_1_point",
+      "rollFeedback": {
+        "zone": "right"
+      },
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "amber",
+        "fontSize": 20,
+        "effect": "fade",
+        "duration": 1200
+      }
+    },
+
+    {
+      "id": "turn_start_lets_go",
+      "text": ["LET’S", "GO!"],
+      "type": "multi-part",
+      "trigger": "turn_start",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.3,
+        "verticalSpacing": 0.07,
+        "delay": 480,
+        "duration": 1600,
+        "color": "blue",
+        "fontSize": 26,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "turn_start_you_got_this",
+      "text": ["YOU", "GOT", "THIS"],
+      "type": "multi-part",
+      "trigger": "turn_start",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.33,
+        "verticalSpacing": 0.07,
+        "delay": 520,
+        "duration": 1800,
+        "color": "green",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "turn_start_skroll",
+      "text": ["LET’S", "SKROLL!"],
+      "type": "multi-part",
+      "trigger": "turn_start",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.36,
+        "verticalSpacing": 0.08,
+        "delay": 540,
+        "duration": 1800,
+        "color": "amber",
+        "fontSize": 28,
+        "effect": "pulse"
+      }
+    },
+
+    {
+      "id": "velocity_way_too_hot",
+      "text": ["TOO", "HOT!"],
+      "type": "general",
+      "trigger": "high_velocity",
+      "triggerValue": -1300,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.50,
+        "startY": 0.38,
+        "verticalSpacing": 0.05,
+        "delay": 260,
+        "duration": 1000,
+        "color": "red",
+        "fontSize": 24,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "velocity_spicy",
+      "text": ["SPICY"],
+      "type": "general",
+      "trigger": "high_velocity",
+      "triggerValue": -1100,
+      "positioning": {
+        "mode": "roll-zones",
+        "color": "red",
+        "fontSize": 22,
+        "effect": "glow",
+        "duration": 1200
+      }
+    },
+    {
+      "id": "velocity_nice_and_smooth",
+      "text": ["SMOOTH"],
+      "type": "general",
+      "trigger": "medium_velocity",
+      "triggerValue": -420,
+      "positioning": {
+        "mode": "fixed",
+        "startX": 0.2,
+        "startY": 0.30,
+        "color": "blue",
+        "fontSize": 20,
+        "effect": "fade",
+        "duration": 1100
+      }
+    },
+
+    {
+      "id": "score1_chip",
+      "text": ["CHIP"],
+      "type": "general",
+      "trigger": "score_1_point",
+      "positioning": {
+        "mode": "fixed",
+        "startX": 0.25,
+        "startY": 0.28,
+        "color": "amber",
+        "fontSize": 18,
+        "effect": "fade",
+        "duration": 1000
+      }
+    },
+    {
+      "id": "score3_cheers",
+      "text": ["CHEERS!"],
+      "type": "general",
+      "trigger": "score_3_points",
+      "positioning": {
+        "mode": "fixed",
+        "startX": 0.8,
+        "startY": 0.22,
+        "color": "green",
+        "fontSize": 22,
+        "effect": "glow",
+        "duration": 1600
+      }
+    },
+    {
+      "id": "score5_wow",
+      "text": ["WOW!"],
+      "type": "general",
+      "trigger": "score_5_points",
+      "positioning": {
+        "mode": "fixed",
+        "startX": 0.1,
+        "startY": 0.10,
+        "color": "green",
+        "fontSize": 30,
+        "effect": "pulse",
+        "duration": 2200
+      }
+    },
+    {
+      "id": "score5_the_perfect_drop",
+      "text": ["PERFECT", "DROP"],
+      "type": "multi-part",
+      "trigger": "score_5_points",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.18,
+        "verticalSpacing": 0.06,
+        "delay": 420,
+        "duration": 2000,
+        "color": "green",
+        "fontSize": 26,
+        "effect": "glow"
+      }
+    },
+
+    {
+      "id": "ditch_coach_2",
+      "text": ["BREATHE", "AND", "RESET"],
+      "type": "multi-part",
+      "trigger": "consecutiveDitches",
+      "triggerValue": 2,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.42,
+        "verticalSpacing": 0.06,
+        "delay": 480,
+        "duration": 1800,
+        "color": "amber",
+        "fontSize": 22,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "ditch_coach_3",
+      "text": ["AIM", "EARLY"],
+      "type": "multi-part",
+      "trigger": "consecutiveDitches",
+      "triggerValue": 3,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.52,
+        "startY": 0.44,
+        "verticalSpacing": 0.06,
+        "delay": 480,
+        "duration": 1800,
+        "color": "red",
+        "fontSize": 22,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "ditch_coach_4",
+      "text": ["TRY", "LESS", "POWER"],
+      "type": "multi-part",
+      "trigger": "consecutiveDitches",
+      "triggerValue": 4,
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.48,
+        "startY": 0.46,
+        "verticalSpacing": 0.06,
+        "delay": 480,
+        "duration": 2000,
+        "color": "orange",
+        "fontSize": 22,
+        "effect": "pulse"
+      }
+    },
+    
+    {
+      "id": "almost_skeech_hype",
+      "text": ["ONE", "MORE!"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.26,
+        "verticalSpacing": 0.06,
+        "delay": 520,
+        "duration": 1600,
+        "color": "blue",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "almost_skeech_you_got_it",
+      "text": ["YOU’VE", "GOT", "IT"],
+      "type": "multi-part",
+      "trigger": "almostSkeech",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.28,
+        "verticalSpacing": 0.06,
+        "delay": 480,
+        "duration": 1800,
+        "color": "green",
+        "fontSize": 24,
+        "effect": "pulse"
+      }
+    },
+
+    
+    {
+      "id": "retribution_failed_alt",
+      "text": ["SO", "CLOSE"],
+      "type": "multi-part",
+      "trigger": "retribution_failed",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.3,
+        "verticalSpacing": 0.2,
+        "delay": 900,
+        "duration": 2600,
+        "color": "red",
+        "fontSize": 22,
+        "effect": "fade"
+      }
+    },
+
+    
+    {
+      "id": "tip_spin_bias",
+      "text": ["Did you know:", "a gentle curve can guide edge shots into pockets."],
+      "type": "multi-part",
+      "progression": { "minGames": 2, "maxGames": 12 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.38,
+        "verticalSpacing": 0.06,
+        "delay": 600,
+        "duration": 2400,
+        "color": "amber",
+        "fontSize": 20,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "tip_aim_low",
+      "text": ["PRO TIP:", "Aim lower, roll longer.", "Speed kills accuracy."],
+      "type": "multi-part",
+      "progression": { "minRolls": 60, "maxRolls": 600 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.52,
+        "startY": 0.4,
+        "verticalSpacing": 0.05,
+        "delay": 480,
+        "duration": 2600,
+        "color": "blue",
+        "fontSize": 20,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "tip_skeech_math",
+      "text": ["SKEECH =", "1 + 3 + 5", "in one frame."],
+      "type": "multi-part",
+      "progression": { "minGames": 3, "maxGames": 30 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.48,
+        "startY": 0.34,
+        "verticalSpacing": 0.06,
+        "delay": 520,
+        "duration": 2400,
+        "color": "amber",
+        "fontSize": 22,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "tip_gutter_is_zero",
+      "text": ["Heads up:", "the moat is zero."],
+      "type": "multi-part",
+      "progression": { "minGames": 1, "maxGames": 10 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.2,
+        "startY": 0.55,
+        "verticalSpacing": 0.06,
+        "delay": 500,
+        "duration": 1800,
+        "color": "orange",
+        "fontSize": 18,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "tip_bust_rule",
+      "text": ["Don’t bust:", "over 21 resets to 15."],
+      "type": "multi-part",
+      "progression": { "minGames": 1, "maxGames": 25 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.78,
+        "startY": 0.52,
+        "verticalSpacing": 0.06,
+        "delay": 500,
+        "duration": 1900,
+        "color": "amber",
+        "fontSize": 18,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "tip_combo_focus",
+      "text": ["Streaks matter:", "stay smooth for control."],
+      "type": "multi-part",
+      "progression": { "minRolls": 120 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.32,
+        "verticalSpacing": 0.05,
+        "delay": 450,
+        "duration": 2000,
+        "color": "blue",
+        "fontSize": 18,
+        "effect": "fade"
+      }
+    },
+
+    {
+      "id": "fun_the_cake_is_a_lie_mp",
+      "text": ["THE", "CAKE", "IS", "A", "LIE"],
+      "type": "multi-part",
+      "progression": { "minGames": 15 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.25,
+        "verticalSpacing": 0.05,
+        "delay": 350,
+        "duration": 1800,
+        "color": "blue",
+        "fontSize": 22,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "fun_apollo_13",
+      "text": ["APOLLO", "13 🚀"],
+      "type": "multi-part",
+      "progression": { "minRolls": 50 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.52,
+        "startY": 0.22,
+        "verticalSpacing": 0.05,
+        "delay": 420,
+        "duration": 1600,
+        "color": "green",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "fun_rimrunner_wink",
+      "text": ["RIM", "RUNNER 😉"],
+      "type": "multi-part",
+      "progression": { "minGames": 10 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.27,
+        "verticalSpacing": 0.05,
+        "delay": 460,
+        "duration": 1600,
+        "color": "amber",
+        "fontSize": 22,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "fun_lets_skroll",
+      "text": ["LET’S", "SKROLL"],
+      "type": "multi-part",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.48,
+        "startY": 0.31,
+        "verticalSpacing": 0.05,
+        "delay": 500,
+        "duration": 1500,
+        "color": "green",
+        "fontSize": 24,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "fun_zen",
+      "text": ["roll", "breathe", "repeat"],
+      "type": "multi-part",
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.44,
+        "verticalSpacing": 0.05,
+        "delay": 420,
+        "duration": 1600,
+        "color": "blue",
+        "fontSize": 18,
+        "effect": "fade"
+      }
+    },
+
+    
+    {
+      "id": "enc_one_more_point",
+      "text": ["ONE", "MORE", "POINT"],
+      "type": "multi-part",
+      "progression": { "minGames": 1 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.24,
+        "verticalSpacing": 0.05,
+        "delay": 480,
+        "duration": 1600,
+        "color": "green",
+        "fontSize": 22,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "enc_to_21",
+      "text": ["TO", "TWENTY-ONE!"],
+      "type": "multi-part",
+      "progression": { "minGames": 1 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.52,
+        "startY": 0.26,
+        "verticalSpacing": 0.06,
+        "delay": 520,
+        "duration": 1800,
+        "color": "amber",
+        "fontSize": 24,
+        "effect": "pulse"
+      }
+    },
+    {
+      "id": "enc_halfway",
+      "text": ["HALFWAY", "THERE"],
+      "type": "multi-part",
+      "progression": { "minRolls": 40 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.28,
+        "verticalSpacing": 0.05,
+        "delay": 480,
+        "duration": 1600,
+        "color": "blue",
+        "fontSize": 22,
+        "effect": "fade"
+      }
+    },
+
+    
+    {
+      "id": "adv_edge_entries",
+      "text": ["Edge entries:", "shallow angle → cleaner drops."],
+      "type": "multi-part",
+      "progression": { "minSkeeches": 1, "minGames": 12 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.48,
+        "startY": 0.36,
+        "verticalSpacing": 0.05,
+        "delay": 520,
+        "duration": 2200,
+        "color": "blue",
+        "fontSize": 20,
+        "effect": "glow"
+      }
+    },
+    {
+      "id": "adv_spin_control",
+      "text": ["Spin control:", "small swipe curves, big wins."],
+      "type": "multi-part",
+      "progression": { "minRolls": 150 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.54,
+        "startY": 0.38,
+        "verticalSpacing": 0.05,
+        "delay": 520,
+        "duration": 2200,
+        "color": "amber",
+        "fontSize": 20,
+        "effect": "fade"
+      }
+    },
+
+    { "id": "rand_ggez", "text": ["gg ez"], "type": "general", "progression": { "minGames": 10 } },
+    { "id": "rand_lfg", "text": ["LFG"], "type": "general" },    
+    { "id": "rand_who_needs_sleep", "text": ["who needs sleep?"], "type": "general" },
+    { "id": "rand_rim_gremlin", "text": ["rim gremlin is watching"], "type": "general" },
+    { "id": "rand_rim_gremlin_friend", "text": ["rim gremlin is your pal"], "type": "general" },
+    { "id": "rand_peach_love", "text": ["peace. love. skrollrollr."], "type": "general" },
+    { "id": "rand_you_gonna_lose", "text": ["You're gonna lose!"], "type": "general" },
+    { "id": "rand_aim_for_five", "text": ["Aim for 5!"], "type": "general" },
+    { "id": "rand_nice_and_slow", "text": ["Try it nice and slow"], "type": "general" },
+    { "id": "rand_nice_and_easy", "text": ["nice and easy"], "type": "general" },
+    { "id": "rand_ok_but_make_it_art", "text": ["ok but make it art"], "type": "general" },
+    { "id": "rand_lets_skroll", "text": ["let's skroll"], "type": "general" },
+    { "id": "rand_one_more", "text": ["one more"], "type": "general" },
+    { "id": "rand_breathe", "text": ["breathe"], "type": "general" },
+    { "id": "rand_trust_the_curve", "text": ["trust the curve"], "type": "general" },
+    { "id": "rand_smooth_is_fast", "text": ["smooth is fast"], "type": "general" },
+    { "id": "rand_edge_entry", "text": ["edge entry"], "type": "general" },
+    { "id": "rand_find_the_line", "text": ["find the line"], "type": "general" },
+    { "id": "rand_arc_it", "text": ["arc it"], "type": "general" },
+    { "id": "rand_send_it", "text": ["send it"], "type": "general" },
+    { "id": "rand_easy_power", "text": ["easy power"], "type": "general" },
+    { "id": "rand_no_gutters", "text": ["no gutters"], "type": "general" },
+    { "id": "rand_watch_the_tilt", "text": ["watch the tilt"], "type": "general" },
+    { "id": "rand_mind_the_tilt", "text": ["mind the tilt"], "type": "general" },
+    { "id": "rand_spin_a_little", "text": ["spin it a little"], "type": "general" },
+    { "id": "rand_center_overrated", "text": ["center hole is overrated"], "type": "general" },
+    { "id": "rand_go_for_three", "text": ["go for 3"], "type": "general" },
+    { "id": "rand_all_control", "text": ["all control"], "type": "general" },
+    { "id": "rand_twenty_one_or_bust", "text": ["21 or bust"], "type": "general" },
+    { "id": "rand_clean_drop", "text": ["clean drop"], "type": "general" },
+    { "id": "rand_rimrunner_ready", "text": ["rimrunner ready"], "type": "general" },
+    { "id": "rand_aim_low_roll_long", "text": ["aim low, roll long"], "type": "general" },
+    { "id": "rand_may_the_force", "text": ["may the skroll be with you"], "type": "general" },
+
+    
+    {
+      "id": "fact_21_rule",
+      "text": ["Roll to 21.", "Go over?", "Back to 15."],
+      "type": "multi-part",
+      "progression": { "minGames": 1, "maxGames": 15 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.34,
+        "verticalSpacing": 0.05,
+        "delay": 520,
+        "duration": 2200,
+        "color": "amber",
+        "fontSize": 20,
+        "effect": "fade"
+      }
+    },
+    {
+      "id": "fact_four_balls",
+      "text": ["four balls.", "four chances."],
+      "type": "multi-part",
+      "progression": { "minGames": 1, "maxGames": 15 },
+      "positioning": {
+        "mode": "staggered",
+        "startX": 0.5,
+        "startY": 0.36,
+        "verticalSpacing": 0.06,
+        "delay": 520,
+        "duration": 2000,
+        "color": "blue",
+        "fontSize": 20,
+        "effect": "fade"
+      }
+    }
+  ]
+}
