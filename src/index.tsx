@@ -409,14 +409,8 @@ class Skeech {
             const winner = winnerPlayer === 0 ? this.player1 : this.player2;
             const loser = winnerPlayer === 0 ? this.player2 : this.player1;
 
-            this.renderer.showModal({
-              title: "Sudden Death Victory!",
-              body: `<strong>${winner?.userName}</strong> wins sudden death with ${winnerPlayer === 0 ? this.suddenDeathScores[0] : this.suddenDeathScores[1]} points!`,
-              button: "Game Over",
-              onClose: () => {
-                this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
-              }
-            });
+            // Show game over directly on board instead of modal
+            this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
           }
 
           // Update UI with current state
@@ -1350,14 +1344,8 @@ class Skeech {
       this.phase = 'over';
       this.finishGameSave();
 
-      this.renderer.showModal({
-        title: "Sudden Death Victory!",
-        body: `<strong>${winner?.userName}</strong> wins sudden death with ${winnerPlayer === 0 ? player0Score : player1Score} points!`,
-        button: "Game Over",
-        onClose: () => {
-          this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
-        }
-      });
+      // Show game over directly on board instead of modal
+      this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
     }
     this.saveGameStateToDb();
   }
