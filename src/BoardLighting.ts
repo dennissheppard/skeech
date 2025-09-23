@@ -553,7 +553,7 @@ export class BoardLighting {
     this.clearMessages();
 
     // Show VS match-up in center of board
-    this.showMessage(player1Name.toUpperCase(), 0.5, 0.35, {
+    this.showMessage(player1Name.toUpperCase(), 0.5, 0.45, {
       fontSize: 22,
       color: 'amber',
       effect: 'glow',
@@ -567,7 +567,7 @@ export class BoardLighting {
       duration: duration
     });
 
-    this.showMessage(aiName.toUpperCase(), 0.5, 0.65, {
+    this.showMessage(aiName.toUpperCase(), 0.5, 0.58, {
       fontSize: 22,
       color: 'blue',
       effect: 'glow',

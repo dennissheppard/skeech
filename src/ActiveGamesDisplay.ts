@@ -37,13 +37,6 @@ export class ActiveGamesDisplay {
             return;
         }
 
-        const title = document.createElement('h3');
-        title.textContent = 'Your Active Games';
-        title.style.margin = '0 0 8px 0';
-        title.style.fontSize = '16px';
-        title.style.fontWeight = '600';
-        this.container.appendChild(title);
-
         const list = document.createElement('div');
         list.className = 'active-games-list';
 

@@ -74,6 +74,7 @@ export class Renderer {
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
   private isIntroActive = false;
+  public isAIGame: boolean = false;
   public gameState: GameState | null = null;
   public stats: IUser | null = null;
   private leftWidgetManager?: WidgetManager;
@@ -927,7 +928,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // Next Ball button
     const nextBallButton = document.createElement("button");
     nextBallButton.textContent = "Next Ball";
-    nextBallButton.className = "next-ball-btn";
+    nextBallButton.className = "skeech-btn next-ball-btn";
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
     
@@ -941,7 +942,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // Menu button (offset color from Next Ball button) - positioned at bottom right
     const menuButton = document.createElement("button");
     menuButton.textContent = "Menu";
-    menuButton.className = "menu-btn";
+    menuButton.className = "skeech-btn skeech-btn-secondary menu-btn";
     menuButton.style.marginTop = "auto"; // Push to bottom like Next Ball button
     menuButton.onclick = () => this.toggleMenu('game-menu-dropdown', menuButton);
     rightPanel.appendChild(menuButton);
@@ -954,8 +955,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const menuItems = [
       { label: "Back to Lobby", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } },
       { label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } },
-      { label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } }
     ];
+
+    if (!this.isAIGame) {
+      menuItems.push({ label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } });
+    }
 
     menuItems.forEach((item, index) => {
       const menuItem = document.createElement("button");
@@ -1268,9 +1272,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const isWinner = currentUser?.id === winnerId;
     const isMultiplayer = loser !== undefined && loser !== null;
 
-    // Map scores correctly - scores array is [player0Score, player1Score]
-    // We need to figure out which player won and map scores accordingly
-    const winnerScore = 21; // Winner always has 21 (hit target)
+    const winnerScore = 21;
     const loserScore = isMultiplayer && scores ? (scores[0] === 21 ? scores[1] : scores[0]) : 0;
 
     const title = isWinner ? 'Victory!' : 'Game Over';
@@ -1279,22 +1281,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       : `${winner.userName} wins!`;
 
     const scoreDisplay = isMultiplayer
-      ? `<div style="margin:12px 0;color:#ccc;font-size:14px">
-           ${winner.userName}: ${winnerScore} - ${loser!.userName}: ${loserScore}
-         </div>`
+      ? `${winner.userName}: ${winnerScore} - ${loser!.userName}: ${loserScore}`
       : '';
 
-    this.overlay.innerHTML = `
-      <div style="background:#111;padding:24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
-        <div id="ovText" style="font-weight:700;font-size:24px;margin-bottom:8px;color:${isWinner ? '#4CAF50' : '#ff6b6b'}">${title}</div>
-        <div id="ovSub" style="opacity:.85;margin-bottom:8px;font-size:16px">${subtitle}</div>
-        ${scoreDisplay}
-        <div style="display:flex;gap:12px;justify-content:center;margin-top:20px">
-          ${isMultiplayer ? '<button id="rematchBtn" class="skeech-btn" style="width:auto">Rematch</button>' : ''}
-          <button id="playAgainBtn" class="skeech-btn" style="width:auto">${isMultiplayer ? 'New Game' : 'Play Again'}</button>
-          ${isMultiplayer ? '<button id="lobbyBtn" class="skeech-btn" style="width:auto;background:#666">Return to Lobby</button>' : ''}
-        </div>
-      </div>`;
+    this.overlay.innerHTML = RendererTemplates.winOverlay(title, subtitle, scoreDisplay, isMultiplayer, isWinner);
 
     this.setupEndGameButtons(isMultiplayer);
   }
@@ -1367,26 +1357,16 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
   showTwoButtonDialog(msg: string, button1Text: string, button1Handler: () => void, button2Text: string, button2Handler: () => void) {
-    // Create custom HTML with two buttons
-    this.overlay.innerHTML = `
-      <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:280px;max-width:90vw;text-align:center">
-        <div style="font-weight:700;font-size:18px;margin-bottom:16px;color:#fff;line-height:1.4">
-          ${msg}
-        </div>
-        <div style="display:flex;gap:12px;justify-content:center">
-          <button id="btn1" class="skeech-btn" style="width:auto;background:#333">${button1Text}</button>
-          <button id="btn2" class="skeech-btn" style="width:auto">${button2Text}</button>
-        </div>
-      </div>`;
-    
+    this.overlay.innerHTML = RendererTemplates.twoButtonDialog(msg, button1Text, button2Text);
+
     if (!document.body.contains(this.overlay)) document.body.appendChild(this.overlay);
-    
+
     const btn1 = this.overlay.querySelector<HTMLButtonElement>('#btn1')!;
     const btn2 = this.overlay.querySelector<HTMLButtonElement>('#btn2')!;
-    
+
     btn1.onclick = button1Handler;
     btn2.onclick = button2Handler;
-    
+
     this.overlay.style.display = 'flex';
   }
 
@@ -1548,7 +1528,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         </div>
         <div class="skeech-lobby-row-actions" style="display: none;">
           <button class="skeech-lobby-action-btn skeech-btn-secondary" data-action="profile">Profile</button>
-          <button class="skeech-lobby-action-btn skeech-btn-challenge" data-action="challenge">Challenge</button>
+          <button class="skeech-lobby-action-btn skeech-btn-primary" data-action="challenge">Challenge</button>
         </div>
       `;
 
@@ -1614,16 +1594,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
 
   public showIncomingInvite(fromUserName: string, onAccept: () => void, onDecline: () => void) {
-  const html = `
-    <div style="background:#111;padding:18px 20px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:280px;max-width:90vw;text-align:center">
-      <div style="font-weight:700;font-size:20px;margin-bottom:8px;color:#fff">Match Request</div>
-      <div style="opacity:.85;margin-bottom:14px"><strong>${fromUserName}</strong> wants a Skeech showdown. Accept?</div>
-      <div style="display:flex;gap:8px;justify-content:center">
-        <button id="invDecline" class="skeech-btn-secondary" style="width:auto">Decline</button>
-        <button id="invAccept"  class="skeech-btn"            style="width:auto">Accept</button>
-      </div>
-    </div>`;
-    this.overlay.innerHTML = html;
+    this.overlay.innerHTML = RendererTemplates.incomingInvite(fromUserName);
     this.overlay.style.display = 'flex';
     this.handlers.pauseTimer?.();
 
@@ -1657,19 +1628,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
   public showRestartRequest(fromUserName: string, accept: () => void, decline: () => void) {
-    // Create a custom modal with two buttons for restart request
     this.overlay.style.display = 'flex';
-    this.overlay.innerHTML = `
-      <div style="background:#111;padding:18px 20px;border:1px solid #444;border-radius:14px;box-shadow:0 10px 40px rgba(0,0,0,.6);min-width:260px;max-width:90vw;text-align:center">
-        <div style="font-weight:700;font-size:18px;margin-bottom:8px;color:#fff">Restart Game?</div>
-        <div style="opacity:.85;margin-bottom:16px;line-height:1.4">
-          <strong>${fromUserName}</strong> wants to restart the current game. Do you accept?
-        </div>
-        <div style="display:flex;gap:8px;justify-content:center">
-          <button id="acceptRestart" class="skeech-btn" style="width:auto;padding:8px 16px;background:#28a745;border-color:#28a745">Accept</button>
-          <button id="declineRestart" class="skeech-btn" style="width:auto;padding:8px 16px;background:#dc3545;border-color:#dc3545">Decline</button>
-        </div>
-      </div>`;
+    this.overlay.innerHTML = RendererTemplates.restartRequest(fromUserName);
 
     const acceptBtn = this.overlay.querySelector<HTMLButtonElement>('#acceptRestart')!;
     const declineBtn = this.overlay.querySelector<HTMLButtonElement>('#declineRestart')!;

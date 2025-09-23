@@ -379,7 +379,7 @@
       "type": "roll-feedback",
       "trigger": "score_3_points",
       "rollFeedback": {
-        "zone": "right"
+        "zone": "left"
       },
       "positioning": {
         "mode": "roll-zones",

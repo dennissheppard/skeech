@@ -131,6 +131,7 @@ class Skeech {
         this.lobbyManager.leaveLobby();
       },
         lobbySolo: async () => {
+        this.renderer.isAIGame = true;
         this.renderer.hideLobby();
         await this.startAIChallenge(); // Start an AI challenge game
       },
@@ -580,6 +581,7 @@ class Skeech {
   matchControls: any = null;
 
   async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
+    this.renderer.isAIGame = false;
     this.renderer.hideLobby();
 
     // Reset game state for fresh start (important for rematches)
@@ -587,6 +589,8 @@ class Skeech {
 
     // Set user mode to 'in_match' for presence detection
     await this.lobbyManager.updateMode('in_match');
+
+    this.renderer.isAIGame = false;
 
     // Initialize multiplayer state
     this.isMultiplayer = true;
@@ -651,6 +655,7 @@ class Skeech {
   }
 
   async loadGame(gameId: string) {
+    this.renderer.isAIGame = false;
     this.renderer.hideLobby();
 
     const gameToLoad = await this.repo.getUnfinishedGameById(gameId);
@@ -674,6 +679,7 @@ class Skeech {
 
     this.isMultiplayer = true;
     this.players = 2;
+    this.renderer.isAIGame = false;
 
     const p1 = { userId: gameToLoad.p1_user_id, userName: '' };
     const p2 = { userId: gameToLoad.p2_user_id, userName: '' };

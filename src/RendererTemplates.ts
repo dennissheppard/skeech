@@ -9,9 +9,9 @@ export const RendererTemplates = {
   lobby: () => `
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
-        <button id="lobbyProfile" class="skeech-btn-secondary profile-close-btn">Profile</button>
+        <button id="lobbyProfile" class="skeech-btn skeech-btn-secondary profile-close-btn">Profile</button>
         <div class="skeech-lobby-title">skrollrollr</div>
-        <button id="lobbyLogout" class="skeech-btn-secondary profile-close-btn">Logout</button>
+        <button id="lobbyLogout" class="skeech-btn skeech-btn-secondary profile-close-btn">Logout</button>
       </div>
 
       <div class="skeech-lobby-content">
@@ -26,8 +26,8 @@ export const RendererTemplates = {
       </div>
 
       <div class="skeech-lobby-actions">
-        <button id="lobbySolo" class="skeech-btn skeech-btn-primary">AI Challenge</button>
-        <button id="lobbyFindMatch" class="skeech-btn skeech-btn-secondary">Find Match</button>
+        <button id="lobbySolo" class="skeech-btn left skeech-btn-primary">AI Challenge</button>
+        <button id="lobbyFindMatch" class="skeech-btn right skeech-btn-primary">Find Match</button>
       </div>
     </div>
   `,
@@ -35,23 +35,70 @@ export const RendererTemplates = {
   
 
   // Profile modal template
+
+  twoButtonDialog: (msg: string, button1Text: string, button2Text: string) => `
+    <div class="two-button-dialog-container">
+        <div class="dialog-message">${msg}</div>
+        <div class="dialog-buttons">
+            <button id="btn1" class="skeech-btn skeech-btn-secondary">${button1Text}</button>
+            <button id="btn2" class="skeech-btn skeech-btn-primary">${button2Text}</button>
+        </div>
+    </div>
+  `,
+
+  winOverlay: (title: string, subtitle: string, scoreDisplay: string, isMultiplayer: boolean, isWinner: boolean) => `
+    <div class="win-overlay-container">
+        <div class="win-overlay-title ${isWinner ? 'victory' : 'defeat'}">${title}</div>
+        <div class="win-overlay-subtitle">${subtitle}</div>
+        <div class="win-overlay-score">${scoreDisplay}</div>
+        <div class="win-overlay-buttons">
+            ${isMultiplayer ? '<button id="rematchBtn" class="skeech-btn">Rematch</button>' : ''}
+            <button id="playAgainBtn" class="skeech-btn">${isMultiplayer ? 'New Game' : 'Play Again'}</button>
+            ${isMultiplayer ? '<button id="lobbyBtn" class="skeech-btn skeech-btn-secondary">Return to Lobby</button>' : ''}
+        </div>
+    </div>
+  `,
+
+  incomingInvite: (fromUserName: string) => `
+    <div class="incoming-invite-container">
+        <div class="dialog-title">Match Request</div>
+        <div class="dialog-message"><strong>${fromUserName}</strong> wants a Skeech showdown. Accept?</div>
+        <div class="dialog-buttons">
+            <button id="invDecline" class="skeech-btn skeech-btn-secondary">Decline</button>
+            <button id="invAccept"  class="skeech-btn skeech-btn-primary">Accept</button>
+        </div>
+    </div>
+  `,
+
+  restartRequest: (fromUserName: string) => `
+    <div class="restart-request-container">
+        <div class="dialog-title">Restart Game?</div>
+        <div class="dialog-message"><strong>${fromUserName}</strong> wants to restart the current game. Do you accept?</div>
+        <div class="dialog-buttons">
+            <button id="acceptRestart" class="skeech-btn btn-accept">Accept</button>
+            <button id="declineRestart" class="skeech-btn btn-decline">Decline</button>
+        </div>
+    </div>
+  `,
+
+  // Profile modal template
   profile: (userName: string) => `
     <div class="skeech-profile-wrap">
       <div class="skeech-profile-header">
         <div class="skeech-profile-title">Player Profile</div>
-        <button id="profileClose" class="skeech-btn-secondary profile-close-btn">Close</button>
+        <button id="profileClose" class="skeech-btn skeech-btn-secondary profile-close-btn">Close</button>
       </div>
 
       <div class="skeech-profile-section" id="usernameSection">
         <h3>Username</h3>
         <div id="usernameDisplay" class="username-display">
           <span id="currentUsername" class="current-username">${userName}</span>
-          <button id="editUsernameBtn" class="skeech-btn-secondary edit-username-btn">Edit</button>
+          <button id="editUsernameBtn" class="skeech-btn skeech-btn-secondary edit-username-btn">Edit</button>
         </div>
         <div id="usernameEdit" class="username-edit">
           <input type="text" id="usernameInput" class="username-input" maxlength="20" placeholder="Enter username">
-          <button id="saveUsernameBtn" class="skeech-btn-secondary save-username-btn">Save</button>
-          <button id="cancelUsernameBtn" class="skeech-btn-secondary cancel-username-btn">Cancel</button>
+          <button id="saveUsernameBtn" class="skeech-btn skeech-btn-secondary save-username-btn">Save</button>
+          <button id="cancelUsernameBtn" class="skeech-btn skeech-btn-secondary cancel-username-btn">Cancel</button>
         </div>
       </div>
 
@@ -61,14 +108,13 @@ export const RendererTemplates = {
           <div class="pref-item">
             <label for="backgroundColorPicker" class="pref-label">Change background color:</label>
             <input type="color" id="backgroundColorPicker" value="#1a1a1a" class="color-picker">
-            <button id="saveBackgroundColor" class="skeech-btn-secondary save-pref-btn">Save</button>
+            <button id="saveBackgroundColor" class="skeech-btn skeech-btn-secondary save-pref-btn">Save</button>
           </div>
           <div class="pref-item">
             <label for="ballColorPicker" class="pref-label">Change ball color:</label>
             <input type="color" id="ballColorPicker" value="#1a1a1a" class="color-picker">
-            <button id="saveBallColor" class="skeech-btn-secondary save-pref-btn">Save</button>
-          </div>
-          <p class="prefs-coming-soon">More preferences coming soon...</p>
+            <button id="saveBallColor" class="skeech-btn skeech-btn-secondary save-pref-btn">Save</button>
+          </div>          
         </div>
       </div>
 
@@ -127,8 +173,8 @@ export const RendererTemplates = {
         You will forfeit this game and your opponent will be declared the winner. Are you sure you want to quit?
       </div>
       <div class="quit-confirm-actions">
-        <button id="confirmQuit" class="quit-confirm-btn-yes">Yes, Forfeit</button>
-        <button id="cancelQuit" class="quit-confirm-btn-no">Cancel</button>
+        <button id="confirmQuit" class="skeech-btn quit-confirm-btn-yes">Yes, Forfeit</button>
+        <button id="cancelQuit" class="skeech-btn quit-confirm-btn-no">Cancel</button>
       </div>
     </div>
   `,
@@ -164,7 +210,7 @@ export const RendererTemplates = {
         <div class="search-spinner"></div>
       </div>
       <div id="search-actions" style="display: flex; flex-direction: column; gap: 10px; align-items: center;">
-        <button id="cancelSearchBtn" class="skeech-btn-secondary search-cancel-btn">Cancel</button>
+        <button id="cancelSearchBtn" class="skeech-btn skeech-btn-secondary search-cancel-btn">Cancel</button>
       </div>
     </div>
     <style>
