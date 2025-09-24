@@ -166,7 +166,7 @@ export class ActiveGamesDisplay {
         emptyState.className = 'active-games-empty-state';
 
         emptyState.innerHTML = `
-            <div class="empty-state-message">Start Skeeching!</div>            
+            <div class="empty-state-message">Start Skrolling!</div>            
             <div class="empty-state-subtext">Challenge a player below</div>
             <div class="empty-state-arrow">&#8681;</div>
         `;

@@ -55,6 +55,7 @@ export class BoardLighting {
 
   // 🎯 TURN INDICATOR LIGHTS
   private turnIndicatorActive = false;
+  private turnIndicatorText = { left: 'YOUR', right: 'TURN' };
 
   // ⚽ BALLS LEFT DISPLAY
   private ballsLeft = 4;
@@ -239,8 +240,22 @@ export class BoardLighting {
   /**
    * 🎯 TURN INDICATOR CONTROL
    */
-  setTurnIndicator(active: boolean) {
+  setTurnIndicator(active: boolean, playerName?: string, isCurrentUser?: boolean) {
     this.turnIndicatorActive = active;
+    
+    if (active && playerName) {
+      if (isCurrentUser) {
+        // Show "YOUR" "TURN" for current user's turn
+        this.turnIndicatorText = { left: 'YOUR', right: 'TURN' };        
+      } else {
+        // Show player's name for other player's turn
+        // Truncate to 4 characters to prevent overflow
+        const truncatedName = playerName.substring(0, 4).toUpperCase();
+        this.turnIndicatorText = { left: truncatedName + "'S", right: 'TURN' };        
+      }
+    } else {
+      // console.log('🎯 No text set - active:', active, 'playerName:', playerName);
+    }
   }
 
   /**
@@ -1220,12 +1235,14 @@ export class BoardLighting {
    * 🎯 DRAW TURN INDICATOR LIGHTS - "YOUR" and "TURN" in corners
    */
   drawTurnIndicators(ctx: CanvasRenderingContext2D, boardRect: { x: number; y: number; w: number; h: number }) {
-    if (!this.turnIndicatorActive) return;
-
+    if (!this.turnIndicatorActive) {      
+      return;
+    }
+    
     const now = performance.now();
 
     // 💡 TURN INDICATOR STYLING
-    const fontSize = 20;
+    const fontSize = 18;
     const color = 'hsl(35, 80%, 60%)'; // Amber
     const pulseIntensity = 0.7 + 0.3 * Math.sin(now * 0.008); // Slow pulse
 
@@ -1235,39 +1252,39 @@ export class BoardLighting {
     ctx.textBaseline = 'middle';
 
     // "YOUR" in bottom left
-    const yourX = boardRect.x + 33; 
+    const yourX = boardRect.x + 45; 
     const yourY = boardRect.y + boardRect.h - 10;
 
     // Multi-layer glow effect
     ctx.shadowColor = color;
     ctx.shadowBlur = 15;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.4})`);
-    ctx.fillText("YOUR", yourX, yourY);
+    ctx.fillText(this.turnIndicatorText.left, yourX, yourY);
 
     ctx.shadowBlur = 8;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.7})`);
-    ctx.fillText("YOUR", yourX, yourY);
+    ctx.fillText(this.turnIndicatorText.left, yourX, yourY);
 
     ctx.shadowBlur = 0;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity})`);
-    ctx.fillText("YOUR", yourX, yourY);
+    ctx.fillText(this.turnIndicatorText.left, yourX, yourY);
 
     // "TURN" in bottom right
-    const turnX = boardRect.x + boardRect.w - 33;
+    const turnX = boardRect.x + boardRect.w - 36;
     const turnY = boardRect.y + boardRect.h - 10;
 
     ctx.shadowColor = color;
     ctx.shadowBlur = 15;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.4})`);
-    ctx.fillText("TURN", turnX, turnY);
+    ctx.fillText(this.turnIndicatorText.right, turnX, turnY);
 
     ctx.shadowBlur = 8;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity * 0.7})`);
-    ctx.fillText("TURN", turnX, turnY);
+    ctx.fillText(this.turnIndicatorText.right, turnX, turnY);
 
     ctx.shadowBlur = 0;
     ctx.fillStyle = color.replace('hsl', 'hsla').replace(')', `, ${pulseIntensity})`);
-    ctx.fillText("TURN", turnX, turnY);
+    ctx.fillText(this.turnIndicatorText.right, turnX, turnY);
 
     ctx.restore();
   }
@@ -1286,13 +1303,11 @@ export class BoardLighting {
     const displayY = boardBounds.y + boardBounds.height - 40;  // Vertical offset from bottom (pixels)
     const ballRadius = 6;  // Size of each ball indicator (pixels)
     const ballSpacing = 15;  // Space between balls (pixels)
-    const ballsLeftText = "Skrollrs:";
+    const ballsLeftText = "Rollrs:";
 
     // Text configuration
     const textOffsetY = -25;  // Distance above balls for text (negative = above)
-    const textFontSize = 14;  // Font size for "BALLS LEFT:" label
-    const textFontWeight = 'bold';  // Font weight: 'normal', 'bold', 'bolder', etc.
-    const textFontFamily = 'Arial';  // Font family: 'Arial', 'Helvetica', 'Georgia', etc.
+    const textFontSize = 10;  // Font size for "BALLS LEFT:" label
     const textGlowIntensity = 12;  // Glow blur radius for text (0 = no glow)
     const ballGlowIntensity = 8;  // Glow blur radius for balls
 
@@ -1300,7 +1315,7 @@ export class BoardLighting {
     const textColor = this.ballsLeftColor;  // Use same color as balls for consistency
 
     // Create glowing text effect (similar to other board text)
-    ctx.font = `${textFontWeight} ${textFontSize}px ${textFontFamily}`;
+    ctx.font = `${textFontSize}px`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
 

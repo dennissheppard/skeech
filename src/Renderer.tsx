@@ -314,8 +314,9 @@ export class Renderer {
       this.player2LEDBar.draw(ctx);
     }
 
-    // Only draw the game ball if rolling animation is not active (to prevent double ball illusion)
-    if (!this.boardLighting.isRollingAnimationActive()) {
+    // Always draw the game ball - rolling animation is separate visual element
+    // The rolling animation should not prevent showing the actual game ball
+    if (true) {
       const { play:playW } = this.world.worldRects();
       const ballScreen = this.world.worldToScreen(ball.pos, play, playW);
       const ballScreenR = this.world.worldLenToPx(ball.r, play, playW);
@@ -412,8 +413,8 @@ export class Renderer {
   /**
    * 🎯 TURN INDICATOR CONTROL
    */
-  public setTurnIndicator(active: boolean) {
-    this.boardLighting.setTurnIndicator(active);
+  public setTurnIndicator(active: boolean, playerName?: string, isCurrentUser?: boolean) {
+    this.boardLighting.setTurnIndicator(active, playerName, isCurrentUser);
   }
 
   /**
@@ -463,6 +464,10 @@ export class Renderer {
     this.boardLighting.setBallsLeft(count);
     // Also update the display color to match the current ball color
     this.boardLighting.setBallsLeftColor(this.ballColor);
+  }
+
+  public setBallsLeftVisible(visible: boolean) {
+    this.boardLighting.setBallsLeftVisible(visible);
   }
 
   // 🚫 LEGACY METHOD REMOVED - Use showPositionedMessage() instead
@@ -603,84 +608,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     };    
   }
 
-  private touchedThisBall = false;
-
-  // private createTopBar(): HTMLDivElement {
-  //   const topBar = document.createElement("div");
-  //   topBar.id = "skeech-topbar";
-
-  //   // Left section (round info)
-  //   const leftSection = document.createElement("div");
-  //   leftSection.className = "topbar-section";
-    
-  //   const roundInfo = document.createElement("div");
-  //   roundInfo.className = "topbar-info";
-  //   roundInfo.id = "topbar-round";
-  //   roundInfo.textContent = `Round ${this.round}`;
-  //   leftSection.appendChild(roundInfo);
-
-  //   // Center section (ball count with dots)  
-  //   const centerSection = document.createElement("div");
-  //   centerSection.className = "topbar-section";
-    
-  //   const ballsLabel = document.createElement("span");
-  //   ballsLabel.className = "topbar-info";
-  //   ballsLabel.textContent = "Balls:";
-    
-  //   const ballsContainer = document.createElement("div");
-  //   ballsContainer.className = "topbar-balls";
-  //   ballsContainer.id = "topbar-balls";
-  //   this.updateBallDots(ballsContainer);
-    
-  //   centerSection.appendChild(ballsLabel);
-  //   centerSection.appendChild(ballsContainer);
-
-  //   const gameStatus = document.createElement("div");
-  //   gameStatus.id = "game-status-indicator";
-  //   gameStatus.className = "topbar-info";
-  //   gameStatus.style.marginLeft = "10px";
-  //   centerSection.appendChild(gameStatus);
-
-  //   // Right section (menu)
-  //   const rightSection = document.createElement("div");
-  //   rightSection.className = "topbar-section";
-  //   rightSection.style.position = "relative";
-    
-  //   const menuBtn = document.createElement("button");
-  //   menuBtn.className = "topbar-menu-btn";
-  //   menuBtn.textContent = "Menu";
-  //   menuBtn.onclick = () => this.toggleMenu('top-menu-dropdown');
-    
-  //   const menuDropdown = document.createElement("div");
-  //   menuDropdown.className = "menu-dropdown";
-  //   menuDropdown.id = "top-menu-dropdown";
-    
-  //   // Menu items
-  //   const menuItems = [
-  //     { label: "Back to Lobby", handler: () => { this.handlers.returnToLobby?.(); this.hideMenu('top-menu-dropdown'); } },
-  //     { label: "Restart Game", handler: () => { this.handlers.requestRestart?.(); this.hideMenu('top-menu-dropdown'); } },
-  //     { label: "Quit Game", handler: () => { this.handlers.requestQuit?.(); this.hideMenu('top-menu-dropdown'); } },
-  //     { label: "Logout", handler: () => { this.handlers.forgetUserLocal?.(); window.location.reload(); } }
-  //   ];
-    
-  //   menuItems.forEach((item, index) => {
-  //     const menuItem = document.createElement("button");
-  //     menuItem.className = "menu-item";
-  //     menuItem.textContent = item.label;
-  //     menuItem.onclick = item.handler;
-  //     menuDropdown.appendChild(menuItem);
-  //   });
-    
-  //   rightSection.appendChild(menuBtn);
-  //   rightSection.appendChild(menuDropdown);
-
-  //   topBar.appendChild(leftSection);
-  //   topBar.appendChild(centerSection);  
-  //   topBar.appendChild(rightSection);
-
-  //   return topBar;
-  
-  // }
+  private touchedThisBall = false;  
 
   private createBottomBar(): HTMLDivElement {
     const bottomBar = document.createElement("div");
@@ -927,8 +855,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Next Ball button
     const nextBallButton = document.createElement("button");
-    nextBallButton.textContent = "Next Ball";
-    nextBallButton.className = "skeech-btn next-ball-btn";
+    nextBallButton.textContent = "⚪";
+    nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
     
@@ -941,8 +869,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Menu button (offset color from Next Ball button) - positioned at bottom right
     const menuButton = document.createElement("button");
-    menuButton.textContent = "Menu";
-    menuButton.className = "skeech-btn skeech-btn-secondary menu-btn";
+    menuButton.textContent = "☰";
+    menuButton.className = "skeech-btn menu-btn bottom-gutter-btn";
     menuButton.style.marginTop = "auto"; // Push to bottom like Next Ball button
     menuButton.onclick = () => this.toggleMenu('game-menu-dropdown', menuButton);
     rightPanel.appendChild(menuButton);
@@ -1187,7 +1115,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   private modalOpen = false;
 
   public showModal(opts: { title:string; body:string; button?:string; onClose?:()=>void }) {
-    const { title, body, button="OK", onClose } = opts;
+    const { title, body, onClose } = opts;
     
     
     // Ensure overlay exists and is attached to DOM
@@ -1197,7 +1125,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       document.body.appendChild(this.overlay);
     }
     
-    const html = RendererTemplates.modal(title, body, button);
+    const html = RendererTemplates.modal(title, body);
     
     this.overlay.innerHTML = html;
     this.overlay.style.display = "flex";
@@ -1527,8 +1455,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           <div class="skeech-lobby-id">${statsText}</div>
         </div>
         <div class="skeech-lobby-row-actions" style="display: none;">
-          <button class="skeech-lobby-action-btn skeech-btn-secondary" data-action="profile">Profile</button>
-          <button class="skeech-lobby-action-btn skeech-btn-primary" data-action="challenge">Challenge</button>
+          <button class="skeech-lobby-action-btn" data-action="profile">🪪</button>
+          <button class="skeech-lobby-action-btn" data-action="challenge">⚔️</button>
         </div>
       `;
 
@@ -1627,44 +1555,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     });
   }
 
-  public showRestartRequest(fromUserName: string, accept: () => void, decline: () => void) {
-    this.overlay.style.display = 'flex';
-    this.overlay.innerHTML = RendererTemplates.restartRequest(fromUserName);
-
-    const acceptBtn = this.overlay.querySelector<HTMLButtonElement>('#acceptRestart')!;
-    const declineBtn = this.overlay.querySelector<HTMLButtonElement>('#declineRestart')!;
-
-    acceptBtn.onclick = () => {
-      this.overlay.style.display = 'none';
-      accept();
-    };
-
-    declineBtn.onclick = () => {
-      this.overlay.style.display = 'none';
-      decline();
-    };
-  }
-
-  public showRestartAccepted(fromUserName: string) {
-    this.showModal({
-      title: "Restart Accepted!",
-      body: `<strong>${fromUserName}</strong> accepted your restart request. Restarting game...`,
-      button: "OK",
-      onClose: () => {
-        // Restart the game
-        this.handlers.resetGame?.();
-      }
-    });
-  }
-
-  public showRestartDeclined(fromUserName: string) {
-    this.showModal({
-      title: "Restart Declined",
-      body: `<strong>${fromUserName}</strong> demands the game be fought to the last breath!`, 
-      button: "OK"
-    });
-  }
-
   public showQuitGameConfirmation(confirmQuit: () => void) {
     // Create a custom modal with two buttons for quit confirmation
     this.overlay.style.display = 'flex';
@@ -1688,7 +1578,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.showModal({
       title: "🎉 Victory!",
       body: RendererTemplates.forfeitNotification(opponentName),
-      button: "Back to Lobby",
+      button: "🥇",
       onClose: () => {
         // Return to lobby
         this.handlers.returnToLobby?.();
@@ -1748,8 +1638,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     if (actions && !actions.querySelector('#playAIFromSearch')) {
       const playAIButton = document.createElement('button');
       playAIButton.id = 'playAIFromSearch';
-      playAIButton.className = 'skeech-btn skeech-btn-primary'; // Use primary button style
-      playAIButton.textContent = 'Play AI';
+      playAIButton.className = 'skeech-btn-icon'; // Use primary button style
+      playAIButton.textContent = '🤖';
       playAIButton.onclick = () => {
         this.hideOverlay();
         this.handlers.lobbySolo?.();

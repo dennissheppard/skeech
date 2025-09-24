@@ -26,7 +26,7 @@ interface Message {
 
 ### `hint`
 - Instructional messages for players
-- Example: `["Hint: to get a skeech, roll a 1, 3, and 5 in one frame."]`
+- Example: `["Hint: to get a skroll, roll a 1, 3, and 5 in one frame."]`
 
 ### `story`
 - Sequential narrative messages that span multiple turns/rolls

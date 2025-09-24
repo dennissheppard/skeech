@@ -189,7 +189,7 @@ class Skeech {
           to:{ userId: target.userId, userName: target.userName } 
         });
         
-        this.renderer.showOverlay(`Waiting for ${target.userName}...`, "Cancel", () => {
+        this.renderer.showOverlay(`Waiting for ${target.userName}...`, "❌", () => {
           // Send cancellation message
           this.lobbyManager.sendInvite({
             kind: 'invite_cancel',
@@ -222,10 +222,6 @@ class Skeech {
       showInvite: (fromName: string, accept: ()=>void, decline: ()=>void) => this.renderer.showIncomingInvite(fromName,accept, decline),
       showInviteDeclined: (fromName: string) => this.renderer.showInviteDeclined(fromName),
       showInviteCancelled: (fromName: string) => this.renderer.showInviteCancelled(fromName),
-      showRestartRequest: (fromName: string, accept: ()=>void, decline: ()=>void) => this.renderer.showRestartRequest(fromName, accept, decline),
-      showRestartAccepted: (fromName: string) => this.renderer.showRestartAccepted(fromName),
-      showRestartDeclined: (fromName: string) => this.renderer.showRestartDeclined(fromName),
-      onRestartAccepted: async () => await this.resetGame(),
       showOpponentQuit: (opponentName: string) => {
         this.lastForfeitTime = performance.now();
         console.log('Forfeit received at time:', this.lastForfeitTime, 'from:', opponentName);
@@ -234,17 +230,22 @@ class Skeech {
       startMatch: (matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) => {
         this.matchStart(matchId, player1, player2);
       },
-      onOpponentRoll: (rollInput: RollInput) => {        
+      onOpponentRoll: (rollInput: RollInput) => {
         // Receive world coordinates for deterministic physics
         this.round = rollInput.round;
         this.physics.tiltX = rollInput.tiltX;
-        
+
         // Both position and velocity are in world coordinates
         this.ball.pos = { x: rollInput.start.x, y: rollInput.start.y };
         this.ball.vel = { x: rollInput.velFracPerSec.x, y: rollInput.velFracPerSec.y };
         this.ball.spin = rollInput.spin;
         this.ball.rolling = true;
-        
+
+        // Stop perimeter light chaser when opponent starts rolling
+        if (this.renderer.isPinballShowActive()) {
+          this.renderer.stopPinballLightShow();
+        }
+
       },
       onOpponentRollResult: (rollResult: RollResult) => {
         
@@ -296,8 +297,14 @@ class Skeech {
           this.renderer.round = this.round;
 
           // Update turn flags
-          this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+          // Calculate isMyTurn based on host status and current player
+          this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
           this.renderer.setIsMyTurn(this.isMyTurn);
+
+          // Update turn indicators based on whose turn it is - always show with appropriate player name
+          const passivePlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+          const isPassivePlayerCurrentUser = this.isMyTurn;
+          this.renderer.setTurnIndicator(true, passivePlayerName, isPassivePlayerCurrentUser);
 
           // Handle phase transitions for passive player
           if (previousPhase !== this.phase) {
@@ -310,14 +317,14 @@ class Skeech {
               if (this.isMyTurn) {
                 // Show retribution modal to the retribution player
                 const retributionPlayerName = this.currentUser.userName;
-                this.renderer.showModal({
-                  title: "Retribution Round!",
-                  body: `<strong>${retributionPlayerName}</strong> gets one final turn to tie the game at 21!`,
-                  button: "Got it",
-                  onClose: () => {
-                    this.setRollDeadline();
-                  }
-                });
+                // Show retribution message on board instead of modal
+                this.renderer.showRetributionOnBoard(retributionPlayerName, 4000);
+                this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
+
+                // Set roll deadline after delay to allow retribution message to show
+                setTimeout(() => {
+                  this.setRollDeadline();
+                }, 2000);
               }
 
               // Update UI for all players in retribution
@@ -355,11 +362,11 @@ class Skeech {
             } else if (this.phase === 'retribution') {
               // Don't show retribution notification repeatedly - it should only show once
               // This is handled by the active player when retribution starts
-              console.log('Passive player: In retribution phase, but notification already handled');
+              //console.log('Passive player: In retribution phase, but notification already handled');
             } else if (this.phase === 'sudden_death') {
               // Don't show sudden death notification repeatedly - it should only show once
               // This is handled by the active player when sudden death starts
-              console.log('Passive player: In sudden death phase, but notification already handled');
+              //console.log('Passive player: In sudden death phase, but notification already handled');
             }
             // Note: For retribution and sudden_death phases, the active player determines
             // the outcome and sends the final phase to passive player
@@ -419,6 +426,11 @@ class Skeech {
           const displayScores = this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
           this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
+          // Update turn indicators based on whose turn it is - always show with appropriate player name
+          const hostPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+          const isHostPlayerCurrentUser = this.isMyTurn;
+          this.renderer.setTurnIndicator(true, hostPlayerName, isHostPlayerCurrentUser);
+
           // As the host, save the updated state received from the opponent
           this.saveGameStateToDb();
 
@@ -440,15 +452,9 @@ class Skeech {
             this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
             this.resetBall(); // CRITICAL: Reset ball for new turn (size, position, etc.)
             
-            const playerName = this.currentUser.userName;
-            this.renderer.showModal({
-              title: `Round ${this.round}`,
-              body: `<strong>${playerName}</strong>, it's your turn! Roll 4 balls.`,
-              button: "Got it",
-              onClose: () => {
-                this.setRollDeadline();
-              }
-            });
+            // Show turn indicator on board instead of modal - should always show current user since this is only called when it's their turn
+            this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
+            this.setRollDeadline();
           }
         }
       },
@@ -556,11 +562,11 @@ class Skeech {
     const body = canForceForfeit
         ? "It has been your opponent's turn for over 48 hours. Force them to forfeit?"
         : "Are you sure you want to forfeit this game? This cannot be undone.";
-    const confirmText = canForceForfeit ? "Force Forfeit" : "Forfeit";
+    const confirmText = canForceForfeit ? "🏆" : "🏳️";
 
     this.renderer.showTwoButtonDialog(
         body,
-        "Cancel",
+        "❌",
         () => { this.renderer.hideOverlay() },
         confirmText,
         async () => {
@@ -634,7 +640,12 @@ class Skeech {
 
     // Update HUD to show turn status
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
-    
+
+    // 🎯 SET INITIAL TURN INDICATORS - Show whose turn it is from the start
+    const initialPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+    const isInitialPlayerCurrentUser = this.isMyTurn;
+    this.renderer.setTurnIndicator(true, initialPlayerName, isInitialPlayerCurrentUser);
+
     // Start pinball light show (consistent with AI Challenge)
     this.renderer.startPinballLightShow();
 
@@ -712,7 +723,8 @@ class Skeech {
 
     await this.lobbyManager.updateMode('in_match');
 
-    this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+    // Calculate isMyTurn based on host status and current player
+    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.world.setAspect(this.board.aspect);
@@ -721,6 +733,11 @@ class Skeech {
 
     this.renderer.updatePlayerCards(this.player1.userName, this.player1.userId, this.player2.userName, this.player2.userId);
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+
+    // 🎯 SET TURN INDICATORS for loaded game - Show whose turn it is
+    const loadedGamePlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+    const isLoadedGamePlayerCurrentUser = this.isMyTurn;
+    this.renderer.setTurnIndicator(true, loadedGamePlayerName, isLoadedGamePlayerCurrentUser);
 
     // Show overlay if game is in special phase
     if (this.phase === 'retribution') {
@@ -738,6 +755,15 @@ class Skeech {
 
   private getDisplayScores(): number[] {
     return this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
+  }
+
+  private getCurrentPlayerName(): string {
+    // For multiplayer games, return the appropriate player name based on currentPlayer
+    if (this.isMultiplayer) {
+      return this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+    }
+    // For solo games, always return current user name
+    return this.currentUser?.userName || 'Player';
   }
 
   // Core physics + rules
@@ -1122,11 +1148,16 @@ class Skeech {
     this.currentPlayer = this.currentPlayer === 0 ? 1 : 0;
 
     // Update turn flags for multiplayer BEFORE setting ballsLeft
-    this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+    // Calculate isMyTurn based on host status and current player
+    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
     this.renderer.setIsMyTurn(this.isMyTurn);
 
-    // 🎯 UPDATE TURN INDICATOR LIGHTS to match new turn
-    this.renderer.setTurnIndicator(this.isMyTurn);
+    // 🎯 UPDATE TURN INDICATOR LIGHTS to match new turn - use explicit retribution player logic
+    // In retribution, we've already switched to the retribution player
+    // currentPlayer now points to the retribution player (opponent of who reached 21)
+    const retributionPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+    const isRetributionPlayerCurrentUser = this.isMyTurn; // isMyTurn is correctly calculated above
+    this.renderer.setTurnIndicator(true, retributionPlayerName, isRetributionPlayerCurrentUser);
 
     this.ballsLeft = this.ballsPerTurn;
     this.turnHits = [];
@@ -1148,7 +1179,7 @@ class Skeech {
     this.renderer.showRetributionOverlay();
 
     // 🔥 SHOW RETRIBUTION ON BOARD instead of modal
-    const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
+    //const retributionPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
     this.renderer.showRetributionOnBoard(retributionPlayerName ?? '', 4000);
 
     // Start pinball light show for retribution phase
@@ -1158,7 +1189,7 @@ class Skeech {
     setTimeout(() => {
       if (this.isMyTurn) {
         this.setRollDeadline();
-        this.renderer.setTurnIndicator(true);
+        // Turn indicator already set correctly above in startRetributionPhase - don't override it
 
         // Show turn start message through unified message system
         setTimeout(() => {
@@ -1233,6 +1264,12 @@ class Skeech {
     this.isMyTurn = !this.isHost;
     this.renderer.setIsMyTurn(this.isMyTurn);
 
+    // 🎯 UPDATE TURN INDICATOR LIGHTS for sudden death - use explicit player logic
+    // In sudden death, we start with player 0 (guest)
+    const suddenDeathPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+    const isSuddenDeathPlayerCurrentUser = this.isMyTurn; // isMyTurn is correctly calculated above
+    this.renderer.setTurnIndicator(true, suddenDeathPlayerName, isSuddenDeathPlayerCurrentUser);
+
     this.ballsLeft = this.ballsPerTurn;
     this.turnHits = [];
     this.turnHasFailed = false;
@@ -1250,8 +1287,8 @@ class Skeech {
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
     // ⚡ SHOW SUDDEN DEATH ON BOARD instead of modal
-    const currentPlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-    this.renderer.showSuddenDeathOnBoard(this.suddenDeathRound, currentPlayerName ?? '', 4000);
+    const activePlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
+    this.renderer.showSuddenDeathOnBoard(this.suddenDeathRound, activePlayerName ?? '', 4000);
 
     // Start pinball light show for sudden death
     this.renderer.startPinballLightShow();
@@ -1260,7 +1297,7 @@ class Skeech {
     setTimeout(() => {
       if (this.isMyTurn) {
         this.setRollDeadline();
-        this.renderer.setTurnIndicator(true);
+        // Turn indicator already set correctly above in startSuddenDeath - don't override it
 
         // Show turn start message through unified message system
         setTimeout(() => {
@@ -1287,7 +1324,8 @@ class Skeech {
       this.wildcardHit = null;
 
       // Update turn flags for multiplayer
-      this.isMyTurn = (this.isHost && this.currentPlayer === 1) || (!this.isHost && this.currentPlayer === 0);
+      // Calculate isMyTurn based on host status and current player
+    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
       this.renderer.setIsMyTurn(this.isMyTurn);
 
       // Reset ball for next player
@@ -1297,21 +1335,27 @@ class Skeech {
       this.renderer.ballsLeft = this.ballsLeft;
       this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
 
-      // Show notification for Player 1's turn
-      const player1Name = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
-      this.renderer.showModal({
-        title: `Sudden Death Round ${this.suddenDeathRound}`,
-        body: `<strong>${player1Name}</strong>, your turn! Beat ${this.suddenDeathScores[0]} points.`,
-        button: "Roll!",
-        onClose: () => {
-          if (this.isMyTurn) {
-            this.setRollDeadline();
-          } else {
-            // Trigger AI turn if it's the AI's turn in sudden death
-            this.triggerAITurnIfNeeded();
-          }
-        }
-      });
+      // Set turn indicators and handle turn transition without modal - use explicit sudden death logic
+      // We've already updated currentPlayer and isMyTurn above, so use explicit player info
+      const suddenDeathPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+      const isSuddenDeathPlayerCurrentUser = this.isMyTurn; // isMyTurn already calculated correctly above
+      this.renderer.setTurnIndicator(true, suddenDeathPlayerName, isSuddenDeathPlayerCurrentUser);
+
+      if (this.isMyTurn) {
+        // It's my turn - show turn message and set deadline
+        this.renderer.showPinballMessage(`SUDDEN DEATH ROUND ${this.suddenDeathRound}`, 0.5, 0.35, {
+          color: 'red',
+          effect: 'pulse',
+          fontSize: 20,
+          duration: 2500
+        });
+        setTimeout(() => {
+          this.setRollDeadline();
+        }, 1000);
+      } else {
+        // It's opponent's turn - trigger AI if needed
+        this.triggerAITurnIfNeeded();
+      }
     } else {
       // Player 1 just finished their turn - both players have now completed the sudden death round
       // Reset to Player 0 and evaluate the round
@@ -1405,7 +1449,7 @@ class Skeech {
     if (left <= 0) {
       const ptsThisRound = this.turnHits.reduce((a,b)=>a+b,0);
       const remaining = Math.max(0, this.target - this.scores[this.currentPlayer]);
-      
+
       this.handleTurnTransition();
       
       this.myRollResult.gameState = this.getCurrentGameState();
@@ -1475,8 +1519,7 @@ class Skeech {
 
     if (this.isHost || !opponentIsInMatch) {
         const gameState = this.getCurrentGameState();
-        await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
-        console.log("Game state saved to DB by", this.isHost ? "host" : "guest (host offline)");
+        await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });        
     }
   }
 
@@ -1554,6 +1597,13 @@ class Skeech {
         // If I'm the guest, I'm player 0, so when it's player 1's turn, it's NOT my turn
         this.isMyTurn = this.isHost;
         this.renderer.setIsMyTurn(this.isMyTurn);
+
+        // 🎯 UPDATE TURN INDICATORS for Player 1's turn
+        // Player 1 is either host (if I'm host) or opponent (if I'm guest)
+        const player1Name = this.player2?.userName || 'Player 2'; // Player 1 is always player2 in our setup
+        const isPlayer1CurrentUser = this.isHost; // Host is player 1
+        this.renderer.setTurnIndicator(true, player1Name, isPlayer1CurrentUser);
+
         this.ballsLeft = this.ballsPerTurn;
         this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
         const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
@@ -1563,6 +1613,13 @@ class Skeech {
         this.round += 1;
         this.isMyTurn = !this.isHost;
         this.renderer.setIsMyTurn(this.isMyTurn);
+
+        // 🎯 UPDATE TURN INDICATORS for Player 0's turn (new round)
+        // Player 0 is either guest (if I'm guest) or opponent (if I'm host)
+        const player0Name = this.player1?.userName || 'Player 1'; // Player 0 is always player1 in our setup
+        const isPlayer0CurrentUser = !this.isHost; // Guest is player 0
+        this.renderer.setTurnIndicator(true, player0Name, isPlayer0CurrentUser);
+
         this.ballsLeft = this.ballsPerTurn;
         this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
         this.renderer.round = this.round;
@@ -1596,15 +1653,16 @@ class Skeech {
 
       // 🎯 SHOW TURN MESSAGE - Pinball-style turn notification (moved to avoid message conflicts)
       const playerName = this.isMyTurn ? "YOUR TURN" : `${this.opponent?.userName?.toUpperCase()}'S TURN`;
-      this.renderer.showPinballMessage(playerName, 0.5, 0.40, {
+      this.renderer.showPinballMessage(playerName, 0.5, 0.70, {
         color: this.isMyTurn ? 'amber' : 'blue',
         effect: 'glow',
         fontSize: 16, // Smaller to be less intrusive
         duration: 2000 // Shorter duration
       });
 
-      // 🎯 TURN INDICATOR LIGHTS - Show "YOUR TURN" only when it's your turn
-      this.renderer.setTurnIndicator(this.isMyTurn);
+      // 🎯 TURN INDICATOR LIGHTS - Already set correctly in handleTurnTransition above
+      // No need to override the correct logic here
+
 
       // Ensure active player can roll
       if (this.isMyTurn) {
@@ -1884,7 +1942,7 @@ class Skeech {
     setTimeout(() => {
       this.renderer.showBoard();
       this.renderer.setIsMyTurn(true);
-      this.renderer.setTurnIndicator(true); // Turn on "YOUR TURN" lights
+      this.renderer.setTurnIndicator(true, this.currentUser.userName, true); // Turn on "YOUR TURN" lights
 
       // 🌊 GAME START RIPPLE EFFECT - Animate all beads
       this.renderer.triggerGameStartRipple();
