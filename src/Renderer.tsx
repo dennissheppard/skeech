@@ -1618,8 +1618,14 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const startBtn = this.overlay.querySelector('#startMatchBtn') as HTMLButtonElement;
     if (startBtn) {
       startBtn.onclick = () => {
-        this.hideOverlay();
-        this.modalOpen = false;
+        // Disable button and show spinner
+        startBtn.disabled = true;
+        startBtn.innerHTML = `
+          <div class="search-spinner" style="width: 20px; height: 20px; border-width: 2px; display: inline-block; margin-right: 10px; vertical-align: middle;"></div>
+          Waiting for opponent...
+        `;
+        
+        // Call onStartMatch to signal readiness
         onStartMatch();
       };
     }

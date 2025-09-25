@@ -310,7 +310,7 @@
         "delay": 400,
         "duration": 2400,
         "color": "green",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "pulse"
       }
     },
@@ -344,7 +344,7 @@
         "delay": 500,
         "duration": 1800,
         "color": "blue",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "pulse"
       }
     },
@@ -402,7 +402,7 @@
         "mode": "roll-zones",
         "duration": 1800,
         "color": "red",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "pulse"
       }
     },
@@ -447,7 +447,7 @@
       "positioning": {
         "mode": "roll-zones",
         "color": "green",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "pulse",
         "duration": 2000
       }
@@ -498,7 +498,7 @@
         "delay": 380,
         "duration": 1000,
         "color": "blue",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "glow"
       }
     },
@@ -532,7 +532,7 @@
         "delay": 540,
         "duration": 1800,
         "color": "amber",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "pulse"
       }
     },
@@ -1121,7 +1121,7 @@
       "positioning": {
         "mode": "roll-zones",
         "color": "green",
-        "fontSize": 36,
+        "fontSize": 22,
         "effect": "pulse",
         "duration": 3000
       }
@@ -1136,7 +1136,7 @@
         "startX": 0.5,
         "startY": 0.4,
         "color": "green",
-        "fontSize": 32,
+        "fontSize": 24,
         "effect": "pulse",
         "duration": 3500
       }
@@ -1152,7 +1152,7 @@
       "positioning": {
         "mode": "roll-zones",
         "color": "green",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "pulse",
         "duration": 3000
       }
@@ -1170,7 +1170,7 @@
         "delay": 600,
         "duration": 3500,
         "color": "green",
-        "fontSize": 32,
+        "fontSize": 24,
         "effect": "pulse"
       }
     },
@@ -1187,7 +1187,7 @@
         "delay": 450,
         "duration": 3500,
         "color": "green",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "glow"
       }
     },
@@ -1241,7 +1241,7 @@
         "delay": 800,
         "duration": 2000,
         "color": "green",
-        "fontSize": 30,
+        "fontSize": 23,
         "effect": "pulse"
       }
     },
@@ -1258,7 +1258,7 @@
         "delay": 600,
         "duration": 2000,
         "color":"red",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "glow"
       }
     },
@@ -1277,7 +1277,7 @@
         "delay": 700,
         "duration": 2000,
         "color": "red",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "pulse"
       }
     },
@@ -1312,7 +1312,7 @@
         "delay": 700,
         "duration": 2200,
         "color": "red",
-        "fontSize": 32,
+        "fontSize": 24,
         "effect": "pulse"
       }
     },
@@ -1331,7 +1331,7 @@
         "delay": 650,
         "duration": 2800,
         "color": "orange",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "glow"
       }
     },
@@ -1348,7 +1348,7 @@
         "delay": 800,
         "duration": 2600,
         "color": "amber",
-        "fontSize": 30,
+        "fontSize": 23,
         "effect": "pulse"
       }
     },
@@ -1365,7 +1365,7 @@
         "delay": 600,
         "duration": 3000,
         "color": "red",
-        "fontSize": 26,
+        "fontSize": 21,
         "effect": "glow"
       }
     },
@@ -1383,7 +1383,7 @@
         "delay": 750,
         "duration": 3500,
         "color": "green",
-        "fontSize": 34,
+        "fontSize": 21,
         "effect": "pulse"
       }
     },
@@ -1402,7 +1402,7 @@
         "delay": 680,
         "duration": 3200,
         "color": "green",
-        "fontSize": 28,
+        "fontSize": 22,
         "effect": "glow"
       }
     },
@@ -1419,7 +1419,7 @@
         "delay": 800,
         "duration": 3000,
         "color": "amber",
-        "fontSize": 32,
+        "fontSize": 24,
         "effect": "pulse"
       }
     },
@@ -1436,7 +1436,7 @@
         "delay": 720,
         "duration": 2800,
         "color": "green",
-        "fontSize": 30,
+        "fontSize": 23,
         "effect": "glow"
       }
     }

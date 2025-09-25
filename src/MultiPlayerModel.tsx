@@ -50,6 +50,13 @@ export type MatchFoundMessage = {
   startingPlayer: string; // userId of who starts
 };
 
+export type PlayerReady = {
+  kind: 'player_ready';
+  matchId: string;
+  from: { userId: string; userName: string };
+  to: { userId: string; userName: string };
+};
+
 // Room messages (match:<id>)
 export type RoomHello = {
   kind: 'hello';

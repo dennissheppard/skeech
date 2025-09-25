@@ -607,6 +607,7 @@ class Skeech {
 
   async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
     this.renderer.isAIGame = false;
+    this.renderer.hideOverlay();
     this.renderer.hideLobby();
 
     // Reset game state for fresh start (important for rematches)
@@ -973,10 +974,17 @@ class Skeech {
           willEnterSuddenDeath = true;
           skeechTrigger = 'skeechTiesSuddenDeath';
         } else if (this.phase === 'sudden_death') {
-          // Sudden death phase skeech - ends the game
-          this.phase = 'over';
-          skeechTrigger = 'skeechEndsSuddenDeath';
-          gameEndsHere = true;
+          // Sudden death phase skeech - follow baseball rules
+          if (this.currentPlayer === 0) {
+            // Player A skeech - Player B still gets their turn to tie
+            skeechTrigger = 'skeechEndsSuddenDeath';
+            gameEndsHere = false; // Let Player B try to respond
+          } else {
+            // Player B skeech - immediate game over (walk-off)
+            this.phase = 'over';
+            skeechTrigger = 'skeechEndsSuddenDeath';
+            gameEndsHere = true;
+          }
         } else {
           // Fallback for any other phase
           skeechTrigger = 'skeechAchieved';

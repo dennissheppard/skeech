@@ -6,7 +6,7 @@ import { IUser } from './IUser';
 import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
   RestartRequest, RestartResponse, PlayerForfeit, ReadyForNext,
   RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync,
-  TurnAck, MatchFoundMessage } from './MultiPlayerModel';
+  TurnAck, MatchFoundMessage, PlayerReady } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
 
 
@@ -58,6 +58,8 @@ export class LobbyManager {
   private initialSyncPromise: Promise<void>;
   private resolveInitialSync!: () => void;
   private searchingForMatch = false;
+  private playerReadyState: { [matchId: string]: { [userId: string]: boolean } } = {};
+  private matches: { [matchId: string]: MatchFoundMessage } = {};
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
@@ -111,8 +113,35 @@ export class LobbyManager {
       };
     })
     .on('broadcast', { event: 'lobby' }, ({ payload }) => {
-      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit | MatchFoundMessage;
-      if (msg.kind === 'invite' && msg.to.userId === this.currentUser.id) {
+      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit | MatchFoundMessage | PlayerReady;
+      if (msg.kind === 'player_ready' && msg.to.userId === this.currentUser.id) {
+        if (!this.playerReadyState[msg.matchId]) {
+          this.playerReadyState[msg.matchId] = {};
+        }
+        this.playerReadyState[msg.matchId][msg.from.userId] = true;
+
+        if (this.playerReadyState[msg.matchId][this.currentUser.id]) {
+            const matchInfo = this.matches[msg.matchId];
+            if (matchInfo) {
+                const isStarting = matchInfo.startingPlayer === this.currentUser.id;
+                const opponent = matchInfo.from.userId === this.currentUser.id ? matchInfo.to : matchInfo.from;
+
+                if (isStarting) {
+                    this.isGameHost = false;
+                    this.handlers.startMatch?.(msg.matchId,
+                        { userId: this.currentUser.id, userName: this.currentUser.userName },
+                        { userId: opponent.userId, userName: opponent.userName }
+                    );
+                } else {
+                    this.isGameHost = true;
+                    this.handlers.startMatch?.(msg.matchId,
+                        { userId: opponent.userId, userName: opponent.userName },
+                        { userId: this.currentUser.id, userName: this.currentUser.userName }
+                    );
+                }
+            }
+        }
+      } else if (msg.kind === 'invite' && msg.to.userId === this.currentUser.id) {
         this.handlers.showInvite?.(
           msg.from.userName,
           () => {
@@ -217,26 +246,43 @@ export class LobbyManager {
         const isStarting = msg.startingPlayer === this.currentUser.id;
 
         this.handlers.onMatchFound?.(opponent, msg.matchId);
+        this.matches[msg.matchId] = msg;
 
         // Show introduction dialog
         this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, msg.matchId, () => {
-          // This callback is called when user clicks "Start Game"
-          // Starting player becomes player1 (guest), non-starting becomes player2 (host)
-          if (isStarting) {
-            // Current user starts, so they are player1 (guest), opponent is player2 (host)
-            this.isGameHost = false;
-            this.handlers.startMatch?.(msg.matchId,
-              { userId: this.currentUser.id, userName: this.currentUser.userName }, // player1 (starting/guest)
-              { userId: msg.from.userId, userName: msg.from.userName }              // player2 (host)
-            );
-          } else {
-            // Opponent starts, so current user is player2 (host), opponent is player1 (guest/starting)
-            this.isGameHost = true;
-            this.handlers.startMatch?.(msg.matchId,
-              { userId: msg.from.userId, userName: msg.from.userName },             // player1 (starting/guest)
-              { userId: this.currentUser.id, userName: this.currentUser.userName }  // player2 (host)
-            );
-          }
+            // User clicked "Start Game"
+            if (!this.playerReadyState[msg.matchId]) {
+                this.playerReadyState[msg.matchId] = {};
+            }
+            this.playerReadyState[msg.matchId][this.currentUser.id] = true;
+
+            this.lobby.send({
+                type: 'broadcast',
+                event: 'lobby',
+                payload: <PlayerReady>{
+                    kind: 'player_ready',
+                    matchId: msg.matchId,
+                    from: { userId: this.currentUser.id, userName: this.currentUser.userName },
+                    to: { userId: opponent.userId, userName: opponent.userName },
+                }
+            });
+
+            // Check if opponent is also ready
+            if (this.playerReadyState[msg.matchId][opponent.userId]) {
+                if (isStarting) {
+                    this.isGameHost = false;
+                    this.handlers.startMatch?.(msg.matchId,
+                        { userId: this.currentUser.id, userName: this.currentUser.userName },
+                        { userId: opponent.userId, userName: opponent.userName }
+                    );
+                } else {
+                    this.isGameHost = true;
+                    this.handlers.startMatch?.(msg.matchId,
+                        { userId: opponent.userId, userName: opponent.userName },
+                        { userId: this.currentUser.id, userName: this.currentUser.userName }
+                    );
+                }
+            }
         });
       }
     });
@@ -328,6 +374,11 @@ export class LobbyManager {
         await this.matchChannel?.unsubscribe();
         this.matchChannel = null;
         this.matchControls = null;
+
+        // Cleanup match state
+        delete this.playerReadyState[this.matchId];
+        delete this.matches[this.matchId];
+
         this.matchId = '';
       },
       matchId: this.matchId
@@ -518,25 +569,42 @@ export class LobbyManager {
       const isStarting = startingPlayer === this.currentUser.id;
 
       this.handlers.onMatchFound?.(opponent, matchId);
+      this.matches[matchId] = matchFoundMsg;
 
       // Show introduction dialog
       this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, matchId, () => {
-        // This callback is called when user clicks "Start Game"
-        // Starting player becomes player1 (guest), non-starting becomes player2 (host)
-        if (isStarting) {
-          // Current user starts, so they are player1 (guest), opponent is player2 (host)
-          this.isGameHost = false;
-          this.handlers.startMatch?.(matchId,
-            { userId: this.currentUser.id, userName: this.currentUser.userName }, // player1 (starting/guest)
-            { userId: opponent.userId, userName: opponent.userName }              // player2 (host)
-          );
-        } else {
-          // Opponent starts, so current user is player2 (host), opponent is player1 (guest/starting)
-          this.isGameHost = true;
-          this.handlers.startMatch?.(matchId,
-            { userId: opponent.userId, userName: opponent.userName },             // player1 (starting/guest)
-            { userId: this.currentUser.id, userName: this.currentUser.userName }  // player2 (host)
-          );
+        // User clicked "Start Game"
+        if (!this.playerReadyState[matchId]) {
+            this.playerReadyState[matchId] = {};
+        }
+        this.playerReadyState[matchId][this.currentUser.id] = true;
+
+        this.lobby.send({
+            type: 'broadcast',
+            event: 'lobby',
+            payload: <PlayerReady>{
+                kind: 'player_ready',
+                matchId: matchId,
+                from: { userId: this.currentUser.id, userName: this.currentUser.userName },
+                to: { userId: opponent.userId, userName: opponent.userName },
+            }
+        });
+
+        // Check if opponent is also ready
+        if (this.playerReadyState[matchId][opponent.userId]) {
+            if (isStarting) {
+                this.isGameHost = false;
+                this.handlers.startMatch?.(matchId,
+                    { userId: this.currentUser.id, userName: this.currentUser.userName },
+                    { userId: opponent.userId, userName: opponent.userName }
+                );
+            } else {
+                this.isGameHost = true;
+                this.handlers.startMatch?.(matchId,
+                    { userId: opponent.userId, userName: opponent.userName },
+                    { userId: this.currentUser.id, userName: this.currentUser.userName }
+                );
+            }
         }
       });
     }
