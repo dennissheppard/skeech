@@ -19,8 +19,7 @@ export const RendererTemplates = {
       </div>
 
       <div class="skeech-lobby-content">
-        <div class="skeech-lobby-section">
-          <h3 class="skeech-lobby-section-title">Active Games</h3>
+        <div class="skeech-lobby-section">          
           <div id="active-games-container"></div>
         </div>
         <div class="skeech-lobby-section">
@@ -226,8 +225,8 @@ export const RendererTemplates = {
 
   // Match searching dialog template
   matchSearching: () => `
-    <div class="search-container">
-      <div class="search-title">Searching for Match</div>
+    <div class="modal-container">
+      <div class="modal-title">Searching for Match</div>
       <div class="search-body">
         Looking for an opponent to play against...
       </div>

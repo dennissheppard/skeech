@@ -167,7 +167,7 @@ export class BoardLighting {
   } = {}) {
     const {
       duration = 2000,
-      fontSize = 24,
+      fontSize = 20,
       color = 'amber',
       effect = 'glow',
       intensity = 0.8,

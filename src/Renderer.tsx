@@ -855,7 +855,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Next Ball button
     const nextBallButton = document.createElement("button");
-    nextBallButton.textContent = "⚪";
+    nextBallButton.textContent = "❯❯";
     nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
@@ -1628,7 +1628,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showAIPromptInSearchModal() {
     if (!this.modalOpen) return; // Only act if the search modal is open
 
-    const body = this.overlay.querySelector('.search-body') as HTMLDivElement;
+    const body = this.overlay.querySelector('.modal-body') as HTMLDivElement;
     const actions = this.overlay.querySelector('#search-actions') as HTMLDivElement;
 
     if (body) {

@@ -313,7 +313,10 @@ export class LobbyManager {
 
     this.matchControls = {
       sendRollInput: (msg: RollInput) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
-      sendRollResult: (msg: RollResult) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
+      sendRollResult: (msg: RollResult) => {
+        room.send({ type: 'broadcast', event: 'room', payload: msg });
+        console.trace();
+      },
       sendStartRound: (msg: StartRound) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendTurnAck: (msg: TurnAck) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendReadyForNext: (msg: ReadyForNext) => room.send({ type: 'broadcast', event: 'room', payload: msg }),

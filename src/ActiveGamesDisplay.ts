@@ -23,16 +23,7 @@ export class ActiveGamesDisplay {
         this.container.innerHTML = ''; // Clear previous content
         this.container.style.display = 'flex';
 
-        const filteredGames = games.filter(game => {
-            if (game.status === 'forfeited') {
-                const gameForfeitTime = new Date(game.updated_at).getTime();
-                const twoHours = 2 * 60 * 60 * 1000; // 2 hours in milliseconds
-                return gameForfeitTime > (lastSeenTime - twoHours);
-            }
-            return true; // Keep all other games
-        });
-
-        if (filteredGames.length === 0) {
+        if (games.length === 0) {
             this.showEmptyState();
             return;
         }
@@ -40,7 +31,7 @@ export class ActiveGamesDisplay {
         const list = document.createElement('div');
         list.className = 'active-games-list';
 
-        filteredGames.forEach(game => {
+        games.forEach(game => {
             const isPlayer1 = game.p1_user_id === currentUserId;
             const myPlayerIndex = isPlayer1 ? 0 : 1;
             const isMyTurn = game.game_state_json?.currentPlayer === myPlayerIndex;

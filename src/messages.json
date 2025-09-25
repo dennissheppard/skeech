@@ -16,6 +16,246 @@
       "type": "general"
     },
     {
+      "id": "skroll_master",
+      "text": ["You're becoming a SKROLL master!"],
+      "type": "general"
+    },
+    {
+      "id": "keep_rolling",
+      "text": ["Keep rolling, keep SKROLLING!"],
+      "type": "general"
+    },
+    {
+      "id": "skrollrollr_vibes",
+      "text": ["SKROLLROLLR vibes only"],
+      "type": "general"
+    },
+    {
+      "id": "roll_with_precision",
+      "text": ["Roll with precision, SKROLL with passion"],
+      "type": "general"
+    },
+    {
+      "id": "born_to_skroll",
+      "text": ["Born to SKROLL"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_or_die",
+      "text": ["SKROLL or die trying"],
+      "type": "general"
+    },
+    {
+      "id": "feeling_the_skroll",
+      "text": ["Feeling the SKROLL energy"],
+      "type": "general"
+    },
+    {
+      "id": "legendary_skroller",
+      "text": ["You're a legendary SKROLLER!"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_therapy",
+      "text": ["SKROLL therapy session in progress"],
+      "type": "general"
+    },
+    {
+      "id": "championship_material",
+      "text": ["Championship SKROLLER material right here"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_addiction",
+      "text": ["Warning: SKROLL addiction detected"],
+      "type": "general"
+    },
+    {
+      "id": "zen_skroller",
+      "text": ["Achieve zen through SKROLLING"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_revolution",
+      "text": ["Join the SKROLL revolution!"],
+      "type": "general"
+    },
+    {
+      "id": "elite_skroller",
+      "text": ["Elite SKROLLER status: unlocked"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_philosophy",
+      "text": ["The philosophy of SKROLL is simple: roll better"],
+      "type": "general"
+    },
+    {
+      "id": "weekend_skroller",
+      "text": ["Weekend SKROLLER mode: activated"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_dreams",
+      "text": ["Living the SKROLL dream"],
+      "type": "general"
+    },
+    {
+      "id": "midnight_skroll",
+      "text": ["Midnight SKROLLING hits different"],
+      "type": "general"
+    },
+    {
+      "id": "professional_skroller",
+      "text": ["Professional SKROLLER in training"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_scientist",
+      "text": ["SKROLL scientist studying ball physics"],
+      "type": "general"
+    },
+    {
+      "id": "vintage_skroller",
+      "text": ["Vintage SKROLLER with modern technique"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_architect",
+      "text": ["Architect of the perfect SKROLL"],
+      "type": "general"
+    },
+    {
+      "id": "cosmic_skroller",
+      "text": ["Cosmic SKROLLER transcending dimensions"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_wizard",
+      "text": ["SKROLL wizard casting ball spells"],
+      "type": "general"
+    },
+    {
+      "id": "thunder_skroll",
+      "text": ["Thunder SKROLL approaching!"],
+      "type": "general"
+    },
+    {
+      "id": "diamond_skroller",
+      "text": ["Diamond rank SKROLLER detected"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_dynasty",
+      "text": ["Building a SKROLL dynasty"],
+      "type": "general"
+    },
+    {
+      "id": "quantum_skroll",
+      "text": ["Quantum SKROLL physics engaged"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_renaissance",
+      "text": ["Welcome to the SKROLL renaissance"],
+      "type": "general"
+    },
+    {
+      "id": "golden_skroller",
+      "text": ["Golden age SKROLLER right here"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_symphony",
+      "text": ["Composing a SKROLL symphony"],
+      "type": "general"
+    },
+    {
+      "id": "digital_skroller",
+      "text": ["Digital SKROLLER in the matrix"],
+      "type": "general"
+    },
+    {
+      "id": "turbo_skroll",
+      "text": ["Turbo SKROLL mode: engaged"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_avalanche",
+      "text": ["SKROLL avalanche incoming!"],
+      "type": "general"
+    },
+    {
+      "id": "neo_skroller",
+      "text": ["Neo SKROLLER breaking the matrix"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_galaxy",
+      "text": ["Exploring the SKROLL galaxy"],
+      "type": "general"
+    },
+    {
+      "id": "hyper_skroller",
+      "text": ["Hyper SKROLLER at light speed"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_prophecy",
+      "text": ["The SKROLL prophecy is being fulfilled"],
+      "type": "general"
+    },
+    {
+      "id": "alpha_skroller",
+      "text": ["Alpha SKROLLER leading the pack"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_dimension",
+      "text": ["Entering the SKROLL dimension"],
+      "type": "general"
+    },
+    {
+      "id": "mega_skroll",
+      "text": ["Mega SKROLL power level: maximum"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_empire",
+      "text": ["Building the SKROLL empire"],
+      "type": "general"
+    },
+    {
+      "id": "ultimate_skroller",
+      "text": ["Ultimate SKROLLER form achieved"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_legacy",
+      "text": ["Creating a lasting SKROLL legacy"],
+      "type": "general"
+    },
+    {
+      "id": "infinite_skroller",
+      "text": ["Infinite SKROLLER potential unlocked"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_nexus",
+      "text": ["Connected to the SKROLL nexus"],
+      "type": "general"
+    },
+    {
+      "id": "phantom_skroller",
+      "text": ["Phantom SKROLLER strikes again"],
+      "type": "general"
+    },
+    {
+      "id": "skroll_paradise",
+      "text": ["Welcome to SKROLL paradise"],
+      "type": "general"
+    },
+    {
       "id": "skeech_hint",
       "text": ["A SKROLL is a 1, 3, 5 + anything, in one turn."],
       "type": "hint",
@@ -402,10 +642,10 @@
       },
       "positioning": {
         "mode": "roll-zones",
-        "startX": 0.1,
+        "startX": 0.15,
         "startY": 0.10,
         "color": "green",
-        "fontSize": 28,
+        "fontSize": 24,
         "effect": "pulse",
         "duration": 2200
       }
