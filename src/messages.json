@@ -3,7 +3,10 @@
     {
       "id": "peace_love_skeech",
       "text": ["Peace, Love, SKROLLROLLR"],
-      "type": "general"
+      "type": "general",
+      "positioning": {
+        "fontSize": 14
+      }
     },
     {
       "id": "eat_more_skrolls",
@@ -13,7 +16,10 @@
     {
       "id": "tell_your_friends",
       "text": ["Tell your friends about SKROLLROLLR!"],
-      "type": "general"
+      "type": "general",
+      "positioning": {
+        "fontSize": 14
+      }
     },
     {
       "id": "skroll_master",
@@ -88,7 +94,10 @@
     {
       "id": "skroll_philosophy",
       "text": ["The philosophy of SKROLL is simple: roll better"],
-      "type": "general"
+      "type": "general",
+      "positioning": {
+        "fontSize": 14
+      }
     },
     {
       "id": "weekend_skroller",
@@ -108,7 +117,10 @@
     {
       "id": "professional_skroller",
       "text": ["Professional SKROLLER in training"],
-      "type": "general"
+      "type": "general",
+      "positioning": {
+        "fontSize": 14
+      }
     },
     {
       "id": "skroll_scientist",

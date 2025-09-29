@@ -1248,7 +1248,7 @@ export class BoardLighting {
     const now = performance.now();
 
     // 💡 TURN INDICATOR STYLING
-    const fontSize = 18;
+    const fontSize = 16;
     const color = 'hsl(35, 80%, 60%)'; // Amber
     const pulseIntensity = 0.7 + 0.3 * Math.sin(now * 0.008); // Slow pulse
 
@@ -1258,7 +1258,7 @@ export class BoardLighting {
     ctx.textBaseline = 'middle';
 
     // "YOUR" in bottom left
-    const yourX = boardRect.x + 45; 
+    const yourX = boardRect.x + 40; 
     const yourY = boardRect.y + boardRect.h - 10;
 
     // Multi-layer glow effect
@@ -1276,7 +1276,7 @@ export class BoardLighting {
     ctx.fillText(this.turnIndicatorText.left, yourX, yourY);
 
     // "TURN" in bottom right
-    const turnX = boardRect.x + boardRect.w - 36;
+    const turnX = boardRect.x + boardRect.w - 40;
     const turnY = boardRect.y + boardRect.h - 10;
 
     ctx.shadowColor = color;
