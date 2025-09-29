@@ -55,6 +55,7 @@ class Skeech {
   isMyTurn = true;             // am I the active player?
   isHost = false;              // did I send the invite? (host = player 0, guest = player 1)
   lastForfeitTime: number = 0; // Timestamp of last forfeit event received
+  private finishGamePromise: Promise<any> = Promise.resolve();
   player1: IUser | null = null;
   player2: IUser | null = null;
   opponent: IUser | null = null;
@@ -271,7 +272,12 @@ class Skeech {
 
         if (gameEnded || !this.isMyTurn) {
           console.log("received a roll result from passive player");
-          this.opponentRollResult = rollResult;          
+          this.opponentRollResult = rollResult;
+          if (rollResult.rollerStats && this.opponent) {
+            this.opponent.wins = rollResult.rollerStats.wins;
+            this.opponent.losses = rollResult.rollerStats.losses;
+            this.opponent.avgPPR = rollResult.rollerStats.avgPPR;
+          }          
           // Don't interrupt local physics - let it complete naturally
           // The local physics callbacks will check and sync with this result
           
@@ -662,32 +668,13 @@ class Skeech {
     this.player2 = p2;
     this.opponent = this.currentUser.id === p1.id ? p2 : p1;
     this.isHost = this.lobbyManager.isGameHost;
-
-    if (this.isHost) {
-      const newGame: IGame = {
-        id: matchId,
-        isSoloGame: false,
-        p1UserId: this.player1.id,
-        p2UserId: this.player2.id,
-        p1Score: 0,
-        p2Score: 0,
-        rounds: 1,
-        rolls: 0,
-        points: 0,
-        skeeches: 0,
-        timeStamp: Date.now(),
-        status: 'active',
-      };
-      await this.repo.addGame(newGame);
+    if (this.aiPlayer) {
+        this.isHost = true;
     }
 
-    // Load host's preferences for the game (host's colors apply to both players)
-    const hostUserId = this.isHost ? this.currentUser.id : this.opponent.id;
-    await this.renderer.loadGamePreferences(hostUserId);
-
     // Guest (person who received invite) goes first - guest is player 0
-    this.currentPlayer = 0;  // Always start with player 0 (guest)
-    this.isMyTurn = !this.isHost;  // If I'm host, it's not my turn; if I'm guest, it is my turn
+    this.currentPlayer = 0;  // Always start with player 0 (guest or user in AI game)
+    this.isMyTurn = this.aiPlayer ? true : !this.isHost;
     this.renderer.setIsMyTurn(this.isMyTurn);
     
     this.world.setAspect(this.board.aspect);
@@ -1180,9 +1167,8 @@ class Skeech {
 
       // Handle different phases FIRST
       if (this.phase === 'over') {
-        // Solo game - end immediately
-        this.finishGameSave();
-        const winner = this.currentUser;
+                  // Solo game - end immediately
+                  this.finishGamePromise = this.finishGameSave();        const winner = this.currentUser;
         const loser = this.players === 2 ? (this.currentUser.id === this.player1?.id ? this.player2 : this.player1) : null;
         this.renderer.endGame(winner,
                               loser,
@@ -1334,7 +1320,7 @@ class Skeech {
       // Original winner wins!
       console.log(`Original winner (Player ${originalWinner}) wins! Retribution failed.`);
       this.phase = 'over';
-      this.finishGameSave();
+      this.finishGamePromise = this.finishGameSave();
 
       const winner = originalWinner === 0 ? this.player1 : this.player2;
       const loser = originalWinner === 0 ? this.player2 : this.player1;
@@ -1503,7 +1489,7 @@ class Skeech {
       this.renderer.hideSuddenDeathOverlay();
 
       this.phase = 'over';
-      this.finishGameSave();
+      this.finishGamePromise = this.finishGameSave();
 
       // Show game over directly on board instead of modal
       setTimeout(() => {
@@ -1536,7 +1522,7 @@ class Skeech {
       // Hide sudden death overlay when game ends
       this.renderer.hideSuddenDeathOverlay();
       this.phase = 'over';
-      this.finishGameSave();
+      this.finishGamePromise = this.finishGameSave();
       // Show game over directly on board instead of modal
       setTimeout(() => {
         this.renderer.endGame(winner!, loser || null, this.suddenDeathScores[0], this.suddenDeathScores[1], this.currentUser);
@@ -1621,6 +1607,8 @@ class Skeech {
 
     if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
         playerToUpdate.rollsTotal += 1;
+        recalcAverages(playerToUpdate);
+        this.renderer.updatePlayerCards(this.player1, this.player2);
     }
 
     // Update balls left display (show actual count remaining)
@@ -1631,6 +1619,16 @@ class Skeech {
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
     this.myRollResult.kind = "roll_result";
     this.myRollResult.round = this.round;
+
+    const currentPlayerObject = this.currentPlayer === 0 ? this.player1 : this.player2;
+    if (currentPlayerObject) {
+        this.myRollResult.rollerStats = {
+            wins: currentPlayerObject.wins,
+            losses: currentPlayerObject.losses,
+            avgPPR: currentPlayerObject.avgPPR,
+        };
+    }
+
     if (this.phase === 'over') return;
 
     if (left <= 0) {
@@ -2296,9 +2294,8 @@ class Skeech {
     this.lastForfeitTime = 0;
 
     // 🤖 CLEAN UP AI PLAYER
-    if (this.aiPlayer) {
-      this.aiPlayer.cancelTurn();
-      this.aiPlayer = null;
+      if (this.aiPlayer) {
+        // AI Challenge mode
     }
 
     // ⚙️ RESET TURN STATE FOR MULTIPLAYER
@@ -2326,9 +2323,21 @@ class Skeech {
     this.renderer.ballsLeft = this.ballsLeft;
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
+    // 🎯 SET TURN INDICATORS after reset
+    if (this.aiPlayer) {
+      // AI Challenge mode - human starts first (currentPlayer = 0)
+      this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
+    } else if (this.isMultiplayer) {
+      // Multiplayer mode - set based on who starts
+      const startingPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
+      this.renderer.setTurnIndicator(true, startingPlayerName, this.isMyTurn);
+    }
+    // Solo mode doesn't need turn indicators
+
   }
 
   async requestRematch() {
+    await this.finishGamePromise;
     if (this.players === 1) {
       // For solo games, just reset the game
       await this.resetGame();
@@ -2372,10 +2381,7 @@ class Skeech {
   }
 
   async requestRestart() {
-    if (this.players === 1 || this.aiPlayer) {
-      // For solo games or AI games, just reset the game immediately
-      await this.resetGame();
-    } else {
+    if (this.isMultiplayer && this.matchControls) {
       // For real multiplayer games, send a restart request to the opponent
       const opponent = this.currentUser.id === this.player1?.id ? this.player2 : this.player1;
       if (!opponent || !this.matchControls?.matchId) {
@@ -2389,6 +2395,12 @@ class Skeech {
       });
 
       await this.lobbyManager.sendRestartRequest(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
+    } else {
+      // In a solo or AI game, just reset directly
+      if (this.aiPlayer) {
+        this.aiPlayer.cancelTurn();
+      }
+      await this.resetGame();
     }
   }
 

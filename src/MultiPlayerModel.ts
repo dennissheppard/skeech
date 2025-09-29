@@ -84,6 +84,11 @@ export type LobbyInvite = {
     cy?: number;
     pts?: number;
     gameState: GameStateSync;
+    rollerStats?: {
+      wins: number;
+      losses: number;
+      avgPPR: number;
+    };
   };
   
   export type StateHash = {
