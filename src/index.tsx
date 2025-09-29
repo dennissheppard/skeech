@@ -55,9 +55,9 @@ class Skeech {
   isMyTurn = true;             // am I the active player?
   isHost = false;              // did I send the invite? (host = player 0, guest = player 1)
   lastForfeitTime: number = 0; // Timestamp of last forfeit event received
-  player1: { userId: string, userName: string } | null = null;
-  player2: { userId: string, userName: string } | null = null;
-  opponent: { userId: string, userName: string } | null = null;
+  player1: IUser | null = null;
+  player2: IUser | null = null;
+  opponent: IUser | null = null;
   aiPlayer: AIPlayer | null = null;  // AI opponent for solo games
   
   // State sync
@@ -75,7 +75,7 @@ class Skeech {
   skeechSuccess = false; // True if a skrol was just achieved
   wildcardHit: number | null = null;
   rollsThisGame = 0;
-  skeechOccurredThisGame = false;
+  skeechesThisGame = 0;
   consecutiveDitches = 0;
 
   // Ball physics
@@ -163,15 +163,10 @@ class Skeech {
 
         // Update any player HUD elements if in a game
         if (this.isMultiplayer) {
-          const isPlayer0 = this.isHost;
-          const p1Name = isPlayer0 ? newUsername : this.opponent?.userName;
-          const p2Name = isPlayer0 ? this.opponent?.userName : newUsername;
-          const p1UserId = isPlayer0 ? this.currentUser?.id : this.opponent?.userId;
-          const p2UserId = isPlayer0 ? this.opponent?.userId : this.currentUser?.id;
-          this.renderer.updatePlayerCards(p1Name, p1UserId, p2Name, p2UserId);
+          this.renderer.updatePlayerCards(this.player1, this.player2);
         } else {
           // Solo game - update player 1 card
-          this.renderer.updatePlayerCards(newUsername, this.currentUser?.id);
+          this.renderer.updatePlayerCards(this.currentUser);
         }
       },
       lobbyInvite: (target) => {
@@ -222,6 +217,26 @@ class Skeech {
       showInvite: (fromName: string, accept: ()=>void, decline: ()=>void) => this.renderer.showIncomingInvite(fromName,accept, decline),
       showInviteDeclined: (fromName: string) => this.renderer.showInviteDeclined(fromName),
       showInviteCancelled: (fromName: string) => this.renderer.showInviteCancelled(fromName),
+      showRestartRequest: (fromName: string, accept: () => void, decline: () => void) => {
+        this.renderer.showRestartRequest(fromName, accept, decline);
+      },
+      onRestartAccepted: async () => {
+        // This is called on the client that ACCEPTS the restart.
+        await this.resetGame();
+      },
+      showRestartAccepted: async (fromName: string) => {
+        // This is called on the client that SENT the restart request.
+        this.renderer.hideOverlay();
+        this.renderer.showRestartAccepted(fromName);
+        await this.resetGame();
+      },
+      showRestartDeclined: (fromName: string) => {
+        this.renderer.hideOverlay();
+        this.renderer.showRestartDeclined(fromName);
+      },
+      showRestartCancelled: () => {
+        this.renderer.hideOverlay();
+      },
       showOpponentQuit: (opponentName: string) => {
         this.lastForfeitTime = performance.now();
         console.log('Forfeit received at time:', this.lastForfeitTime, 'from:', opponentName);
@@ -329,7 +344,7 @@ class Skeech {
               }
 
               // Update UI for all players in retribution
-              this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+              this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
             }
           }
           if (rollResult.gameState.suddenDeathScores) {
@@ -385,7 +400,7 @@ class Skeech {
           // Only end the game immediately if phase is actually 'over'
           if (this.phase === 'over') {
             // Determine winner and loser based on game context
-            let winner: { userId: string, userName: string } | null, loser: { userId: string, userName: string } | null;
+            let winner: IUser | null, loser: IUser | null;
 
             if (this.skeechSuccess) {
               // Skeech win
@@ -407,7 +422,15 @@ class Skeech {
               const finalScores = previousPhase === 'sudden_death'
                 ? [this.suddenDeathScores[0], this.suddenDeathScores[1]]
                 : [this.scores[0], this.scores[1]];
-              this.renderer.endGame(winner!, loser!, [finalScores[0], finalScores[1]], this.currentUser);
+              let winnerScore, loserScore;
+              if (winner === this.player1) {
+                  winnerScore = finalScores[0];
+                  loserScore = finalScores[1];
+              } else {
+                  winnerScore = finalScores[1];
+                  loserScore = finalScores[0];
+              }
+              this.renderer.endGame(winner!, loser || null, winnerScore, loserScore, this.currentUser);
             }, this.skeechSuccess ? 1000 : 0);
             return;
           }
@@ -431,25 +454,28 @@ class Skeech {
 
             // Show game over after short delay
             setTimeout(() => {
-              this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+              const winnerScore = winner === this.player1 ? this.scores[0] : this.scores[1];
+              const loserScore = loser === this.player1 ? this.scores[0] : this.scores[1];
+              this.renderer.endGame(winner!, loser || null, winnerScore, loserScore, this.currentUser);
             }, 2000);
           } else if (receivedPhase === 'over' && this.phase === 'sudden_death') {
             // Active player determined sudden death winner
             console.log('Passive player: Received game over from sudden death');
 
             const winnerPlayer = this.suddenDeathScores[0] > this.suddenDeathScores[1] ? 0 : 1;
+            const loserPlayer = this.suddenDeathScores[0] < this.suddenDeathScores[1] ? 0 : 1;
             const winner = winnerPlayer === 0 ? this.player1 : this.player2;
             const loser = winnerPlayer === 0 ? this.player2 : this.player1;
 
-            // Show game over directly on board instead of modal
-            this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+            // Show game over directly on board instead of modal using sudden death scores
+            this.renderer.endGame(winner!, loser || null, this.suddenDeathScores[winnerPlayer], this.suddenDeathScores[loserPlayer], this.currentUser);
           }
 
           // Update UI with current state
           this.renderer.ballsLeft = this.ballsLeft;
           // Use appropriate scores based on game phase
           const displayScores = this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
-          this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+          this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
           // Update turn indicators based on whose turn it is - always show with appropriate player name
           const hostPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
@@ -474,7 +500,7 @@ class Skeech {
           if (shouldNotify) {
             this.ballsLeft = this.ballsPerTurn; // Reset for new turn
             this.renderer.ballsLeft = this.ballsLeft;
-            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
             this.resetBall(); // CRITICAL: Reset ball for new turn (size, position, etc.)
             
             // Show turn indicator on board instead of modal - should always show current user since this is only called when it's their turn
@@ -490,9 +516,9 @@ class Skeech {
             Math.pow(this.ball.pos.y - sync.pos.y, 2)
           );
 
-          // Define a threshold. This will need tuning. 
+          // Define a threshold. This will need tuning.
           // Let's start with a fraction of the ball's radius.
-          const correctionThreshold = this.ball.r * 2.1; 
+          const correctionThreshold = this.ball.r * 2.1;
 
           if (errorDistance > correctionThreshold) {
             // The error is significant, so apply a gentle nudge.
@@ -500,26 +526,13 @@ class Skeech {
             const lerpFactor = 0.1;
             this.ball.pos.x = this.ball.pos.x * (1 - lerpFactor) + sync.pos.x * lerpFactor;
             this.ball.pos.y = this.ball.pos.y * (1 - lerpFactor) + sync.pos.y * lerpFactor;
-            
+
             // Also nudge velocity and spin to match the authoritative state
             this.ball.vel.x = this.ball.vel.x * (1 - lerpFactor) + sync.vel.x * lerpFactor;
             this.ball.vel.y = this.ball.vel.y * (1 - lerpFactor) + sync.vel.y * lerpFactor;
             this.ball.spin = this.ball.spin * (1 - lerpFactor) + sync.spin * lerpFactor;
           }
         }
-      },
-      // Removed onTurnAck handler
-      onReadyForNext: (ready: ReadyForNext) => {
-        if (ready.userId !== this.currentUser.id) {
-          this.opponentReady = true;
-          if (this.waitingForOpponentReady) {
-            this.waitingForOpponentReady = false;
-            this.setRollDeadline(); // Start the timer
-          }
-        }
-      },
-      onUserLeft: (userName: string) => {
-        // don't care?
       },
       showMatchSearching: (cancelSearch: () => void) => {
         this.renderer.showMatchSearching(cancelSearch);
@@ -533,6 +546,19 @@ class Skeech {
       },
       showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void) => {
         this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch);
+      },
+      // Removed onTurnAck handler
+      onReadyForNext: (ready: ReadyForNext) => {
+        if (ready.userId !== this.currentUser.id) {
+          this.opponentReady = true;
+          if (this.waitingForOpponentReady) {
+            this.waitingForOpponentReady = false;
+            this.setRollDeadline(); // Start the timer
+          }
+        }
+      },
+      onUserLeft: (userName: string) => {
+        // don't care?
       }
     });
     
@@ -566,9 +592,9 @@ class Skeech {
 
     
     // For solo games, update player cards immediately with current user data
-    this.renderer.updatePlayerCards(this.currentUser.userName, this.currentUser.id);
+    this.renderer.updatePlayerCards(this.currentUser);
 
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser.userName, undefined, this.players, this.currentUser.id, undefined);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players);
   }
 
   updateLastSeenTime() {
@@ -605,7 +631,7 @@ class Skeech {
   
   matchControls: any = null;
 
-  async matchStart(matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) {
+  async matchStart(matchId: string, player1Info: { userId: string, userName: string }, player2Info: { userId: string, userName: string }) {
     this.renderer.isAIGame = false;
     this.renderer.hideOverlay();
     this.renderer.hideLobby();
@@ -621,23 +647,34 @@ class Skeech {
     // Initialize multiplayer state
     this.isMultiplayer = true;
     this.players = 2;
-    this.player1 = player1;
-    this.player2 = player2;
-    this.opponent = this.currentUser.id === player1.userId ? player2 : player1;
+
+    // Fetch full user objects
+    const p1 = await this.repo.getUserById(player1Info.userId);
+    const p2 = await this.repo.getUserById(player2Info.userId);
+
+    if (!p1 || !p2) {
+      console.error("Could not fetch player data for match start");
+      this.returnToLobby();
+      return;
+    }
+
+    this.player1 = p1;
+    this.player2 = p2;
+    this.opponent = this.currentUser.id === p1.id ? p2 : p1;
     this.isHost = this.lobbyManager.isGameHost;
 
     if (this.isHost) {
       const newGame: IGame = {
         id: matchId,
         isSoloGame: false,
-        p1UserId: this.player1.userId,
-        p2UserId: this.player2.userId,
+        p1UserId: this.player1.id,
+        p2UserId: this.player2.id,
         p1Score: 0,
         p2Score: 0,
         rounds: 1,
         rolls: 0,
         points: 0,
-        skeechOccurred: false,
+        skeeches: 0,
         timeStamp: Date.now(),
         status: 'active',
       };
@@ -645,7 +682,7 @@ class Skeech {
     }
 
     // Load host's preferences for the game (host's colors apply to both players)
-    const hostUserId = this.isHost ? this.currentUser.id : this.opponent.userId;
+    const hostUserId = this.isHost ? this.currentUser.id : this.opponent.id;
     await this.renderer.loadGamePreferences(hostUserId);
 
     // Guest (person who received invite) goes first - guest is player 0
@@ -662,10 +699,10 @@ class Skeech {
     this.matchControls = await this.lobbyManager.startMatch(matchId);
     
     // Update player cards immediately with multiplayer data
-    this.renderer.updatePlayerCards(this.player1.userName, this.player1.userId, this.player2.userName, this.player2.userId);
+    this.renderer.updatePlayerCards(this.player1, this.player2);
 
     // Update HUD to show turn status
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
     // 🎯 SET INITIAL TURN INDICATORS - Show whose turn it is from the start
     const initialPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
@@ -706,23 +743,19 @@ class Skeech {
         this.renderer.showModal({ title: "Error", body: "Could not load opponent data." });
         return;
     }
-    const opponent = { userId: opponentData.id, userName: opponentData.userName };
+    const opponent = opponentData;
 
     this.isMultiplayer = true;
     this.players = 2;
     this.renderer.isAIGame = false;
 
-    const p1 = { userId: gameToLoad.p1_user_id, userName: '' };
-    const p2 = { userId: gameToLoad.p2_user_id, userName: '' };
+    const p1 = await this.repo.getUserById(gameToLoad.p1_user_id);
+    const p2 = await this.repo.getUserById(gameToLoad.p2_user_id);
 
-    this.isHost = (p2.userId === this.currentUser.id);
-
-    if (this.isHost) {
-      p1.userName = opponent.userName;
-      p2.userName = this.currentUser.userName;
-    } else {
-      p1.userName = this.currentUser.userName;
-      p2.userName = opponent.userName;
+    if (!p1 || !p2) {
+      console.error("Could not fetch player data for match start");
+      this.returnToLobby();
+      return;
     }
 
     this.player1 = p1;
@@ -749,16 +782,20 @@ class Skeech {
 
     await this.lobbyManager.updateMode('in_match');
 
-    // Calculate isMyTurn based on host status and current player
-    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
+    // Calculate isMyTurn based on the logic from ActiveGamesDisplay.ts
+    if (gameState) {
+        const isPlayer1 = gameToLoad.p1_user_id === this.currentUser.id;
+        const myPlayerIndex = isPlayer1 ? 0 : 1;
+        this.isMyTurn = gameState.currentPlayer === myPlayerIndex;
+    }
     this.renderer.setIsMyTurn(this.isMyTurn);
 
     this.world.setAspect(this.board.aspect);
     this.resetBall();
     this.matchControls = await this.lobbyManager.startMatch(gameToLoad.id);
 
-    this.renderer.updatePlayerCards(this.player1.userName, this.player1.userId, this.player2.userName, this.player2.userId);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updatePlayerCards(this.player1, this.player2);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
     // 🎯 SET TURN INDICATORS for loaded game - Show whose turn it is
     const loadedGamePlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
@@ -873,7 +910,7 @@ class Skeech {
         if (sec !== this.lastRemainSec) {
           this.lastRemainSec = sec;
           if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
           }
         }
         if (remain <= 0) { 
@@ -917,8 +954,24 @@ class Skeech {
 
     // Immediately update HUD to show new scores
     const displayScores = this.getDisplayScores();
-    console.log('onScore - updating HUD with scores:', displayScores, 'raw scores:', this.scores, 'phase:', this.phase);
-    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
+
+    // Update pointsTotal for the current player for live stats
+    let playerToUpdate: IUser | null = null;
+    if (this.isMultiplayer) {
+        playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
+    } else {
+        playerToUpdate = this.currentUser;
+    }
+
+    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
+        playerToUpdate.pointsTotal += pts;
+        recalcAverages(playerToUpdate);
+
+        // In multiplayer, we need to update both cards.
+        // In solo, player2 is null or AI. This function handles it.
+        this.renderer.updatePlayerCards(this.player1, this.player2);
+    }
 
     // Set skeech possible if this is the first ball and it scored and no balls have failed
     if (this.turnHits.length === 1 && pts > 0 && !this.turnHasFailed) {
@@ -940,12 +993,11 @@ class Skeech {
     }
 
     if (isSkeechTurn(this.turnHits)) {
-      if (!this.skeechOccurredThisGame) {
         this.skeechSuccess = true;
         this.wildcardHit = getSkeechWildcard(this.turnHits);
-        this.skeechOccurredThisGame = true;            // only once per game
+        this.skeechesThisGame++;
 
-        // Auto-set to 21 (or for sudden death, just ensure we have a high score)
+        // Auto-set to 21 
         if (this.phase === 'sudden_death') {
           this.suddenDeathScores[this.currentPlayer] = this.target; // Skeech in sudden death = 21 points
         } else {
@@ -958,7 +1010,7 @@ class Skeech {
         let gameEndsHere = false;
 
         if (this.phase === 'normal') {
-          // Normal phase skeech
+          // Normal phase 
           const willEnterRetribution = this.isMultiplayer;
           if (willEnterRetribution) {
             this.phase = 'retribution';
@@ -979,11 +1031,13 @@ class Skeech {
             // Player A skeech - Player B still gets their turn to tie
             skeechTrigger = 'skeechEndsSuddenDeath';
             gameEndsHere = false; // Let Player B try to respond
+            this.handleTurnTransition();
+            return;
           } else {
-            // Player B skeech - immediate game over (walk-off)
-            this.phase = 'over';
+            // Player B skeech - evaluate the round
             skeechTrigger = 'skeechEndsSuddenDeath';
-            gameEndsHere = true;
+            this.evaluateSuddenDeathRound();
+            return;
           }
         } else {
           // Fallback for any other phase
@@ -1015,8 +1069,8 @@ class Skeech {
           setTimeout(() => {
               this.finishGameSave();
               const winner = this.currentUser;
-              const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
-              this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
+              const loser = this.players === 2 ? (this.currentUser.id === this.player1?.id ? this.player2 : this.player1) : null;
+              this.renderer.endGame(winner, loser, this.scores[0], 0, this.currentUser);
           }, 0);
         } else if (this.phase === 'retribution') {
           // Multiplayer - start retribution phase with delay to allow skeech-to-retribution message to play
@@ -1051,10 +1105,8 @@ class Skeech {
           setTimeout(() => {
             this.renderer.hideRetributionOverlay();
             this.renderer.showSuddenDeathOverlay();
-            // Reset for sudden death
-            this.ballsLeft = this.ballsPerTurn;
-            this.suddenDeathRound = 1;
-            this.suddenDeathScores = [0, 0];
+            // Start sudden death properly
+            this.startSuddenDeath();
 
             // 🎯 SEND STATE SYNC AFTER SUDDEN DEATH SETUP
             if (this.isMultiplayer) {
@@ -1082,9 +1134,8 @@ class Skeech {
         }
 
 
-        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
         return;
-      }
     }
 
     if (this.scores[this.currentPlayer] > this.target) {
@@ -1132,8 +1183,12 @@ class Skeech {
         // Solo game - end immediately
         this.finishGameSave();
         const winner = this.currentUser;
-        const loser = this.players === 2 ? (this.currentUser.id === this.player1?.userId ? this.player2 : this.player1) : undefined;
-        this.renderer.endGame(winner, loser, [this.scores[0], this.scores[1]], this.currentUser);
+        const loser = this.players === 2 ? (this.currentUser.id === this.player1?.id ? this.player2 : this.player1) : null;
+        this.renderer.endGame(winner,
+                              loser,
+                              this.scores[0] > this.scores[1] ? this.scores[0] : this.scores[1],
+                              this.scores[0] < this.scores[1] ? this.scores[0] : this.scores[1], 
+                              this.currentUser);
       } else if (this.phase === 'retribution') {
         // Multiplayer - start retribution phase with delay to allow skeech-to-retribution message to play
         setTimeout(() => {
@@ -1185,7 +1240,7 @@ class Skeech {
       }
     }
 
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
   }
 
   private startRetributionPhase() {
@@ -1220,7 +1275,7 @@ class Skeech {
 
     // Update UI to show retribution phase
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
     // Show dramatic retribution overlay
     this.renderer.showRetributionOverlay();
@@ -1289,7 +1344,9 @@ class Skeech {
 
       // Show game over after short delay
       setTimeout(() => {
-        this.renderer.endGame(winner!, loser, [this.scores[0], this.scores[1]], this.currentUser);
+        const winnerScore = 21;
+        const loserScore = retributionScore;
+        this.renderer.endGame(winner!, loser || null, winnerScore, loserScore, this.currentUser);
       }, 2000);
     }
     this.saveGameStateToDb();
@@ -1331,7 +1388,7 @@ class Skeech {
 
     // Update UI to show sudden death
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
     // ⚡ SHOW SUDDEN DEATH ON BOARD instead of modal
     const activePlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -1380,7 +1437,7 @@ class Skeech {
 
       // Update UI
       this.renderer.ballsLeft = this.ballsLeft;
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
       // Set turn indicators and handle turn transition without modal - use explicit sudden death logic
       // We've already updated currentPlayer and isMyTurn above, so use explicit player info
@@ -1449,10 +1506,12 @@ class Skeech {
       this.finishGameSave();
 
       // Show game over directly on board instead of modal
-      this.renderer.endGame(winner!, loser, [this.suddenDeathScores[0], this.suddenDeathScores[1]], this.currentUser);
+      setTimeout(() => {
+        this.renderer.endGame(winner!, loser || null, this.suddenDeathScores[1], this.suddenDeathScores[0], this.currentUser);
+      }, 100);
 
       // Send game over state to opponent
-      if (this.isMultiplayer) {
+      if (this.isMultiplayer && this.matchControls) {
         this.myRollResult.gameState = {
           currentPlayer: this.currentPlayer,
           scores: this.scores,
@@ -1479,10 +1538,12 @@ class Skeech {
       this.phase = 'over';
       this.finishGameSave();
       // Show game over directly on board instead of modal
-      this.renderer.endGame(winner!, loser, [this.suddenDeathScores[0], this.suddenDeathScores[1]], this.currentUser);
+      setTimeout(() => {
+        this.renderer.endGame(winner!, loser || null, this.suddenDeathScores[0], this.suddenDeathScores[1], this.currentUser);
+      }, 100);
 
       // Send game over state to opponent
-      if (this.isMultiplayer) {
+      if (this.isMultiplayer && this.matchControls) {
         this.myRollResult.gameState = {
           currentPlayer: this.currentPlayer,
           scores: this.scores,
@@ -1548,6 +1609,20 @@ class Skeech {
     this.ballsLeft--;
     this.rollsThisGame += 1;
 
+    // Update total rolls for the current player for live stats
+    let playerToUpdate: IUser | null = null;
+    if (this.isMultiplayer) {
+        // In multiplayer (including AI games), currentPlayer determines the user
+        playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
+    } else {
+        // In solo mode, it's always the currentUser
+        playerToUpdate = this.currentUser;
+    }
+
+    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
+        playerToUpdate.rollsTotal += 1;
+    }
+
     // Update balls left display (show actual count remaining)
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     
@@ -1604,7 +1679,7 @@ class Skeech {
     // The host saves the state after every roll (their own, or the guest's via onOpponentRollResult)
     this.saveGameStateToDb();
 
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
   }
 
   private getCurrentGameState(): GameStateSync {
@@ -1631,7 +1706,7 @@ class Skeech {
     // In multiplayer, only the host should save the game state to avoid conflicts.
     // However, if the host is offline, the guest should be able to save.
     // We can check if the opponent is online by checking the presence list.
-    const opponentIsInMatch = this.lobbyManager.getUsersInMatch().some(p => p.userId === this.opponent?.userId);    
+    const opponentIsInMatch = this.lobbyManager.getUsersInMatch().some(p => p.userId === this.opponent?.id);    
 
     if (this.isHost || !opponentIsInMatch) {
         const gameState = this.getCurrentGameState();
@@ -1757,7 +1832,7 @@ class Skeech {
     
     // Update renderer's ball count before updating HUD
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
     
     // Reset ball for new turn/round
     this.resetBall();
@@ -1887,8 +1962,7 @@ class Skeech {
         p1Score: this.scores[0],
         p2Score: this.scores[1],
         rounds: this.round,
-        rolls: this.rollsThisGame,
-        skeechOccurred: this.skeechOccurredThisGame,
+        skeeches: this.skeechesThisGame,
         status: 'completed',
       };
       await this.repo.updateGame(this.matchControls.matchId, finalState);
@@ -1905,7 +1979,7 @@ class Skeech {
         rounds: this.round,
         rolls: this.rollsThisGame,
         points: this.scores[0],
-        skeechOccurred: this.skeechOccurredThisGame,
+        skeeches: this.skeechesThisGame,
         timeStamp: Date.now(),
         status: 'completed',
       };
@@ -1919,11 +1993,11 @@ class Skeech {
       u.pointsTotal += this.scores[this.currentPlayer];
       u.rollsTotal += this.rollsThisGame;
       u.roundsTotal += this.round;
-      if (this.skeechOccurredThisGame) u.numOfSkeeches += 1;
+      u.numOfSkeeches += this.skeechesThisGame;
       // Handle wins/losses for multiplayer games (exclude AI games)
       if (this.isMultiplayer && this.player1 && this.player2) {
         // Don't count AI games toward win-loss records
-        const isAIGame = this.player1.userId === 'ai_robo_roller' || this.player2.userId === 'ai_robo_roller';
+        const isAIGame = this.player1.id === 'ai_robo_roller' || this.player2.id === 'ai_robo_roller';
 
         if (!isAIGame) {
           // Determine winner based on final scores
@@ -1931,14 +2005,14 @@ class Skeech {
           const player2Won = this.scores[1] > this.scores[0];
 
           // Update current user's win/loss record
-          if (this.currentUser.id === this.player1.userId) {
+          if (this.currentUser.id === this.player1.id) {
             // Current user is player1
             if (player1Won) {
               u.wins += 1;
             } else if (player2Won) {
               u.losses += 1;
             }
-          } else if (this.currentUser.id === this.player2.userId) {
+          } else if (this.currentUser.id === this.player2.id) {
             // Current user is player2
             if (player2Won) {
               u.wins += 1;
@@ -1948,14 +2022,14 @@ class Skeech {
           }
 
           // Update opponent's win/loss record
-          const opponentUser = this.currentUser.id === this.player1.userId ? this.player2 : this.player1;
-          if (opponentUser && opponentUser.userId !== this.currentUser.id) {
+          const opponentUser = this.currentUser.id === this.player1.id ? this.player2 : this.player1;
+          if (opponentUser && opponentUser.id !== this.currentUser.id) {
             try {
-              const opponentUserData = await this.repo.getUserById(opponentUser.userId);
+              const opponentUserData = await this.repo.getUserById(opponentUser.id);
               if (opponentUserData) {
                 const opponentUpdate = { ...opponentUserData };
 
-                if (this.currentUser.id === this.player1.userId) {
+                if (this.currentUser.id === this.player1.id) {
                   // Current user is player1, opponent is player2
                   if (player2Won) {
                     opponentUpdate.wins += 1;
@@ -2004,7 +2078,7 @@ class Skeech {
   }
 
   onMoveFromRenderer(p:{x:number;y:number}, _t:number) { 
-    if (!this.isAiming) return;    
+    if (!this.isAiming) return;
     this.gesture.points.push(p);
     if (this.gesture.points.length > 120) this.gesture.points.shift();
   }
@@ -2086,9 +2160,25 @@ class Skeech {
     // Initialize multiplayer-like state for AI game
     this.isMultiplayer = true;  // Use multiplayer logic but with AI
     this.players = 2;
-    this.player1 = { userId: this.currentUser.id, userName: this.currentUser.userName };  // Human is player1 (guest)
-    this.player2 = this.aiPlayer.getPlayerInfo();  // AI is player2 (host)
-    this.opponent = this.player2;  // AI is the opponent
+    this.player1 = this.currentUser;
+    const aiInfo = this.aiPlayer.getPlayerInfo();
+    this.player2 = {
+        id: aiInfo.userId,
+        userName: aiInfo.userName,
+        wins: 0,
+        losses: 0,
+        numOfSkeeches: 0,
+        pointsTotal: 0,
+        rollsTotal: 0,
+        roundsTotal: 0,
+        gamesPlayed: 0,
+        avgPPG: 0,
+        avgPPR: 0,
+        avgRPG: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+    };
+    this.opponent = this.player2;
     this.isHost = false;  // Human is guest, AI is host in turn calculation logic
 
     // Guest (player1 = human) goes first
@@ -2099,7 +2189,7 @@ class Skeech {
     await this.renderer.loadGamePreferences(this.currentUser.id);
 
     // Update UI for AI game
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1.userName, this.player2.userName, this.players, this.player1?.userId, this.player2?.userId);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
     // Expose AI config for tuning (accessible via browser console: game.aiPlayer.config)
     (window as any).game = this;
@@ -2191,7 +2281,7 @@ class Skeech {
     this.wildcardHit = null;
     this.phase = 'normal';
     this.rollsThisGame = 0;
-    this.skeechOccurredThisGame = false;
+
 
     // 🎯 RESET SUDDEN DEATH STATE
     this.suddenDeathScores = [0, 0];
@@ -2223,6 +2313,8 @@ class Skeech {
       await this.renderer.loadGamePreferences();
     }
 
+    this.renderer.resize();
+
     // 🎳 RESET BALL AND PHYSICS
     this.resetBall();
     this.physics.resetTilt();
@@ -2232,8 +2324,7 @@ class Skeech {
     // 🖥️ UPDATE RENDERER STATE
     this.renderer.round = 1;
     this.renderer.ballsLeft = this.ballsLeft;
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1?.userName, this.player2?.userName, this.players, this.player1?.userId, this.player2?.userId);
-    this.renderer.resize();
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
 
   }
 
@@ -2243,14 +2334,14 @@ class Skeech {
       await this.resetGame();
     } else {
       // For multiplayer, reuse the invite logic to send a rematch request
-      const opponent = this.currentUser.id === this.player1?.userId ? this.player2 : this.player1;
+      const opponent = this.currentUser.id === this.player1?.id ? this.player2 : this.player1;
       if (!opponent) {
         console.error("Cannot request rematch, opponent not found.");
         return;
       }
 
       const from = { userId: this.currentUser?.id, userName: this.currentUser?.userName };
-      const to = { userId: opponent.userId, userName: opponent.userName };
+      const to = { userId: opponent.id, userName: opponent.userName };
 
       if (!from.userId || !from.userName) {
         console.error("Cannot send rematch request, current user is not defined.");
@@ -2266,7 +2357,7 @@ class Skeech {
       });
 
       // Show waiting overlay with rematch-specific messaging
-      this.renderer.showOverlay(`Requesting rematch with ${opponent.userName}...`, "Cancel", () => {
+      this.renderer.showOverlay(`Requesting rematch with ${opponent.userName}...`, "❌", () => {
         // Send cancellation message
         this.lobbyManager.sendInvite({
           kind: 'invite_cancel',
@@ -2286,13 +2377,18 @@ class Skeech {
       await this.resetGame();
     } else {
       // For real multiplayer games, send a restart request to the opponent
-      const opponent = this.currentUser.id === this.player1?.userId ? this.player2 : this.player1;
+      const opponent = this.currentUser.id === this.player1?.id ? this.player2 : this.player1;
       if (!opponent || !this.matchControls?.matchId) {
         console.error("No opponent or match ID found for restart request");
         return;
       }
 
-      await this.lobbyManager.sendRestartRequest(this.matchControls.matchId, opponent);
+      this.renderer.showOverlay(`Requesting restart with ${opponent.userName}...`, "❌", () => {
+        this.lobbyManager.sendRestartCancel(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
+        this.renderer.hideOverlay();
+      });
+
+      await this.lobbyManager.sendRestartRequest(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
     }
   }
 
@@ -2328,10 +2424,10 @@ class Skeech {
       this.renderer.showQuitGameConfirmation(
         async () => {
           // User confirmed quit - send forfeit notification to opponent
-          const opponent = this.currentUser.id === this.player1?.userId ? this.player2 : this.player1;
+          const opponent = this.currentUser.id === this.player1?.id ? this.player2 : this.player1;
           if (opponent && this.matchControls?.matchId) {
             // Send forfeit notification to opponent via lobby channel
-            await this.lobbyManager.sendPlayerForfeit(this.matchControls.matchId, opponent);
+            await this.lobbyManager.sendPlayerForfeit(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
 
             // Also send a message on the match channel to ensure opponent's match room handles it
             this.matchControls.sendMatchMessage({

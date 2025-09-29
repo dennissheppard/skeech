@@ -35,6 +35,14 @@ export type RestartResponse = {
   accept: boolean;
 };
 
+// Re-exporting to break cache
+export type RestartCancel = {
+  kind: 'restart_cancel';
+  matchId: string;
+  from: { userId: string; userName: string };
+  to: { userId: string; userName: string };
+};
+
 export type PlayerForfeit = {
   kind: 'player_forfeit';
   matchId: string;

@@ -35,7 +35,7 @@ export class LoginManager {
             <div class="login-container">
                 <div class="logo-placeholder">SKROLLROLLR</div>
                 <form id="loginForm">
-                    <input id="uname" type="text" placeholder="enter your name" autofocus/>
+                    <input id="uname" type="text" placeholder="enter your name" autofocus maxlength="12"/>
                     <button type="submit">Skroll!</button>
                 </form>
             </div>

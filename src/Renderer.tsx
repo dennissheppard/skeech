@@ -75,6 +75,7 @@ export class Renderer {
   private opponentHasQuit = false;
   private isIntroActive = false;
   public isAIGame: boolean = false;
+  public isGameOver = false;
   public gameState: GameState | null = null;
   public stats: IUser | null = null;
   private leftWidgetManager?: WidgetManager;
@@ -82,6 +83,7 @@ export class Renderer {
 
   public reset() {
     this.opponentHasQuit = false;
+    this.isGameOver = false;
   }
 
   ovHTML: string = RendererTemplates.overlay;
@@ -702,10 +704,13 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
-  private createPlayerCard(title: string, playerName: string, playerIndex: number): HTMLDivElement {
+  private createPlayerCard(title: string, playerIndex: number): HTMLDivElement {
     const card = document.createElement("div");
     card.className = "player-card";
     card.id = `player-card-${playerIndex}`;
+
+    const emojiElement = document.createElement("div");
+    emojiElement.className = "player-card-emoji";
 
     const cardTitle = document.createElement("div");
     cardTitle.className = "player-card-title";
@@ -713,10 +718,15 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     const cardName = document.createElement("div");
     cardName.className = "player-card-name";
-    cardName.textContent = playerName || "Waiting...";
+    cardName.textContent = "Waiting...";
 
+    const statsElement = document.createElement("div");
+    statsElement.className = "player-card-stats";
+
+    card.appendChild(emojiElement);
     card.appendChild(cardTitle);
     card.appendChild(cardName);
+    card.appendChild(statsElement);
 
     return card;
   }
@@ -738,24 +748,111 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
-  public updatePlayerCards(p1Name?: string, p1UserId?: string, p2Name?: string, p2UserId?: string) {
+  private renderGameMenu() {
+    const menuDropdown = document.getElementById("game-menu-dropdown");
+    if (!menuDropdown) return;
+
+    // Clear existing items
+    menuDropdown.innerHTML = '';
+
+    const menuItems = [
+      { label: "Back to Lobby", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } },
+    ];
+
+    if (this.isGameOver) {
+      // After game ends, show "Rematch"
+      menuItems.push({ label: "Rematch", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRematch?.(); } });
+    } else {
+      // During game, show "Restart" and "Quit"
+      menuItems.push({ label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } });
+      if (!this.isAIGame) {
+          menuItems.push({ label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } });
+      }
+    }
+
+    menuItems.forEach((item) => {
+      const menuItem = document.createElement("button");
+      menuItem.className = "menu-item";
+      menuItem.textContent = item.label;
+      menuItem.onclick = item.handler;
+      menuDropdown.appendChild(menuItem);
+    });
+  }
+
+  public updatePlayerCards(p1?: IUser | null, p2?: IUser | null) {
     const leftCard = document.getElementById("player-card-0");
     const rightCard = document.getElementById("player-card-1");
 
+    const animalEmojis = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵'];
+
     if (leftCard) {
-      const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
-      if (nameEl && p1Name) {
-        nameEl.textContent = p1Name;
-      }
-      this.updatePlayerCardInteractivity(leftCard, p1Name, p1UserId);
+        const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
+        const statsEl = leftCard.querySelector('.player-card-stats') as HTMLElement;
+        const emojiEl = leftCard.querySelector('.player-card-emoji') as HTMLElement;
+
+        if (p1) {
+            if (nameEl) {
+                nameEl.textContent = p1.userName;
+            }
+            if (statsEl) {
+                const wins = p1.wins || 0;
+                const losses = p1.losses || 0;
+                const ppr = p1.avgPPR || 0;
+                statsEl.innerHTML = `
+                    <div class="stat">
+                        <span class="stat-label">W-L</span>
+                        <span class="stat-value">${wins}-${losses}</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">PPR</span>
+                        <span class="stat-value">${ppr.toFixed(2)}</span>
+                    </div>
+                `;
+            }
+            if (emojiEl && !emojiEl.textContent) {
+                emojiEl.textContent = animalEmojis[Math.floor(Math.random() * animalEmojis.length)];
+            }
+        } else {
+            if (nameEl) nameEl.textContent = "Waiting...";
+            if (statsEl) statsEl.innerHTML = "";
+            if (emojiEl) emojiEl.textContent = "";
+        }
+        this.updatePlayerCardInteractivity(leftCard, p1?.userName, p1?.id);
     }
 
     if (rightCard) {
-      const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
-      if (nameEl && p2Name) {
-        nameEl.textContent = p2Name;
-      }
-      this.updatePlayerCardInteractivity(rightCard, p2Name, p2UserId);
+        const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
+        const statsEl = rightCard.querySelector('.player-card-stats') as HTMLElement;
+        const emojiEl = rightCard.querySelector('.player-card-emoji') as HTMLElement;
+
+        if (p2) {
+            if (nameEl) {
+                nameEl.textContent = p2.userName;
+            }
+            if (statsEl) {
+                const wins = p2.wins || 0;
+                const losses = p2.losses || 0;
+                const ppr = p2.avgPPR || 0;
+                statsEl.innerHTML = `
+                    <div class="stat">
+                        <span class="stat-label">W-L</span>
+                        <span class="stat-value">${wins}-${losses}</span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">PPR</span>
+                        <span class="stat-value">${ppr.toFixed(2)}</span>
+                    </div>
+                `;
+            }
+            if (emojiEl && !emojiEl.textContent) {
+                emojiEl.textContent = animalEmojis[Math.floor(Math.random() * animalEmojis.length)];
+            }
+        } else {
+            if (nameEl) nameEl.textContent = "Waiting...";
+            if (statsEl) statsEl.innerHTML = "";
+            if (emojiEl) emojiEl.textContent = "";
+        }
+        this.updatePlayerCardInteractivity(rightCard, p2?.userName, p2?.id);
     }
   }
 
@@ -840,7 +937,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     centerCol.appendChild(frame);
 
     // --- Player cards for side panels ---
-    const leftPlayerCard = this.createPlayerCard("", "", 0);
+    const leftPlayerCard = this.createPlayerCard("", 0);
     leftPanel.appendChild(leftPlayerCard);
 
     const leftWidgetArea = document.createElement("div");
@@ -860,7 +957,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
     
-    const rightPlayerCard = this.createPlayerCard("", "", 1);
+    const rightPlayerCard = this.createPlayerCard("", 1);
     rightPanel.appendChild(rightPlayerCard);
 
     const rightWidgetArea = document.createElement("div");
@@ -872,30 +969,16 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     menuButton.textContent = "☰";
     menuButton.className = "skeech-btn menu-btn bottom-gutter-btn";
     menuButton.style.marginTop = "auto"; // Push to bottom like Next Ball button
-    menuButton.onclick = () => this.toggleMenu('game-menu-dropdown', menuButton);
+    menuButton.onclick = () => {
+      this.renderGameMenu();
+      this.toggleMenu('game-menu-dropdown', menuButton);
+    };
     rightPanel.appendChild(menuButton);
 
     // Menu dropdown for the new menu button
     const menuDropdown = document.createElement("div");
     menuDropdown.className = "menu-dropdown";
     menuDropdown.id = "game-menu-dropdown";
-
-    const menuItems = [
-      { label: "Back to Lobby", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } },
-      { label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } },
-    ];
-
-    if (!this.isAIGame) {
-      menuItems.push({ label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } });
-    }
-
-    menuItems.forEach((item, index) => {
-      const menuItem = document.createElement("button");
-      menuItem.className = "menu-item";
-      menuItem.textContent = item.label;
-      menuItem.onclick = item.handler;
-      menuDropdown.appendChild(menuItem);
-    });
 
     rightPanel.appendChild(menuDropdown);
     
@@ -1026,7 +1109,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
-  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1Name?: string, p2Name?: string, playerCount?: number, p1UserId?: string, p2UserId?: string) {
+  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1?: IUser | null, p2?: IUser | null, playerCount?: number) {
     // Update board lighting based on skeech status
     this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
 
@@ -1044,28 +1127,15 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // Bottom bar balls display removed
 
     // Update player cards and apply active turn indicator
+    this.updatePlayerCards(p1, p2);
     const leftCard = document.getElementById("player-card-0");
     const rightCard = document.getElementById("player-card-1");
 
     if (leftCard) {
-        const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
-        if (nameEl) {
-          nameEl.textContent = p1Name || "Waiting...";
-        }
-
-        // Update card interactivity
-        this.updatePlayerCardInteractivity(leftCard, p1Name, p1UserId);
         leftCard.classList.toggle('active-turn', currentPlayer === 0);
     }
 
     if (rightCard) {
-        const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
-        if (nameEl) {
-          nameEl.textContent = p2Name || "Waiting...";
-        }
-
-        // Update card interactivity
-        this.updatePlayerCardInteractivity(rightCard, p2Name, p2UserId);
         rightCard.classList.toggle('active-turn', currentPlayer === 1);
     }
 
@@ -1169,7 +1239,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
-  public endGame(winner: IUser | { userId: string; userName: string }, loser?: IUser | { userId: string; userName: string } | null, scores?: [number, number], currentUser?: IUser) {
+  public endGame(winner: IUser | { userId: string; userName: string }, loser: IUser | { userId: string; userName: string } | null, winnerScore: number, loserScore: number, currentUser?: IUser) {
+    this.isGameOver = true;
     if (this.opponentHasQuit) {
       this.opponentHasQuit = false; // Reset for next game
       return;
@@ -1179,10 +1250,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const winnerId = 'userId' in winner ? winner.userId : winner.id;
     const isWinner = currentUser?.id === winnerId;
     const isMultiplayer = loser !== undefined && loser !== null;
-
-    // Map scores correctly - scores array is [player0Score, player1Score]
-    const winnerScore = 21; // Winner always has 21 (hit target)
-    const loserScore = isMultiplayer && scores ? (scores[0] === 21 ? scores[1] : scores[0]) : 0;
 
     // Show game over message on board
     this.showGameOverOnBoard(
@@ -1255,7 +1322,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       if (!existingBtn) {
         // Rebuild the overlay with the standard structure
         this.overlay.innerHTML = `
-          <div style="background:#111;padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
+          <div style="background: rgba(0, 8, 48, 0.8); padding:20px 24px;border:1px solid #444;border-radius:16px;box-shadow:0 10px 40px rgba(0,0,0,.6);max-width:90vw;text-align:center">
             <div id="ovText" style="font-weight:700;font-size:22px;margin-bottom:8px;color:#fff"></div>
             <div id="ovSub" style="opacity:.85;margin-bottom:14px"></div>
             <button id="ovBtn" class="skeech-btn" style="width:auto">OK</button>
@@ -1538,14 +1605,46 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     };
   }
 
-  public showInviteCancelled(fromUserName: string) {
+  public showRestartRequest(fromUserName: string, onAccept: () => void, onDecline: () => void) {
+    this.showTwoButtonDialog(
+      `${fromUserName} wants to restart the match.`,
+      "❌",
+      () => {
+        this.hideOverlay();
+        onDecline();
+      },
+      "✅",
+      () => {
+        this.hideOverlay();
+        onAccept();
+      }
+    );
+  }
+
+  public showRestartAccepted(fromUserName: string) {
     this.showModal({
-      title: "Invite Canceled",
-      body: `Your match invite from <strong>${fromUserName}</strong> was canceled.`, 
+      title: "Restart Accepted",
+      body: `${fromUserName} accepted your restart request. The game will now restart.`,
       button: "OK"
     });
   }
 
+  public showRestartDeclined(fromUserName:string) {
+    this.showModal({
+      title: "Restart Declined",
+      body: `${fromUserName} declined your restart request.`,
+      button: "OK"
+    });
+  }
+
+    public showInviteCancelled(fromUserName: string) {
+      this.hideOverlay(); // Close the invite dialog
+      this.showModal({
+        title: "Invite Canceled",
+        body: `Your match invite from <strong>${fromUserName}</strong> was canceled.`,
+        button: "OK"
+      });
+    }
   public showInviteDeclined(fromUserName: string) {
     this.hideOverlay();
     this.showModal({
@@ -1620,10 +1719,17 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       startBtn.onclick = () => {
         // Disable button and show spinner
         startBtn.disabled = true;
-        startBtn.innerHTML = `
-          <div class="search-spinner" style="width: 20px; height: 20px; border-width: 2px; display: inline-block; margin-right: 10px; vertical-align: middle;"></div>
-          Waiting for opponent...
-        `;
+        startBtn.classList.add('waiting');
+        
+        const iconEl = startBtn.querySelector('.icon');
+        const textEl = startBtn.querySelector('.text');
+
+        if (iconEl) {
+          iconEl.innerHTML = '<div class="search-spinner"></div>';
+        }
+        if (textEl) {
+          (textEl as HTMLElement).textContent = 'Waiting...';
+        }
         
         // Call onStartMatch to signal readiness
         onStartMatch();
@@ -1634,7 +1740,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showAIPromptInSearchModal() {
     if (!this.modalOpen) return; // Only act if the search modal is open
 
-    const body = this.overlay.querySelector('.modal-body') as HTMLDivElement;
+    const body = this.overlay.querySelector('.search-body') as HTMLDivElement;
     const actions = this.overlay.querySelector('#search-actions') as HTMLDivElement;
 
     if (body) {

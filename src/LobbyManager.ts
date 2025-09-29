@@ -4,7 +4,7 @@ import { RepoAsync } from './repoToggle';
 import { v4 } from 'uuid';
 import { IUser } from './IUser';
 import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
-  RestartRequest, RestartResponse, PlayerForfeit, ReadyForNext,
+  RestartRequest, RestartResponse, RestartCancel, PlayerForfeit, ReadyForNext,
   RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync,
   TurnAck, MatchFoundMessage, PlayerReady } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
@@ -27,6 +27,7 @@ export type LobbyHandlers = {
   showRestartRequest?: (fromName: string, accept: ()=> void, reject: ()=> void) => void;
   showRestartAccepted?: (fromName: string) => void;
   showRestartDeclined?: (fromName: string) => void;
+  showRestartCancelled?: () => void;
   onRestartAccepted?: () => void;
   showOpponentQuit?: (opponentName: string) => void;
   startMatch?: (matchId: string, player1: { userId: string, userName: string }, player2: { userId: string, userName: string }) => void;
@@ -113,7 +114,7 @@ export class LobbyManager {
       };
     })
     .on('broadcast', { event: 'lobby' }, ({ payload }) => {
-      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | PlayerForfeit | MatchFoundMessage | PlayerReady;
+      const msg = payload as LobbyInvite | LobbyInviteResponse | LobbyInviteCancel | RestartRequest | RestartResponse | RestartCancel | PlayerForfeit | MatchFoundMessage | PlayerReady;
       if (msg.kind === 'player_ready' && msg.to.userId === this.currentUser.id) {
         if (!this.playerReadyState[msg.matchId]) {
           this.playerReadyState[msg.matchId] = {};
@@ -210,13 +211,14 @@ export class LobbyManager {
               }
             });
           }
-        );
-      } else if (msg.kind === 'restart_response' && msg.to.userId === this.currentUser.id) {
-        if (msg.accept) {
+                );
+              } else if (msg.kind === 'restart_response' && msg.to.userId === this.currentUser.id) {        if (msg.accept) {
           this.handlers.showRestartAccepted?.(msg.from.userName);
         } else {
           this.handlers.showRestartDeclined?.(msg.from.userName);
         }
+      } else if (msg.kind === 'restart_cancel' && msg.to.userId === this.currentUser.id) {
+        this.handlers.showRestartCancelled?.();
       } else if (msg.kind === 'player_forfeit' && msg.to.userId === this.currentUser.id) {
         this.handlers.showOpponentQuit?.(msg.from.userName);
       } else if (msg.kind === 'match_found' && msg.to.userId === this.currentUser.id) {
@@ -434,6 +436,16 @@ export class LobbyManager {
   async sendRestartRequest(matchId: string, opponent: { userId: string, userName: string }) {
     const payload: RestartRequest = {
       kind: 'restart_request',
+      matchId,
+      from: { userId: this.currentUser.id, userName: this.currentUser.userName },
+      to: opponent
+    };
+    await this.lobby.send({ type: 'broadcast', event: 'lobby', payload });
+  }
+
+  async sendRestartCancel(matchId: string, opponent: { userId: string, userName: string }) {
+    const payload: RestartCancel = {
+      kind: 'restart_cancel',
       matchId,
       from: { userId: this.currentUser.id, userName: this.currentUser.userName },
       to: opponent

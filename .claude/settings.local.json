@@ -11,7 +11,8 @@
       "Bash(npm run test:multiplayer:*)",
       "Bash(npm run build:*)",
       "Bash(find:*)",
-      "Bash(npx tsc:*)"
+      "Bash(npx tsc:*)",
+      "Bash(npm test:*)"
     ],
     "deny": [],
     "ask": []

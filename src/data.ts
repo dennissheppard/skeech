@@ -24,7 +24,7 @@ export type GameRow = {
   p1_score: number;
   p2_score: number | null;
   rounds: number; rolls: number; points: number;
-  skeech_occurred: boolean;
+  skeeches: number;
   time_stamp: string;
   status: 'active' | 'completed' | 'forfeited';
   game_state_json: any;

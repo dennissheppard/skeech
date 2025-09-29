@@ -30,7 +30,7 @@ export interface IGame {
   rounds: number; // number of rounds when finished
   rolls: number; // total balls rolled in this game
   points: number; // points by p1 in solo
-  skeechOccurred: boolean; // any SKEECH occurred
+  skeeches: number; // any SKEECH occurred
   timeStamp: number;
   status?: 'active' | 'completed' | 'forfeited';
   game_state_json?: any;

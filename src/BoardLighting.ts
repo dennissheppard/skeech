@@ -345,7 +345,7 @@ export class BoardLighting {
 
     // 📍 POSITIONING MODES
     const mode = positioning.mode || 'random';
-    const baseStartX = positioning.startX || (mode === 'random' ? Math.random() * 0.4 + 0.3 : 0.5);
+    const baseStartX = positioning.startX || (mode === 'random' ? Math.random() * 0.2 + 0.4 : 0.5);
     const baseStartY = positioning.startY || (mode === 'random' ? Math.random() * 0.2 + 0.4 : 0.5);
     const verticalSpacing = positioning.verticalSpacing || 0.05;
     const delay = positioning.delay || 800;
@@ -547,7 +547,7 @@ export class BoardLighting {
       // RANDOM MODE: Default behavior with random positioning
       words.forEach((word, i) => {
         setTimeout(() => {
-          const x = Math.random() * 0.4 + 0.3;
+          const x = Math.random() * 0.2 + 0.4;
           const y = baseStartY + (i * verticalSpacing);
           this.showMessage(word, x, y, {
             duration,
@@ -598,14 +598,14 @@ export class BoardLighting {
     this.clearMessages();
 
     this.showMessage("RETRIBUTION", 0.5, 0.35, {
-      fontSize: 26,
+      fontSize: 22,
       color: 'red',
       effect: 'pulse',
       duration: duration
     });
 
     this.showMessage("ROUND", 0.5, 0.45, {
-      fontSize: 22,
+      fontSize: 20,
       color: 'red',
       effect: 'pulse',
       duration: duration
@@ -756,7 +756,13 @@ export class BoardLighting {
       }
     } else {
       // Loss messages
-      this.showMessage("GAME OVER", 0.5, 0.3, {
+      this.showMessage("GAME", 0.5, 0.3, {
+        fontSize: 28,
+        color: 'red',
+        effect: 'pulse',
+        duration: Infinity // Stay forever
+      });
+      this.showMessage("OVER", 0.5, 0.4, {
         fontSize: 28,
         color: 'red',
         effect: 'pulse',

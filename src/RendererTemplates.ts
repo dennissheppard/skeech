@@ -258,7 +258,7 @@ export const RendererTemplates = {
           <div class="match-intro-player-title match-intro-player-title-you">You</div>
           <div class="match-intro-player-name">${currentPlayer.userName}</div>
           <div class="match-intro-player-stats">
-            <div>W: ${currentPlayer.wins} | L: ${currentPlayer.losses}</div>
+            <div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
             <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>
           </div>
         </div>
@@ -270,7 +270,7 @@ export const RendererTemplates = {
           <div class="match-intro-player-title match-intro-player-title-opponent">Opponent</div>
           <div class="match-intro-player-name">${opponent.userName}</div>
           <div class="match-intro-player-stats">
-            <div>W: ${opponent.wins} | L: ${opponent.losses}</div>
+            <div>W-L: ${opponent.wins}-${opponent.losses}</div>
             <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>
           </div>
         </div>
@@ -286,5 +286,11 @@ export const RendererTemplates = {
         <div class="text">Start Game</div>
       </button>
     </div>
+    <style>
+      @keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+      }
+    </style>
   `
 };

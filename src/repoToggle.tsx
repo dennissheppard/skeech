@@ -103,7 +103,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
       rounds: g.rounds,
       rolls: g.rolls,
       points: g.points,
-      skeechOccurred: !!g.skeech_occurred,
+      skeeches: g.skeeches ?? 0,
       timeStamp: g.time_stamp ? Date.parse(g.time_stamp) : Date.now(),
     };
   }
@@ -175,7 +175,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
       rounds: g.rounds,
       rolls: g.rolls,
       points: g.points,
-      skeech_occurred: g.skeechOccurred,
+      skeeches: g.skeeches,
       status: g.status,
     };
     await this.sb.addGame(payload);
@@ -186,7 +186,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
         p2_score: g.p2Score,
         rounds: g.rounds,
         rolls: g.rolls,
-        skeech_occurred: g.skeechOccurred,
+      skeeches: g.skeeches,
         status: g.status,
         game_state_json: g.game_state_json,
     };
