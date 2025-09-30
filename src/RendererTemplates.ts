@@ -10,7 +10,7 @@ export const RendererTemplates = {
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
         <button id="lobbyProfile" class="skeech-btn profile-close-btn skeech-btn-icon">
-          <div class="icon">👤</div>          
+          <img id="lobbyProfileImage" src="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><circle cx=%2750%27 cy=%2750%27 r=%2750%27 fill=%27gray%27/><path d=%27M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%27 fill=%27white%27/></svg>" class="profile-image" />          
         </button>
         <div class="logo-placeholder skeech-lobby-title">skrollrollr</div>
         <button id="lobbyLogout" class="skeech-btn profile-close-btn skeech-btn-icon">
@@ -115,6 +115,16 @@ export const RendererTemplates = {
           <button id="cancelUsernameBtn" class="cancel-username-btn skeech-btn-icon">
             <div class="icon">❌</div>            
           </button>
+        </div>
+      </div>
+
+      <div class="skeech-profile-section" id="profileImageSection">
+        <h3>Profile Image</h3>
+        <div class="image-pref-item">
+          <img id="profileImagePreview" src="" class="profile-image-preview" />
+          <label for="profileImageInput" class="skeech-btn">Choose Photo</label>
+          <input type="file" id="profileImageInput" accept="image/*" style="display: none;">
+          <div id="uploadStatus"></div>
         </div>
       </div>
 

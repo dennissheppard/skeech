@@ -28,6 +28,7 @@ export type RendererHandlers = {
   updateUserPreferences?: (userId: string, prefs: any) => Promise<any>;
   getUserData?: (userId: string) => Promise<any>;
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
+  uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   onUsernameChanged?: (newUsername: string) => void;
   showUserProfile?: (userId: string, userName: string) => Promise<void>;
   setRollDeadline?: () => void;
@@ -97,6 +98,7 @@ export class Renderer {
       getUserPreferences: this.handlers.getUserPreferences,
       updateUserPreferences: this.handlers.updateUserPreferences,
       getUserData: this.handlers.getUserData,
+      uploadProfileImage: this.handlers.uploadProfileImage,
       updateCurrentUser: async (userData: Partial<IUser>) => {
         if (this.currentUser && this.handlers.updateUserData) {
           await this.handlers.updateUserData(this.currentUser.id, userData);
@@ -107,6 +109,7 @@ export class Renderer {
           if (userData.userName) {
             this.handlers.onUsernameChanged?.(userData.userName);
           }
+          this.updateLobbyProfileImage();
         }
       }
     });
@@ -117,11 +120,19 @@ export class Renderer {
 
   setIsMyTurn(isMyTurn: boolean) { this.isMyTurn = isMyTurn; }
 
+  public updateLobbyProfileImage() {
+    const lobbyProfileImage = document.getElementById('lobbyProfileImage') as HTMLImageElement;
+    if (lobbyProfileImage && this.currentUser) {
+      lobbyProfileImage.src = this.currentUser.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+    }
+  }
+
   setCurrentUser(user: IUser | null) {
     this.currentUser = user;
     if (this.profileManager) {
       this.profileManager.setCurrentUser(user);
     }
+    this.updateLobbyProfileImage();
   }
 
   public setGameState(gameState: GameState) {
@@ -709,8 +720,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     card.className = "player-card";
     card.id = `player-card-${playerIndex}`;
 
-    const emojiElement = document.createElement("div");
-    emojiElement.className = "player-card-emoji";
+    const imageElement = document.createElement("img");
+    imageElement.className = "player-card-image";
 
     const cardTitle = document.createElement("div");
     cardTitle.className = "player-card-title";
@@ -723,7 +734,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const statsElement = document.createElement("div");
     statsElement.className = "player-card-stats";
 
-    card.appendChild(emojiElement);
+    card.appendChild(imageElement);
     card.appendChild(cardTitle);
     card.appendChild(cardName);
     card.appendChild(statsElement);
@@ -783,12 +794,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const leftCard = document.getElementById("player-card-0");
     const rightCard = document.getElementById("player-card-1");
 
-    const animalEmojis = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵'];
-
     if (leftCard) {
         const nameEl = leftCard.querySelector('.player-card-name') as HTMLElement;
         const statsEl = leftCard.querySelector('.player-card-stats') as HTMLElement;
-        const emojiEl = leftCard.querySelector('.player-card-emoji') as HTMLElement;
+        const imageEl = leftCard.querySelector('.player-card-image') as HTMLImageElement;
 
         if (p1) {
             if (nameEl) {
@@ -809,13 +818,13 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     </div>
                 `;
             }
-            if (emojiEl && !emojiEl.textContent) {
-                emojiEl.textContent = animalEmojis[Math.floor(Math.random() * animalEmojis.length)];
+            if (imageEl) {
+                imageEl.src = p1.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
             }
         } else {
             if (nameEl) nameEl.textContent = "Waiting...";
             if (statsEl) statsEl.innerHTML = "";
-            if (emojiEl) emojiEl.textContent = "";
+            if (imageEl) imageEl.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
         }
         this.updatePlayerCardInteractivity(leftCard, p1?.userName, p1?.id);
     }
@@ -823,7 +832,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     if (rightCard) {
         const nameEl = rightCard.querySelector('.player-card-name') as HTMLElement;
         const statsEl = rightCard.querySelector('.player-card-stats') as HTMLElement;
-        const emojiEl = rightCard.querySelector('.player-card-emoji') as HTMLElement;
+        const imageEl = rightCard.querySelector('.player-card-image') as HTMLImageElement;
 
         if (p2) {
             if (nameEl) {
@@ -844,13 +853,13 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     </div>
                 `;
             }
-            if (emojiEl && !emojiEl.textContent) {
-                emojiEl.textContent = animalEmojis[Math.floor(Math.random() * animalEmojis.length)];
+            if (imageEl) {
+                imageEl.src = p2.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
             }
         } else {
             if (nameEl) nameEl.textContent = "Waiting...";
             if (statsEl) statsEl.innerHTML = "";
-            if (emojiEl) emojiEl.textContent = "";
+            if (imageEl) imageEl.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
         }
         this.updatePlayerCardInteractivity(rightCard, p2?.userName, p2?.id);
     }

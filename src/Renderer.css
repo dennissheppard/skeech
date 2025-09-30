@@ -174,13 +174,13 @@ button {
   background: rgba(0,16,64,0.4);
   border: 1px solid #333;
   border-radius: 8px;
-  padding: 8px;
+  padding: 12px 8px;
   margin: 10px;
   display: flex;
   flex-direction: column;
-  justify-content: space-around;
+  justify-content: space-between;
   align-items: center;
-  height: 250px;  
+  height: 300px;  
   text-align: center;
 }
 
@@ -195,6 +195,29 @@ button {
 .player-card-emoji {
   font-size: 24px;
   writing-mode: horizontal-tb;
+}
+
+.player-card-image {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-bottom: 15px;
+}
+
+.profile-image {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.profile-image-preview {
+  width: 100px;
+  height: 100px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-bottom: 10px;
 }
 
 .player-card-name {
@@ -639,7 +662,18 @@ button {
 .username-input { flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px; }
 .save-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
 .cancel-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
+
+.image-pref-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
 .pref-item { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.profile-image-section { flex-direction: column; align-items: flex-start; }
+.pref-label { min-width: 140px; }
 .pref-label { min-width: 140px; }
 .color-picker { width: 50px; height: 30px; border: 1px solid #444; border-radius: 4px; background: transparent; cursor: pointer; }
 .save-pref-btn { width: auto; padding: 6px 12px; font-size: 12px; }

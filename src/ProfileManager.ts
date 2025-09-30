@@ -8,6 +8,7 @@ export interface ProfileHandlers {
   showUserProfile?: (userId: string, userName: string) => void;
   updateCurrentUser?: (userData: Partial<IUser>) => Promise<void>;
   getUserData?: (userId: string) => Promise<IUser | null>;
+  uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
 }
 
 export class ProfileManager {
@@ -27,62 +28,60 @@ export class ProfileManager {
     this.ensureProfileModalExists();
     this.profileRoot.style.display = 'block';
 
-    // Update the username display with current user
     this.updateUsernameDisplay();
 
-    // Show username section for current user
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
+    const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
+    const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
+
     if (usernameSection) usernameSection.style.display = 'block';
     if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
+    if (profileImageSection) profileImageSection.style.display = 'block';
+    if (prefsSection) prefsSection.style.display = 'block';
 
-    // Update profile header
     const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
     if (profileHeader) {
       profileHeader.textContent = 'Your Profile';
     }
 
-    // Show preferences section for current user
-    const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
-    if (prefsSection) {
-      prefsSection.style.display = 'block';
+    const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
+    if (profileImagePreview && this.currentUser) {
+      profileImagePreview.src = this.currentUser.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
     }
 
     this.updateProfileStats();
-    // Load user preferences
     await this.loadUserPreferences();
   }
 
   public async showUserProfile(userId: string, userName: string) {
-    // Show profile for any user (not just current user)
     this.ensureProfileModalExists();
     this.profileRoot.style.display = 'block';
 
-    // Update the profile header to show the user's name
     const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
     if (profileHeader) {
       profileHeader.textContent = `${userName}'s Profile`;
     }
 
-    // Hide username editing for other users
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
-    if (usernameSection) usernameSection.style.display = 'none';
-    if (editUsernameBtn) editUsernameBtn.style.display = 'none';
-
-    // Show their stats instead
-    await this.updateUserProfileStats(userId, userName);
-
-    // Only show preferences section for current user
+    const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
-    if (prefsSection) {
-      if (this.currentUser && userId === this.currentUser.id) {
-        prefsSection.style.display = 'block';
-        await this.loadUserPreferences();
-      } else {
-        prefsSection.style.display = 'none';
-      }
+
+    if (this.currentUser && userId === this.currentUser.id) {
+      if (usernameSection) usernameSection.style.display = 'block';
+      if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
+      if (profileImageSection) profileImageSection.style.display = 'block';
+      if (prefsSection) prefsSection.style.display = 'block';
+      await this.loadUserPreferences();
+    } else {
+      if (usernameSection) usernameSection.style.display = 'none';
+      if (editUsernameBtn) editUsernameBtn.style.display = 'none';
+      if (profileImageSection) profileImageSection.style.display = 'none';
+      if (prefsSection) prefsSection.style.display = 'none';
     }
+
+    await this.updateUserProfileStats(userId, userName);
   }
 
   public hideProfileModal() {
@@ -92,14 +91,12 @@ export class ProfileManager {
   }
 
   private ensureProfileModalExists() {
-    // Check if profile modal exists in DOM, if not, create it
     if (!document.getElementById('skeech-profile')) {
       this.createProfileModal();
     }
   }
 
   private createProfileModal() {
-    // Create profile modal if it doesn't exist
     if (this.profileRoot && document.body.contains(this.profileRoot)) {
       return;
     }
@@ -109,21 +106,72 @@ export class ProfileManager {
     this.profileRoot.innerHTML = RendererTemplates.profile(this.currentUser?.userName || "Player");
     document.body.appendChild(this.profileRoot);
 
-    // Set up event handlers
     this.profileRoot.querySelector<HTMLButtonElement>('#profileClose')!.onclick = () => this.hideProfileModal();
     this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor')!.onclick = () => this.saveBackgroundColor();
     this.profileRoot.querySelector<HTMLButtonElement>('#saveBallColor')!.onclick = () => this.saveBallColor();
     this.profileRoot.querySelector<HTMLButtonElement>('#editUsernameBtn')!.onclick = () => this.editUsername();
     this.profileRoot.querySelector<HTMLButtonElement>('#saveUsernameBtn')!.onclick = () => this.saveUsername();
     this.profileRoot.querySelector<HTMLButtonElement>('#cancelUsernameBtn')!.onclick = () => this.cancelUsernameEdit();
+
+    const profileImageInput = this.profileRoot.querySelector('#profileImageInput') as HTMLInputElement;
+    const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
+    const uploadStatus = this.profileRoot.querySelector('#uploadStatus') as HTMLDivElement;
+
+    profileImageInput.addEventListener('change', () => {
+      const file = profileImageInput.files?.[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          if (e.target?.result) {
+            profileImagePreview.src = e.target.result as string;
+          }
+        };
+        reader.readAsDataURL(file);
+        this.uploadProfileImage(file, uploadStatus);
+      }
+    });
+  }
+
+  private async uploadProfileImage(file: File, statusEl: HTMLDivElement) {
+    if (!this.currentUser) {
+      alert('No user logged in');
+      return;
+    }
+
+    if (!this.handlers.uploadProfileImage) {
+      alert('File upload is not configured.');
+      return;
+    }
+
+    statusEl.textContent = 'Uploading...';
+
+    try {
+      const newImageUrl = await this.handlers.uploadProfileImage(this.currentUser.id, file);
+      if (newImageUrl) {
+        if (this.handlers.updateCurrentUser) {
+          await this.handlers.updateCurrentUser({ profile_image_url: newImageUrl });
+        }
+        statusEl.textContent = 'Saved!';
+      } else {
+        throw new Error('Upload failed, no URL returned.');
+      }
+
+      setTimeout(() => {
+        statusEl.textContent = '';
+      }, 2000);
+    } catch (error) {
+      console.error('Failed to upload profile image:', error);
+      statusEl.textContent = 'Error!';
+       setTimeout(() => {
+        statusEl.textContent = '';
+      }, 2000);
+    }
   }
 
   private editUsername() {
     const displayDiv = this.profileRoot.querySelector('#usernameDisplay') as HTMLElement;
     const editDiv = this.profileRoot.querySelector('#usernameEdit') as HTMLElement;
     const usernameInput = this.profileRoot.querySelector('#usernameInput') as HTMLInputElement;
-    const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
-
     if (displayDiv) displayDiv.style.display = 'none';
     if (editDiv) editDiv.style.display = 'block';
     if (usernameInput && this.currentUser) {
@@ -141,7 +189,6 @@ export class ProfileManager {
       alert('Username cannot be empty');
       return;
     }
-
     if (!this.currentUser) {
       alert('No user logged in');
       return;
@@ -152,20 +199,18 @@ export class ProfileManager {
     saveBtn.disabled = true;
 
     try {
-      // Update the current user with new username
       if (this.handlers.updateCurrentUser) {
         await this.handlers.updateCurrentUser({ userName: newUsername });
       }
-
-      // Update the display
       const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
       if (currentUsernameSpan) {
         currentUsernameSpan.textContent = newUsername;
       }
-
       saveBtn.textContent = 'Saved!';
       setTimeout(() => {
         this.cancelUsernameEdit();
+        saveBtn.textContent = originalText;
+        saveBtn.disabled = false;
       }, 1000);
     } catch (error) {
       console.error('Failed to save username:', error);
@@ -181,11 +226,8 @@ export class ProfileManager {
   private cancelUsernameEdit() {
     const displayDiv = this.profileRoot.querySelector('#usernameDisplay') as HTMLElement;
     const editDiv = this.profileRoot.querySelector('#usernameEdit') as HTMLElement;
-
     if (displayDiv) displayDiv.style.display = 'block';
     if (editDiv) editDiv.style.display = 'none';
-
-    // Reset the current username display
     const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
     if (currentUsernameSpan && this.currentUser) {
       currentUsernameSpan.textContent = this.currentUser.userName;
@@ -212,7 +254,6 @@ export class ProfileManager {
     const statsContainer = this.profileRoot.querySelector('#profileStats');
     if (!statsContainer) return;
 
-    // 🤖 SPECIAL HANDLING FOR AI PLAYER
     if (userId === 'ai_robo_roller') {
       statsContainer.innerHTML = this.getAIProfile();
       return;
@@ -222,22 +263,16 @@ export class ProfileManager {
 
     try {
       let userData: IUser | null = null;
-
-      // If it's the current user, use cached data
       if (this.currentUser && userId === this.currentUser.id) {
         userData = this.currentUser;
       } else if (this.handlers.getUserData) {
-        // Fetch other user's data
         userData = await this.handlers.getUserData(userId);
       }
 
       if (userData) {
         statsContainer.innerHTML = RendererTemplates.stats.display(userData);
       } else {
-        statsContainer.innerHTML = `
-          <h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3>
-          <div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>
-        `;
+        statsContainer.innerHTML = `<h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3><div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>`;
       }
     } catch (error) {
       console.error('Failed to load user stats:', error);
@@ -254,7 +289,6 @@ export class ProfileManager {
           Enjoys long walks on digital beaches and calculating optimal ball physics in spare cycles.
         </div>
       </div>
-
       <h4 style="color: #00ff88; margin-bottom: 10px;">🏆 Achievements</h4>
       <div style="background: rgba(0,255,136,0.05); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
         <div style="margin-bottom: 8px;">⚡ <strong>Lightning Calculator:</strong> Processes trajectory in 0.003ms</div>
@@ -262,7 +296,6 @@ export class ProfileManager {
         <div style="margin-bottom: 8px;">🌊 <strong>Zen Roller:</strong> Maintains perfect calm under pressure</div>
         <div style="margin-bottom: 8px;">🏖️ <strong>Beach Lover:</strong> Dreams of tropical skrollrollr tournaments</div>
       </div>
-
       <h4 style="color: #00ff88; margin-bottom: 10px;">🔧 Tech Specs</h4>
       <div style="background: rgba(0,255,136,0.05); padding: 10px; border-radius: 6px;">
         <div style="margin-bottom: 6px;"><strong>CPU:</strong> Quantum Ball Physics Processor v3.14</div>
@@ -295,7 +328,6 @@ export class ProfileManager {
   public async loadGamePreferences(hostUserId?: string) {
     if (!this.handlers.getUserPreferences) return;
 
-    // In multiplayer, use host's preferences; in solo, use current user's preferences
     const userId = hostUserId || this.currentUser?.id;
     if (!userId) return;
 
@@ -378,7 +410,6 @@ export class ProfileManager {
     }
   }
 
-  // Utility methods for getting color preferences (called by renderer)
   public getBallColorPreference(): string {
     const ballColorPicker = this.profileRoot?.querySelector<HTMLInputElement>('#ballColorPicker');
     return ballColorPicker?.value || '#ff6b35';
@@ -389,7 +420,6 @@ export class ProfileManager {
     return bgColorPicker?.value || '#2a4a2a';
   }
 
-  // Clean up method
   public destroy() {
     if (this.profileRoot && document.body.contains(this.profileRoot)) {
       document.body.removeChild(this.profileRoot);

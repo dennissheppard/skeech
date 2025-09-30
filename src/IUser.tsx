@@ -19,6 +19,7 @@ export interface IUser {
   avgRPG: number; // derived (roundsTotal / gamesPlayed)
   createdAt: number;
   updatedAt: number;
+  profile_image_url?: string;
 }
 export interface IGame {
   id: string;

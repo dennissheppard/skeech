@@ -151,6 +151,31 @@ class Skeech {
       updateUserData: async (userId: string, userData: Partial<IUser>) => {
         return await this.repo.updateUser(userId, userData);
       },
+      uploadProfileImage: async (userId: string, file: File) => {
+        const filePath = `public/avatars/${userId}/${file.name}`;
+        const { data, error } = await sb.storage
+          .from('skrollrollr_profiles')
+          .upload(filePath, file, { 
+            cacheControl: '3600',
+            upsert: true
+           });
+
+        if (error) {
+          console.error('Error uploading file:', error);
+          return null;
+        }
+
+        const { data: signedUrlData, error: signedUrlError } = await sb.storage
+          .from('skrollrollr_profiles')
+          .createSignedUrl(filePath, 60 * 60 * 24 * 365 * 10); // 10 year expiry
+
+        if (signedUrlError) {
+          console.error('Error creating signed URL:', signedUrlError);
+          return null;
+        }
+
+        return signedUrlData.signedUrl;
+      },
       onUsernameChanged: (newUsername: string) => {
         // Update localStorage so the user stays logged in with the new name
         if (this.currentUser) {
@@ -574,9 +599,9 @@ class Skeech {
     // Get last seen time before we do anything else
     this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
 
+    this.renderer.buildDOM();
     this.lobbyManager.userJoin(this.currentUser);
     this.renderer.setCurrentUser(this.currentUser);
-    this.renderer.buildDOM();
     const ballRefFromRenderer = this.renderer['ball'];
 
 
@@ -676,6 +701,25 @@ class Skeech {
     this.currentPlayer = 0;  // Always start with player 0 (guest or user in AI game)
     this.isMyTurn = this.aiPlayer ? true : !this.isHost;
     this.renderer.setIsMyTurn(this.isMyTurn);
+
+    if (this.isHost) {
+      const initialGame: IGame = {
+        id: matchId,
+        isSoloGame: false,
+        p1UserId: this.player1.id,
+        p2UserId: this.player2.id,
+        p1Score: 0,
+        p2Score: 0,
+        rounds: 1,
+        rolls: 0,
+        points: 0,
+        skeeches: 0,
+        timeStamp: Date.now(),
+        status: 'active',
+        game_state_json: this.getCurrentGameState(),
+      };
+      await this.repo.addGame(initialGame);
+    }
     
     this.world.setAspect(this.board.aspect);
     this.world.framePad       = this.board.framePad;

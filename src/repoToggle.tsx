@@ -90,6 +90,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
       avgRPG: Number(u.avg_rpg ?? 0),
       createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
       updatedAt: u.updated_at ? Date.parse(u.updated_at) : Date.now(),
+      profile_image_url: u.profile_image_url ?? undefined,
     };
   }
   private toGame(g: any): IGame {
@@ -139,28 +140,26 @@ export class SupabaseRepoAdapter implements RepoAsync {
     return this.toUser(row);
   }
   async updateUser(userId: string, userData: Partial<IUser>) {
-    // First get the current user data
-    const currentUser = await this.getUserById(userId);
-    if (!currentUser) throw new Error('User not found');
+    // This is a partial update, so we only convert the fields that are present.
+    const upd: any = { id: userId };
 
-    // Merge the updates with current data
-    const updatedUser = { ...currentUser, ...userData };
+    // Map IUser fields to UserRow fields (snake_case)
+    if (userData.userName !== undefined) upd.user_name = userData.userName;
+    if (userData.wins !== undefined) upd.wins = userData.wins;
+    if (userData.losses !== undefined) upd.losses = userData.losses;
+    if (userData.numOfSkeeches !== undefined) upd.num_of_skeeches = userData.numOfSkeeches;
+    if (userData.pointsTotal !== undefined) upd.points_total = userData.pointsTotal;
+    if (userData.rollsTotal !== undefined) upd.rolls_total = userData.rollsTotal;
+    if (userData.roundsTotal !== undefined) upd.rounds_total = userData.roundsTotal;
+    if (userData.gamesPlayed !== undefined) upd.games_played = userData.gamesPlayed;
+    if (userData.avgPPG !== undefined) upd.avg_ppg = userData.avgPPG;
+    if (userData.avgPPR !== undefined) upd.avg_ppr = userData.avgPPR;
+    if (userData.avgRPG !== undefined) upd.avg_rpg = userData.avgRPG;
+    // Handle profile_image_url, allowing it to be set to null
+    if (Object.prototype.hasOwnProperty.call(userData, 'profile_image_url')) {
+      upd.profile_image_url = userData.profile_image_url;
+    }
 
-    // Convert to database format
-    const upd = {
-      id: userId,
-      user_name: updatedUser.userName,
-      wins: updatedUser.wins,
-      losses: updatedUser.losses,
-      num_of_skeeches: updatedUser.numOfSkeeches,
-      points_total: updatedUser.pointsTotal,
-      rolls_total: updatedUser.rollsTotal,
-      rounds_total: updatedUser.roundsTotal,
-      games_played: updatedUser.gamesPlayed,
-      avg_ppg: updatedUser.avgPPG,
-      avg_ppr: updatedUser.avgPPR,
-      avg_rpg: updatedUser.avgRPG,
-    };
     const row = await this.sb.updateUser(upd);
     return this.toUser(row);
   }

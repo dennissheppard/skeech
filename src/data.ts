@@ -14,6 +14,7 @@ export type UserRow = {
   points_total: number; rolls_total: number; rounds_total: number; games_played: number;
   avg_ppg: number; avg_ppr: number; avg_rpg: number;
   created_at: string; updated_at: string;
+  profile_image_url: string | null;
 };
 
 export type GameRow = {
