@@ -213,8 +213,8 @@ button {
 }
 
 .profile-image-preview {
-  width: 100px;
-  height: 100px;
+  width: 75px;
+  height: 75px;
   border-radius: 50%;
   object-fit: cover;
   margin-bottom: 10px;
@@ -655,7 +655,7 @@ button {
 .modal-button { width: 100%; }
 
 /* Profile Modal */
-.username-display { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.username-display { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
 .current-username { font-size: 16px; font-weight: 500; color: #fff; min-width: 120px; }
 .edit-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
 .username-edit { display: none; gap: 12px; margin-bottom: 16px; }
@@ -667,11 +667,11 @@ button {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 0;
+  margin-bottom: 0;
 }
 
-.pref-item { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.pref-item { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
 .profile-image-section { flex-direction: column; align-items: flex-start; }
 .pref-label { min-width: 140px; }
 .pref-label { min-width: 140px; }

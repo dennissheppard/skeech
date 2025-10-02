@@ -9,12 +9,9 @@ export const RendererTemplates = {
   lobby: () => `
     <div class="skeech-lobby-wrap">
       <div class="skeech-lobby-header">
-        <button id="lobbyProfile" class="skeech-btn profile-close-btn skeech-btn-icon">
-          <img id="lobbyProfileImage" src="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><circle cx=%2750%27 cy=%2750%27 r=%2750%27 fill=%27gray%27/><path d=%27M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%27 fill=%27white%27/></svg>" class="profile-image" />          
-        </button>
         <div class="logo-placeholder skeech-lobby-title">skrollrollr</div>
-        <button id="lobbyLogout" class="skeech-btn profile-close-btn skeech-btn-icon">
-          <div class="icon">🚪</div>          
+        <button id="lobbyProfile" class="skeech-btn profile-close-btn skeech-btn-icon">
+          <img id="lobbyProfileImage" src="data:image/svg+xml,<svg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27><circle cx=%2750%27 cy=%2750%27 r=%2750%27 fill=%27gray%27/><path d=%27M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%27 fill=%27white%27/></svg>" class="profile-image" />
         </button>
       </div>
 
@@ -152,6 +149,13 @@ export const RendererTemplates = {
         <div id="profileStats">
           <!-- Stats will be populated here -->
         </div>
+      </div>
+
+      <div class="skeech-profile-section" id="logoutSection" style="display: none;">
+        <button id="profileLogout" class="skeech-btn skeech-btn-danger" style="width: 100%;">
+          <div class="icon">🚪</div>
+          <div class="text">Logout</div>
+        </button>
       </div>
     </div>
   `,

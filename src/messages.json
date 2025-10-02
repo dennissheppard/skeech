@@ -817,8 +817,8 @@
       "positioning": {
         "mode": "staggered",
         "startX": 0.5,
-        "startY": 0.38,
-        "verticalSpacing": 0.06,
+        "startY": 0.35,
+        "verticalSpacing": 0.10,
         "delay": 600,
         "duration": 2400,
         "color": "amber",

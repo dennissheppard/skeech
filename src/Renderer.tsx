@@ -99,6 +99,7 @@ export class Renderer {
       updateUserPreferences: this.handlers.updateUserPreferences,
       getUserData: this.handlers.getUserData,
       uploadProfileImage: this.handlers.uploadProfileImage,
+      forgetUserLocal: this.handlers.forgetUserLocal,
       updateCurrentUser: async (userData: Partial<IUser>) => {
         if (this.currentUser && this.handlers.updateUserData) {
           await this.handlers.updateUserData(this.currentUser.id, userData);
@@ -610,10 +611,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const findMatchBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyFindMatch')!;
 
     this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyProfile')!.onclick = () => this.profileManager.showProfileModal();
-    this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyLogout')!.onclick = () => {
-      this.handlers.forgetUserLocal?.();
-      window.location.reload();
-    };
     this.lobbySoloBtn.onclick = () => this.handlers.lobbySolo?.();
 
     findMatchBtn.onclick = () => {

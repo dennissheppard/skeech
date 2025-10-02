@@ -9,6 +9,7 @@ export interface ProfileHandlers {
   updateCurrentUser?: (userData: Partial<IUser>) => Promise<void>;
   getUserData?: (userId: string) => Promise<IUser | null>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
+  forgetUserLocal?: () => void;
 }
 
 export class ProfileManager {
@@ -34,11 +35,13 @@ export class ProfileManager {
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
     const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
+    const logoutSection = this.profileRoot.querySelector('#logoutSection') as HTMLElement;
 
     if (usernameSection) usernameSection.style.display = 'block';
     if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
     if (profileImageSection) profileImageSection.style.display = 'block';
     if (prefsSection) prefsSection.style.display = 'block';
+    if (logoutSection) logoutSection.style.display = 'block';
 
     const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
     if (profileHeader) {
@@ -69,6 +72,7 @@ export class ProfileManager {
     const profileImageLabel = this.profileRoot.querySelector('label[for="profileImageInput"]') as HTMLElement;
     const uploadStatus = this.profileRoot.querySelector('#uploadStatus') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
+    const logoutSection = this.profileRoot.querySelector('#logoutSection') as HTMLElement;
 
     if (this.currentUser && userId === this.currentUser.id) {
       if (usernameSection) usernameSection.style.display = 'block';
@@ -77,6 +81,7 @@ export class ProfileManager {
       if (profileImageLabel) profileImageLabel.style.display = 'inline-block';
       if (uploadStatus) uploadStatus.style.display = 'block';
       if (prefsSection) prefsSection.style.display = 'block';
+      if (logoutSection) logoutSection.style.display = 'block';
       await this.loadUserPreferences();
     } else {
       if (usernameSection) usernameSection.style.display = 'none';
@@ -85,6 +90,7 @@ export class ProfileManager {
       if (profileImageLabel) profileImageLabel.style.display = 'none';
       if (uploadStatus) uploadStatus.style.display = 'none';
       if (prefsSection) prefsSection.style.display = 'none';
+      if (logoutSection) logoutSection.style.display = 'none';
 
       const userData = await this.handlers.getUserData?.(userId);
       const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
@@ -124,6 +130,10 @@ export class ProfileManager {
     this.profileRoot.querySelector<HTMLButtonElement>('#editUsernameBtn')!.onclick = () => this.editUsername();
     this.profileRoot.querySelector<HTMLButtonElement>('#saveUsernameBtn')!.onclick = () => this.saveUsername();
     this.profileRoot.querySelector<HTMLButtonElement>('#cancelUsernameBtn')!.onclick = () => this.cancelUsernameEdit();
+    this.profileRoot.querySelector<HTMLButtonElement>('#profileLogout')!.onclick = () => {
+      this.handlers.forgetUserLocal?.();
+      window.location.reload();
+    };
 
     const profileImageInput = this.profileRoot.querySelector('#profileImageInput') as HTMLInputElement;
     const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
