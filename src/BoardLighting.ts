@@ -1160,8 +1160,14 @@ export class BoardLighting {
       const progress = elapsed / msg.duration;
 
       // Calculate position (support both fractional 0-1 and absolute pixel coordinates)
-      const x = msg.x <= 1 ? boardRect.x + msg.x * boardRect.w : msg.x;
+      let x = msg.x <= 1 ? boardRect.x + msg.x * boardRect.w : msg.x;
       const y = msg.y <= 1 ? boardRect.y + msg.y * boardRect.h : msg.y;
+
+      // 📱 CLAMP HORIZONTAL POSITION - Keep messages within visible bounds
+      // Add padding to account for moat and prevent text from touching edges
+      // Moat is roughly 15% on each side, add extra buffer for text width
+      const horizontalPadding = boardRect.w * 0.18;
+      x = Math.max(boardRect.x + horizontalPadding, Math.min(x, boardRect.x + boardRect.w - horizontalPadding));
 
 
       // Calculate alpha based on effect
@@ -1174,15 +1180,21 @@ export class BoardLighting {
 
       ctx.save();
 
+      // 📱 RESPONSIVE FONT SIZE - Scale down large fonts on narrow screens
+      // Base breakpoint: 400px width is typical phone, scale linearly below 500px
+      const baseFontSize = msg.fontSize;
+      const scaleFactor = Math.min(1, boardRect.w / 500); // Scale down if board width < 500px
+      const responsiveFontSize = Math.max(baseFontSize * scaleFactor, 12); // Don't go below 12px
+
       // Set up font
-      ctx.font = `bold ${msg.fontSize}px 'Arial Black', Arial, sans-serif`;
+      ctx.font = `bold ${responsiveFontSize}px 'Arial Black', Arial, sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       // 🌟 GLOW EFFECT - Multiple layers for authentic pinball glow
       // Draw each line vertically stacked with Star Wars perspective
 
-      const lineSpacing = msg.fontSize * 1.2; // Space between lines
+      const lineSpacing = responsiveFontSize * 1.2; // Space between lines
       const totalHeight = (msg.lines.length - 1) * lineSpacing;
       const startY = y - totalHeight / 2; // Center the multi-line text vertically
 
@@ -1257,8 +1269,11 @@ export class BoardLighting {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // "YOUR" in bottom left
-    const yourX = boardRect.x + 40; 
+    // Left text (YOUR or player name) - adjust positioning based on text length
+    // For opponent names, shift right to prevent cutoff on the left
+    const isOpponentTurn = this.turnIndicatorText.left !== 'YOUR';
+    const leftPadding = isOpponentTurn ? 50 : 40; // Extra padding for opponent names
+    const yourX = boardRect.x + leftPadding;
     const yourY = boardRect.y + boardRect.h - 10;
 
     // Multi-layer glow effect

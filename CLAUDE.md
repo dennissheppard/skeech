@@ -1,4 +1,4 @@
-u# CLAUDE.md
+# CLAUDE.md
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
@@ -56,3 +56,64 @@ Games table records match results for both solo and multiplayer games.
 - Uses canvas for high-performance 2D game rendering
 - Physics calculations are scaled based on screen dimensions
 - Multiplayer uses Supabase Realtime for low-latency communication
+
+## Recent Refactoring (2025)
+
+**Main Game File (index.tsx)**: Successfully reduced from 2643 lines to 2468 lines through strategic refactoring:
+
+### Handler Extraction Pattern
+- **What**: Moved complex handler implementations from inline (top of file) to private methods (bottom of file)
+- **Why**: Improved readability - handler wiring section is now clean single-line calls
+- **Extracted Handlers**:
+  - `handleForgetUser()`, `handleUploadProfileImage()`, `handleUsernameChanged()`
+  - `handleLobbyInvite()`, `handleOpponentRoll()`, `handleOpponentRollResult()` (252 lines!)
+  - `handleOpponentQuit()`, `handleReadyForNext()`, `handleStateSync()`
+
+### Shared Logic Extraction (onScore Refactor)
+- **Problem**: Duplicate logic for handling "reached 21" - both skeech and traditional scoring paths had nearly identical code (127 lines duplicated)
+- **Solution**: Extracted shared phase transition logic into `handleReached21(method: 'skeech' | 'traditional')` method
+- **Impact**: Eliminated massive duplication, single source of truth for phase transitions (normal → retribution → sudden_death → over)
+- **Lines Saved**: ~160 lines
+
+### Critical Game Logic Principles
+
+#### Skeech vs Win Conditions
+- ❌ **WRONG**: Treating skeech as a separate win condition
+- ✅ **CORRECT**: Skeech is a scoring mechanism that sets score to 21
+- **The Rule**: Only check `scores[0] >= 21` or `scores[1] >= 21` for win conditions
+- **Rationale**: Avoids duplication - one win check handles all paths to 21 (traditional scoring or skeech)
+
+#### Comment Discipline
+- Remove obvious comments that just restate what the code does
+- Examples of pointless comments removed:
+  - `// Update HUD` before `this.renderer.updateHUD(...)`
+  - `// In multiplayer, we need to update both cards` before `updatePlayerCards()`
+  - `// Check for duplicate hits` before `updateWildcardDuringTurn()`
+- **Why**: These add bloat without value; VSCode outline tool provides navigation
+
+### File Organization
+- **Handler wiring**: Lines ~122-244 (clean, single-line method calls)
+- **Handler implementations**: Lines ~2150-2470 (complex logic organized by category)
+- **Current size**: 2468 lines (down from 2643)
+- **Target**: Eventually split into 2 files (~1000 lines each) for better tool compatibility (many AI tools have 2000-line limits)
+
+## Refactoring Guidelines
+
+### Do's
+- ✅ Extract handlers to private methods at bottom of file
+- ✅ Extract duplicate logic patterns to shared methods
+- ✅ Use helper methods for repetitive patterns (setTimeout, state sync, message display)
+- ✅ Remove obvious/redundant comments
+- ✅ Target large methods for extraction (especially anything over 100 lines)
+
+### Don'ts
+- ❌ Don't create complex manager hierarchies (learned from failed 2024 refactor that added 1000+ lines)
+- ❌ Don't treat skeech as a separate win condition (it's just a way to reach 21)
+- ❌ Don't break working functionality without clear size reduction benefits
+- ❌ Don't add section comments for navigation (VSCode outline is sufficient)
+
+### Philosophy
+- **Aggressive elimination over complex abstraction**
+- **Pragmatic refactoring**: Improve readability without introducing bugs
+- **Single source of truth**: One check for win conditions, one handler for phase transitions
+- **Keep it simple**: Stay in one class unless there's compelling reason to split

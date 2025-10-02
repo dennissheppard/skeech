@@ -1525,7 +1525,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       
       // Build the row's inner HTML
       const displayName = `${u.userName} ${statusText}`;
+      const defaultAvatar = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22gray%22/%3E%3Cpath d=%22M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%22 fill=%22white%22/%3E%3C/svg%3E';
+      const avatarUrl = u.profile_image_url || defaultAvatar;
       row.innerHTML = `
+        <img src="${avatarUrl}" class="skeech-lobby-avatar" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover; margin-right: 12px; flex-shrink: 0;" />
         <div class="skeech-lobby-info">
           <div class="skeech-lobby-name">${displayName}</div>
           <div class="skeech-lobby-id">${statsText}</div>

@@ -17,6 +17,7 @@ export type PresenceMeta = {
   wins: number;
   losses: number;
   avgPPR: number;
+  profile_image_url?: string;
 };
 
 export type LobbyHandlers = {
@@ -86,7 +87,8 @@ export class LobbyManager {
           mode: 'waiting',
           wins: this.currentUser.wins,
           losses: this.currentUser.losses,
-          avgPPR: this.currentUser.avgPPR
+          avgPPR: this.currentUser.avgPPR,
+          profile_image_url: this.currentUser.profile_image_url
         });
       }
     });
@@ -397,7 +399,8 @@ export class LobbyManager {
       mode: mode,
       wins: this.currentUser.wins,
       losses: this.currentUser.losses,
-      avgPPR: this.currentUser.avgPPR
+      avgPPR: this.currentUser.avgPPR,
+      profile_image_url: this.currentUser.profile_image_url
     });
   }
 
@@ -417,7 +420,8 @@ export class LobbyManager {
       userName: this.currentUser.userName,
       wins: this.currentUser.wins,
       losses: this.currentUser.losses,
-      avgPPR: this.currentUser.avgPPR
+      avgPPR: this.currentUser.avgPPR,
+      profile_image_url: this.currentUser.profile_image_url
     });
   }
 

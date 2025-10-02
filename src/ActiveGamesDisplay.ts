@@ -2,8 +2,8 @@ import { GameRow } from "./data";
 
 // This type represents the shape of the game data returned by our new listActiveGamesByUser method
 type GameWithPlayerNames = GameRow & {
-    p1: { user_name: string } | null;
-    p2: { user_name: string } | null;
+    p1: { user_name: string; profile_image_url?: string } | null;
+    p2: { user_name: string; profile_image_url?: string } | null;
 };
 
 export class ActiveGamesDisplay {
@@ -38,7 +38,8 @@ export class ActiveGamesDisplay {
             const gamePhase = game.game_state_json?.phase;
             const opponent = isPlayer1 ? game.p2 : game.p1;
             const opponentName = opponent?.user_name || 'Unknown';
-            
+            const opponentAvatar = opponent?.profile_image_url || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22gray%22/%3E%3Cpath d=%22M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%22 fill=%22white%22/%3E%3C/svg%3E';
+
             let score = '0 - 0';
             if (gamePhase === 'sudden_death' && game.game_state_json?.suddenDeathScores) {
                 score = `${game.game_state_json.suddenDeathScores[0]} - ${game.game_state_json.suddenDeathScores[1]}`;
@@ -102,7 +103,23 @@ export class ActiveGamesDisplay {
             // --- Element Creation ---
             const opponentDiv = document.createElement('div');
             opponentDiv.style.fontWeight = '600';
-            opponentDiv.textContent = `vs ${opponentName}`;
+            opponentDiv.style.display = 'flex';
+            opponentDiv.style.alignItems = 'center';
+            opponentDiv.style.gap = '10px';
+
+            const avatar = document.createElement('img');
+            avatar.src = opponentAvatar;
+            avatar.style.width = '32px';
+            avatar.style.height = '32px';
+            avatar.style.borderRadius = '50%';
+            avatar.style.objectFit = 'cover';
+            avatar.style.flexShrink = '0';
+
+            const nameSpan = document.createElement('span');
+            nameSpan.textContent = `vs ${opponentName}`;
+
+            opponentDiv.appendChild(avatar);
+            opponentDiv.appendChild(nameSpan);
 
             const scoreLine = document.createElement('div');
             scoreLine.style.fontSize = '12px';

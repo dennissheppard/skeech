@@ -83,7 +83,7 @@ export class SupabaseRepo {
   }
 
   async addGame(g: Partial<GameRow>) {
-    const { data, error } = await sb.from('games').insert(g).select('*').single();
+    const { data, error } = await sb.from('games').upsert(g).select('*').single();
     if (error) throw error;
     return data;
   }
@@ -103,8 +103,8 @@ export class SupabaseRepo {
       .from('games')
       .select(`
         *,
-        p1:p1_user_id ( user_name ),
-        p2:p2_user_id ( user_name )
+        p1:p1_user_id ( user_name, profile_image_url ),
+        p2:p2_user_id ( user_name, profile_image_url )
       `)
       .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
       .in('status', ['active', 'forfeited'])

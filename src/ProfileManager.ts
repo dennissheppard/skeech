@@ -66,19 +66,31 @@ export class ProfileManager {
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
     const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
+    const profileImageLabel = this.profileRoot.querySelector('label[for="profileImageInput"]') as HTMLElement;
+    const uploadStatus = this.profileRoot.querySelector('#uploadStatus') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
 
     if (this.currentUser && userId === this.currentUser.id) {
       if (usernameSection) usernameSection.style.display = 'block';
       if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
       if (profileImageSection) profileImageSection.style.display = 'block';
+      if (profileImageLabel) profileImageLabel.style.display = 'inline-block';
+      if (uploadStatus) uploadStatus.style.display = 'block';
       if (prefsSection) prefsSection.style.display = 'block';
       await this.loadUserPreferences();
     } else {
       if (usernameSection) usernameSection.style.display = 'none';
       if (editUsernameBtn) editUsernameBtn.style.display = 'none';
-      if (profileImageSection) profileImageSection.style.display = 'none';
+      if (profileImageSection) profileImageSection.style.display = 'block';
+      if (profileImageLabel) profileImageLabel.style.display = 'none';
+      if (uploadStatus) uploadStatus.style.display = 'none';
       if (prefsSection) prefsSection.style.display = 'none';
+
+      const userData = await this.handlers.getUserData?.(userId);
+      const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
+      if (profileImagePreview && userData) {
+        profileImagePreview.src = userData.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+      }
     }
 
     await this.updateUserProfileStats(userId, userName);
@@ -151,6 +163,7 @@ export class ProfileManager {
         if (this.handlers.updateCurrentUser) {
           await this.handlers.updateCurrentUser({ profile_image_url: newImageUrl });
         }
+        this.currentUser.profile_image_url = newImageUrl;
         statusEl.textContent = 'Saved!';
       } else {
         throw new Error('Upload failed, no URL returned.');
