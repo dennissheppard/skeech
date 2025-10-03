@@ -14,6 +14,7 @@ export class LobbyController {
     private isShowingArchived = false;
     private allGames: any[] = [];
     private currentUser: IUser | null = null;
+    private pollingInterval: NodeJS.Timeout | null = null;
 
     constructor(
         private repo: RepoAsync,
@@ -102,8 +103,33 @@ export class LobbyController {
     public async enterLobby(currentUser: IUser) {
         this.currentUser = currentUser;
         // Fetch active games
-        this.allGames = await this.repo.listActiveGamesByUser(currentUser.id);
+        await this.refreshGames();
+
+        // Start polling every 15 seconds
+        this.startPolling();
+    }
+
+    public async refreshGames() {
+        if (!this.currentUser) return;
+        this.allGames = await this.repo.listActiveGamesByUser(this.currentUser.id);
         this.renderGames();
+    }
+
+    private startPolling() {
+        // Clear any existing interval
+        this.stopPolling();
+
+        // Poll every 15 seconds
+        this.pollingInterval = setInterval(() => {
+            this.refreshGames();
+        }, 15000);
+    }
+
+    private stopPolling() {
+        if (this.pollingInterval) {
+            clearInterval(this.pollingInterval);
+            this.pollingInterval = null;
+        }
     }
 
     private renderGames() {
@@ -119,5 +145,6 @@ export class LobbyController {
 
     public hide() {
         this.activeGamesDisplay.hide();
+        this.stopPolling();
     }
 }

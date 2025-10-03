@@ -10,16 +10,15 @@ export interface IUser {
   wins: number;
   losses: number;
   numOfSkeeches: number;
-  pointsTotal: number; // raw totals for averages
+  pointsTotal: number;
   rollsTotal: number;
   roundsTotal: number;
   gamesPlayed: number;
-  avgPPG: number; // derived (pointsTotal / gamesPlayed)
-  avgPPR: number; // derived (pointsTotal / rollsTotal)
-  avgRPG: number; // derived (roundsTotal / gamesPlayed)
+  avgPPR: number; // derived from game roll histories (actual roll values, not point totals)
   createdAt: number;
   updatedAt: number;
   profile_image_url?: string;
+  current_game_rolls?: number[]; // Temporary: rolls in active game (will be saved to game table, not user)
 }
 export interface IGame {
   id: string;
@@ -35,6 +34,8 @@ export interface IGame {
   timeStamp: number;
   status?: 'active' | 'completed' | 'forfeited';
   game_state_json?: any;
+  p1_roll_history?: number[]; // Player 1's individual roll values [1, 3, 5, 0, ...]
+  p2_roll_history?: number[]; // Player 2's individual roll values
 }
 export function newUser(userName: string): IUser {
   const now = Date.now();
@@ -42,7 +43,8 @@ export function newUser(userName: string): IUser {
     id: uuid(), userName,
     wins: 0, losses: 0, numOfSkeeches: 0,
     pointsTotal: 0, rollsTotal: 0, roundsTotal: 0, gamesPlayed: 0,
-    avgPPG: 0, avgPPR: 0, avgRPG: 0,
+    avgPPR: 0,
     createdAt: now, updatedAt: now,
+    current_game_rolls: []
   };
 }

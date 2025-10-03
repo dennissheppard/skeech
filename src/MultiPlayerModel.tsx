@@ -115,6 +115,7 @@ export type GameStateSync = {
   phase?: 'normal' | 'over' | 'retribution' | 'sudden_death';  // current game phase
   suddenDeathScores?: [number, number];  // sudden death round scores
   suddenDeathRound?: number;     // sudden death round number
+  lastRollPts?: number;          // points from the last roll (for tracking opponent rolls)
 };
 
 export type ReadyForNext = {

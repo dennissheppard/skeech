@@ -24,6 +24,7 @@ export interface RepoAsync {
   upsertUserPreferences(userId: string, prefs: any): Promise<any>;
   getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
   forfeitGame(gameId: string): Promise<void>;
+  calculateUserPPR(userId: string): Promise<number>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -64,6 +65,10 @@ class LocalRepoAsyncAdapter implements RepoAsync {
   async forfeitGame(gameId: string): Promise<void> {
     console.warn("LocalRepoAsyncAdapter.forfeitGame not implemented.");
   }
+  async calculateUserPPR(userId: string): Promise<number> {
+    console.warn("LocalRepoAsyncAdapter.calculateUserPPR not implemented.");
+    return 0;
+  }
 }
 
 export class SupabaseRepoAdapter implements RepoAsync {
@@ -85,12 +90,11 @@ export class SupabaseRepoAdapter implements RepoAsync {
       rollsTotal: u.rolls_total ?? 0,
       roundsTotal: u.rounds_total ?? 0,
       gamesPlayed: u.games_played ?? 0,
-      avgPPG: Number(u.avg_ppg ?? 0),
       avgPPR: Number(u.avg_ppr ?? 0),
-      avgRPG: Number(u.avg_rpg ?? 0),
       createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
       updatedAt: u.updated_at ? Date.parse(u.updated_at) : Date.now(),
       profile_image_url: u.profile_image_url ?? undefined,
+      current_game_rolls: [] // Always start fresh
     };
   }
   private toGame(g: any): IGame {
@@ -106,6 +110,8 @@ export class SupabaseRepoAdapter implements RepoAsync {
       points: g.points,
       skeeches: g.skeeches ?? 0,
       timeStamp: g.time_stamp ? Date.parse(g.time_stamp) : Date.now(),
+      p1_roll_history: g.p1_roll_history ?? [],
+      p2_roll_history: g.p2_roll_history ?? [],
     };
   }
   async getUserByName(name: string) {
@@ -132,9 +138,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
       rolls_total: user.rollsTotal,
       rounds_total: user.roundsTotal,
       games_played: user.gamesPlayed,
-      avg_ppg: user.avgPPG,
       avg_ppr: user.avgPPR,
-      avg_rpg: user.avgRPG,
     };
     const row = await this.sb.updateUser(upd);
     return this.toUser(row);
@@ -152,9 +156,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
     if (userData.rollsTotal !== undefined) upd.rolls_total = userData.rollsTotal;
     if (userData.roundsTotal !== undefined) upd.rounds_total = userData.roundsTotal;
     if (userData.gamesPlayed !== undefined) upd.games_played = userData.gamesPlayed;
-    if (userData.avgPPG !== undefined) upd.avg_ppg = userData.avgPPG;
     if (userData.avgPPR !== undefined) upd.avg_ppr = userData.avgPPR;
-    if (userData.avgRPG !== undefined) upd.avg_rpg = userData.avgRPG;
     // Handle profile_image_url, allowing it to be set to null
     if (Object.prototype.hasOwnProperty.call(userData, 'profile_image_url')) {
       upd.profile_image_url = userData.profile_image_url;
@@ -188,6 +190,8 @@ export class SupabaseRepoAdapter implements RepoAsync {
       skeeches: g.skeeches,
         status: g.status,
         game_state_json: g.game_state_json,
+        p1_roll_history: g.p1_roll_history,
+        p2_roll_history: g.p2_roll_history,
     };
     // Filter out undefined values so we only update fields that were passed in
     Object.keys(payload).forEach(key => (payload as any)[key] === undefined && delete (payload as any)[key]);
@@ -195,6 +199,11 @@ export class SupabaseRepoAdapter implements RepoAsync {
   }
   async listGamesByUser(userId: string) {
     const rows = await this.sb.listGamesByUser(userId);
+    return (rows || []).map((r: any) => this.toGame(r));
+  }
+
+  async listCompletedMultiplayerGamesByUser(userId: string) {
+    const rows = await this.sb.listCompletedMultiplayerGamesByUser(userId);
     return (rows || []).map((r: any) => this.toGame(r));
   }
 
@@ -220,6 +229,10 @@ export class SupabaseRepoAdapter implements RepoAsync {
 
   async forfeitGame(gameId: string): Promise<void> {
     await this.sb.forfeitGame(gameId);
+  }
+
+  async calculateUserPPR(userId: string): Promise<number> {
+    return await this.sb.calculateUserPPR(userId);
   }
 }
 

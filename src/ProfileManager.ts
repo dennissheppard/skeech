@@ -10,6 +10,7 @@ export interface ProfileHandlers {
   getUserData?: (userId: string) => Promise<IUser | null>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   forgetUserLocal?: () => void;
+  calculateUserPPR?: (userId: string) => Promise<number>;
 }
 
 export class ProfileManager {
@@ -53,7 +54,7 @@ export class ProfileManager {
       profileImagePreview.src = this.currentUser.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
     }
 
-    this.updateProfileStats();
+    await this.updateProfileStats();
     await this.loadUserPreferences();
   }
 
@@ -264,11 +265,25 @@ export class ProfileManager {
     }
   }
 
-  private updateProfileStats() {
+  private async updateProfileStats() {
     const statsContainer = this.profileRoot.querySelector('#profileStats');
-    if (statsContainer && this.currentUser) {
-      statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
-    } else if (statsContainer) {
+    if (!statsContainer) return;
+
+    if (this.currentUser) {
+      if (this.handlers.calculateUserPPR) {
+        statsContainer.innerHTML = RendererTemplates.stats.loading;
+        try {
+          const ppr = await this.handlers.calculateUserPPR(this.currentUser.id);
+          this.currentUser.avgPPR = ppr;
+          statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
+        } catch (error) {
+          console.error('Failed to calculate PPR:', error);
+          statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
+        }
+      } else {
+        statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
+      }
+    } else {
       statsContainer.innerHTML = RendererTemplates.stats.empty;
     }
   }
@@ -293,6 +308,10 @@ export class ProfileManager {
       }
 
       if (userData) {
+        if (this.handlers.calculateUserPPR) {
+          const ppr = await this.handlers.calculateUserPPR(userId);
+          userData.avgPPR = ppr;
+        }
         statsContainer.innerHTML = RendererTemplates.stats.display(userData);
       } else {
         statsContainer.innerHTML = `<h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3><div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>`;

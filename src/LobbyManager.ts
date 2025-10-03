@@ -96,7 +96,7 @@ export class LobbyManager {
 
   async init() {
     this.lobby = await this.repo.createLobby('lobby', this.currentPresenceKey);
-    this.lobby.on('presence', { event: 'sync' }, () => {
+    this.lobby.on('presence', { event: 'sync' }, async () => {
       if (!this.synced) {
         this.synced = true;
         this.resolveInitialSync(); // Resolve the promise on first sync
@@ -111,7 +111,9 @@ export class LobbyManager {
       }
 
       if (me?.mode === "waiting") {
-        this.handlers.showLobby?.(peers);
+        // Fetch fresh stats from DB for all online users
+        const freshPeers = await this.refreshAndGetUserList();
+        this.handlers.showLobby?.(freshPeers);
         //console.log('showing lobby');
       };
     })
@@ -364,8 +366,7 @@ export class LobbyManager {
     this.matchControls = {
       sendRollInput: (msg: RollInput) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendRollResult: (msg: RollResult) => {
-        room.send({ type: 'broadcast', event: 'room', payload: msg });
-        console.trace();
+        room.send({ type: 'broadcast', event: 'room', payload: msg });        
       },
       sendStartRound: (msg: StartRound) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendTurnAck: (msg: TurnAck) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
@@ -472,6 +473,32 @@ export class LobbyManager {
   getList(): PresenceMeta[] {
     const raw = this.lobby.presenceState() as Record<string, PresenceMeta[]>;
     return Object.values(raw).flat();
+  }
+
+  // /** Manually refresh and return user list with fresh DB data */
+  async refreshAndGetUserList(): Promise<PresenceMeta[]> {
+    const currentList = this.getList();
+    const updatedList: PresenceMeta[] = [];
+
+    // Fetch fresh data for each user from the database
+    for (const user of currentList) {
+      const freshUser = await this.repo.getUserById(user.userId);
+      if (freshUser) {
+        updatedList.push({
+          ...user,
+          userName: freshUser.userName,
+          wins: freshUser.wins,
+          losses: freshUser.losses,
+          avgPPR: freshUser.avgPPR,
+          profile_image_url: freshUser.profile_image_url
+        });
+      } else {
+        // If fetch fails, keep the cached presence data
+        updatedList.push(user);
+      }
+    }
+
+    return updatedList;
   }
 
   // /** Convenience: find our own meta by key */

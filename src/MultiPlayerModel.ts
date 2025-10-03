@@ -129,6 +129,7 @@ export type LobbyInvite = {
     phase?: 'normal' | 'over' | 'retribution' | 'sudden_death';
     suddenDeathScores?: [number, number];
     suddenDeathRound?: number;
+    lastRollPts?: number;
   };
 
   export type MatchFoundMessage = {

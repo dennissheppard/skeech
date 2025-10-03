@@ -77,6 +77,7 @@ class Skeech {
   skeechSuccess = false; // True if a skrol was just achieved
   wildcardHit: number | null = null;
   rollsThisGame = 0;
+  lastRollPts = 0; // Points from the last roll (for syncing to opponent)
   skeechesThisGame = 0;
   consecutiveDitches = 0;
 
@@ -132,6 +133,7 @@ class Skeech {
         lobbySolo: async () => {
         this.renderer.isAIGame = true;
         this.renderer.hideLobby();
+        this.lobbyController?.hide();
         await this.startAIChallenge(); // Start an AI challenge game
       },
       lobbyFindMatch: async () => {
@@ -150,8 +152,13 @@ class Skeech {
         return await this.repo.updateUser(userId, userData);
       },
       uploadProfileImage: async (userId: string, file: File) => this.handleUploadProfileImage(userId, file),
+      calculateUserPPR: async (userId: string) => {
+        return await this.repo.calculateUserPPR(userId);
+      },
       onUsernameChanged: (newUsername: string) => this.handleUsernameChanged(newUsername),
+      onCurrentUserUpdated: (userData: Partial<IUser>) => this.handleCurrentUserUpdated(userData),
       lobbyInvite: (target) => this.handleLobbyInvite(target),
+      refreshLobby: () => this.handleRefreshLobby(),
       update: (n: number) => this.update(n),
       setRollDeadline: () => this.setRollDeadline(),
       startTimer: () => { if (ROLL_TIMER_ENABLED) this.setRollDeadline(); },     // start on first touch
@@ -223,7 +230,7 @@ class Skeech {
     const lobbyEl = document.getElementById('skeech-lobby')!;
     this.lobbyController = new LobbyController(this.repo, lobbyEl, {
         loadGame: (gameId) => this.loadGame(gameId),
-        forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt)        
+        forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt)
     }, this.lastSeenTime);
     this.lobbyManager.userJoin(this.currentUser);
     await this.lobbyManager.initialSyncComplete;    
@@ -252,7 +259,7 @@ class Skeech {
             await this.repo.forfeitGame(gameId);
             this.renderer.hideOverlay();
             // Refresh the active games list
-            await this.lobbyController.enterLobby(this.currentUser);
+            await this.lobbyController.refreshGames();
         }
     );
   }
@@ -261,7 +268,8 @@ class Skeech {
   async matchStart(matchId: string, player1Info: { userId: string, userName: string }, player2Info: { userId: string, userName: string }) {
     this.renderer.isAIGame = false;
     this.renderer.hideOverlay();
-    this.renderer.hideLobby();    
+    this.renderer.hideLobby();
+    this.lobbyController?.hide();
     await this.resetGame();    
     await this.lobbyManager.updateMode('in_match');
     this.renderer.isAIGame = false;    
@@ -326,6 +334,7 @@ class Skeech {
   async loadGame(gameId: string) {
     this.renderer.isAIGame = false;
     this.renderer.hideLobby();
+    this.lobbyController?.hide();
     const gameToLoad = await this.repo.getUnfinishedGameById(gameId);
     if (!gameToLoad) {
       this.renderer.showModal({ title: "Error", body: "Could not find the game to load." });
@@ -517,12 +526,45 @@ class Skeech {
 
   startSinkHandledByPhysics(pts:number) {
     console.log('as this ball is about to sink, a reminder of the ballcount: ', this.ballsLeft);
-    const previousPhase = this.phase;    
-    if(pts > 0) { this.onScore(pts); } else { this.turnHasFailed = true; }
+    console.log('[startSinkHandledByPhysics] pts:', pts);
+    const previousPhase = this.phase;
+    if (pts > 0) {
+      console.log('[startSinkHandledByPhysics] SCORED - calling onScore');
+      this.onScore(pts);
+    } else {
+      console.log('[startSinkHandledByPhysics] DITCH - calling trackRoll');
+      this.trackRoll(pts); // Track ditch (0 pts) for PPR calculation
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
+      this.turnHasFailed = true;
+    }
     this.ball.rolling = false;
     const phaseChanged = previousPhase !== this.phase;
     if (phaseChanged && (this.phase === 'retribution' || this.phase === 'over' || this.phase === 'sudden_death')) return;
     this.nextBall();
+  }
+
+  private trackRoll(pts: number) {
+    console.log('[trackRoll] pts:', pts, 'currentPlayer:', this.currentPlayer);
+    this.lastRollPts = pts; // Store for syncing to opponent
+
+    let playerToUpdate: IUser | null = null;
+    if (this.isMultiplayer) {
+      playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
+    } else {
+      playerToUpdate = this.currentUser;
+    }
+
+    console.log('[trackRoll] playerToUpdate:', playerToUpdate?.userName, 'id:', playerToUpdate?.id);
+    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
+      if (!playerToUpdate.current_game_rolls) {
+        playerToUpdate.current_game_rolls = [];
+      }
+      console.log('[trackRoll] BEFORE push, current_game_rolls:', playerToUpdate.current_game_rolls);
+      playerToUpdate.current_game_rolls.push(pts);
+      console.log('[trackRoll] AFTER push, current_game_rolls:', playerToUpdate.current_game_rolls);
+      recalcAverages(playerToUpdate);
+      this.renderer.updatePlayerCards(this.player1, this.player2);
+    }
   }
 
   onScore(pts: number) {
@@ -541,6 +583,7 @@ class Skeech {
     this.turnHits.push(pts);
     const displayScores = this.getDisplayScores();
     this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
+
     let playerToUpdate: IUser | null = null;
     if (this.isMultiplayer) {
         playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
@@ -548,11 +591,11 @@ class Skeech {
         playerToUpdate = this.currentUser;
     }
 
-    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') { // TODO: this should NOT be how we check if we're in AI mode, that name could change
+    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
         playerToUpdate.pointsTotal += pts;
-        recalcAverages(playerToUpdate);
-        this.renderer.updatePlayerCards(this.player1, this.player2);
     }
+
+    this.trackRoll(pts);
 
     if (this.turnHits.length === 1 && pts > 0 && !this.turnHasFailed) {
       this.isSkeechPossible = true;
@@ -861,29 +904,24 @@ class Skeech {
   }
 
   nextBall(result: RollResult['result'] = 'timeout') {
+    // Early exit if game is over - don't process anything
+    if (this.phase === 'over') {
+      console.log('[nextBall] Game is over, ignoring nextBall call');
+      return;
+    }
 
     if (result === 'ditch' || result === 'stop') {
       this.turnHasFailed = true;
       this.isSkeechPossible = false;
+      this.trackRoll(0); // Track ditch/stop as 0 points for PPR
     }
 
     this.ballsLeft--;
     this.rollsThisGame += 1;
 
-    // Update total rolls for the current player for live stats
-    let playerToUpdate: IUser | null = null;
-    if (this.isMultiplayer) {
-        playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
-    } else {        
-        playerToUpdate = this.currentUser;
-    }
-
-    if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
-        playerToUpdate.rollsTotal += 1;
-        recalcAverages(playerToUpdate);
-        this.renderer.updatePlayerCards(this.player1, this.player2);
-    }
-    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));    
+    // NOTE: We don't increment rollsTotal here anymore - it's calculated from roll_history length
+    // Live stats are updated when pts are scored (in onHole() where current_game_rolls is updated)
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     const left = this.ballsLeft;
     this.myRollResult.result = result;
     this.myRollResult.ballIndex = 4 - this.ballsLeft;
@@ -898,8 +936,6 @@ class Skeech {
             avgPPR: currentPlayerObject.avgPPR,
         };
     }
-
-    if (this.phase === 'over') return;
 
     if (left <= 0) {
       const ptsThisRound = this.turnHits.reduce((a,b)=>a+b,0);
@@ -960,6 +996,7 @@ class Skeech {
       phase: this.phase,
       suddenDeathScores: this.suddenDeathScores,
       suddenDeathRound: this.suddenDeathRound,
+      lastRollPts: this.lastRollPts,
     };
     return state;
   }
@@ -1168,13 +1205,22 @@ class Skeech {
       // For multiplayer, update the existing game record to be 'completed'
       if (!this.matchControls?.matchId) return;
 
+      const p1Rolls = this.player1?.current_game_rolls || [];
+      const p2Rolls = this.player2?.current_game_rolls || [];
+      console.log('[finishGameSave] player1:', this.player1?.userName, 'rolls:', p1Rolls);
+      console.log('[finishGameSave] player2:', this.player2?.userName, 'rolls:', p2Rolls);
+
       const finalState: Partial<IGame> = {
         p1Score: this.scores[0],
         p2Score: this.scores[1],
         rounds: this.round,
         skeeches: this.skeechesThisGame,
         status: 'completed',
+        // Save roll histories from both players
+        p1_roll_history: p1Rolls,
+        p2_roll_history: p2Rolls,
       };
+      console.log('[finishGameSave] Saving finalState:', finalState);
       await this.repo.updateGame(this.matchControls.matchId, finalState);
 
     } else {
@@ -1195,18 +1241,25 @@ class Skeech {
       };
       await this.repo.addGame(game);
     }
-    // Update user stats 
-    if (this.currentUser) {
-      const u = { ...this.currentUser } as IUser;
-      u.gamesPlayed += 1;
-      u.pointsTotal += this.scores[this.currentPlayer];
-      u.rollsTotal += this.rollsThisGame;
-      u.roundsTotal += this.round;
-      u.numOfSkeeches += this.skeechesThisGame;
-      if (this.isMultiplayer && this.player1 && this.player2) {
-        // Don't count AI games toward win-loss records
-        const isAIGame = this.player1.id === 'ai_robo_roller' || this.player2.id === 'ai_robo_roller';
-        if (!isAIGame) {          
+    // Update user stats - ONLY for real multiplayer games (not solo, not AI)
+    if (this.currentUser && this.isMultiplayer && this.player1 && this.player2) {
+      const isAIGame = this.player1.id === 'ai_robo_roller' || this.player2.id === 'ai_robo_roller';
+
+      if (!isAIGame) {
+        // This is a real multiplayer game - count it toward permanent stats
+        const u = { ...this.currentUser } as IUser;
+        u.gamesPlayed += 1;
+        u.pointsTotal += this.scores[this.currentPlayer];
+        u.roundsTotal += this.round;
+        u.numOfSkeeches += this.skeechesThisGame;
+
+        // rollsTotal is now the sum of all rolls across completed games (stored in game table)
+        u.rollsTotal += (u.current_game_rolls?.length || 0);
+
+        // Clear temporary current_game_rolls (already saved to game table)
+        u.current_game_rolls = [];
+
+        if (true) {          
           const player1Won = this.scores[0] > this.scores[1];
           const player2Won = this.scores[1] > this.scores[0];
 
@@ -1226,13 +1279,26 @@ class Skeech {
               u.losses += 1;
             }
           }
-          // Update opponent's win/loss record
+          // Update opponent's stats (wins/losses, roll_history, etc.)
           const opponentUser = this.currentUser.id === this.player1.id ? this.player2 : this.player1;
           if (opponentUser && opponentUser.id !== this.currentUser.id) {
             try {
               const opponentUserData = await this.repo.getUserById(opponentUser.id);
               if (opponentUserData) {
                 const opponentUpdate = { ...opponentUserData };
+
+                // Update opponent's permanent stats
+                opponentUpdate.gamesPlayed += 1;
+                const opponentPlayerIndex = this.currentUser.id === this.player1.id ? 1 : 0;
+                opponentUpdate.pointsTotal += this.scores[opponentPlayerIndex];
+                opponentUpdate.roundsTotal += this.round;
+                opponentUpdate.numOfSkeeches += this.skeechesThisGame;
+
+                // rollsTotal is now the sum of all rolls across completed games
+                opponentUpdate.rollsTotal += (opponentUser.current_game_rolls?.length || 0);
+
+                // Clear opponent's current_game_rolls (already saved to game table)
+                opponentUpdate.current_game_rolls = [];
 
                 if (this.currentUser.id === this.player1.id) {
                   // Current user is player1, opponent is player2
@@ -1250,17 +1316,18 @@ class Skeech {
                   }
                 }
                 opponentUpdate.updatedAt = Date.now();
+                recalcAverages(opponentUpdate);
                 await this.repo.upsertUser(opponentUpdate);
               }
             } catch (error) {
-              console.error('Failed to update opponent win/loss record:', error);
+              console.error('Failed to update opponent stats:', error);
             }
           }
         }
+        u.updatedAt = Date.now();
+        recalcAverages(u);
+        this.currentUser = await this.repo.upsertUser(u);
       }
-      u.updatedAt = Date.now();
-      recalcAverages(u);
-      this.currentUser = await this.repo.upsertUser(u);
     }
   }
   
@@ -1350,9 +1417,7 @@ class Skeech {
         rollsTotal: 0,
         roundsTotal: 0,
         gamesPlayed: 0,
-        avgPPG: 0,
         avgPPR: 0,
-        avgRPG: 0,
         createdAt: Date.now(),
         updatedAt: Date.now(),
     };
@@ -1395,14 +1460,14 @@ class Skeech {
   }
 
   async resetGame() {
-    this.renderer.reset();    
+    this.renderer.reset();
     this.renderer.hideRetributionOverlay();
     this.renderer.hideSuddenDeathOverlay();
-    this.renderer.hideOverlay();    
+    this.renderer.hideOverlay();
     this.renderer.clearPinballMessages();
     if (messageManager) {
       messageManager.clearCurrentMessage();
-    }    
+    }
     this.scores = [0, 0];
     this.round = 1;
     this.currentPlayer = 0;
@@ -1412,6 +1477,17 @@ class Skeech {
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
     this.wildcardHit = null;
+
+    // Initialize current_game_rolls for live stats tracking
+    if (this.currentUser) {
+      this.currentUser.current_game_rolls = [];
+    }
+    if (this.player1 && this.player1.id !== 'ai_robo_roller') {
+      this.player1.current_game_rolls = [];
+    }
+    if (this.player2 && this.player2.id !== 'ai_robo_roller') {
+      this.player2.current_game_rolls = [];
+    }
     this.phase = 'normal';
     this.rollsThisGame = 0;
     this.suddenDeathScores = [0, 0];
@@ -1505,15 +1581,24 @@ class Skeech {
     }
   }
 
-  async returnToLobby() {    
+  async returnToLobby() {
     this.renderer.hideRetributionOverlay();
     this.renderer.hideSuddenDeathOverlay();
 
-    if (this.isMultiplayer) {      
+    // Refresh user stats from DB (including PPR calculated from games)
+    const freshUser = await this.repo.getUserById(this.currentUser.id);
+    if (freshUser) {
+      // Calculate PPR from completed games
+      freshUser.avgPPR = await this.repo.calculateUserPPR(this.currentUser.id);
+      this.currentUser = freshUser;
+      this.lobbyManager.currentUser = freshUser; // Update lobby manager's reference
+    }
+
+    if (this.isMultiplayer) {
       if (this.matchControls) {
         await this.matchControls.close();
         this.matchControls = null;
-      }    
+      }
       await this.lobbyManager.updateMode('waiting');
       this.isMultiplayer = false;
       this.players = 1;
@@ -1682,14 +1767,30 @@ class Skeech {
     return signedUrlData.signedUrl;
   }
 
+  private handleCurrentUserUpdated(userData: Partial<IUser>): void {
+    // Update the main game's currentUser with the new data
+    if (this.currentUser) {
+      this.currentUser = { ...this.currentUser, ...userData };
+      // Refresh presence to broadcast the update to other users
+      this.lobbyManager?.refreshPresence();
+    }
+  }
+
   private handleUsernameChanged(newUsername: string): void {
     if (this.currentUser) rememberUserLocal(this.currentUser.id, newUsername);
-    if (this.lobbyManager) this.lobbyManager.refreshPresence();    
+    if (this.lobbyManager) this.lobbyManager.refreshPresence();
     if (this.isMultiplayer) {
       this.renderer.updatePlayerCards(this.player1, this.player2);
-    } else {      
+    } else {
       this.renderer.updatePlayerCards(this.currentUser);
     }
+  }
+
+  private handleRefreshLobby(): void {
+    // Refresh presence to get updated stats for all users
+    this.lobbyManager.refreshPresence();
+    // Refresh active games list
+    this.lobbyController?.refreshGames();
   }
 
   private handleLobbyInvite(target: PresenceMeta): void {
@@ -1738,7 +1839,7 @@ class Skeech {
     }
   }
 
-  private handleOpponentRollResult(rollResult: RollResult): void {    
+  private handleOpponentRollResult(rollResult: RollResult): void {
     const gameEnded = rollResult.gameState.scores[0] >= this.target || rollResult.gameState.scores[1] >= this.target;
 
     if (gameEnded || !this.isMyTurn) {
@@ -1747,6 +1848,16 @@ class Skeech {
         this.opponent.wins = rollResult.rollerStats.wins;
         this.opponent.losses = rollResult.rollerStats.losses;
         this.opponent.avgPPR = rollResult.rollerStats.avgPPR;
+      }
+
+      // Track opponent's roll for their roll history
+      if (rollResult.gameState.lastRollPts !== undefined && this.opponent) {
+        console.log('[handleOpponentRollResult] Tracking opponent roll:', rollResult.gameState.lastRollPts);
+        if (!this.opponent.current_game_rolls) {
+          this.opponent.current_game_rolls = [];
+        }
+        this.opponent.current_game_rolls.push(rollResult.gameState.lastRollPts);
+        console.log('[handleOpponentRollResult] Opponent rolls:', this.opponent.current_game_rolls);
       }
       // Don't interrupt local physics - let it complete naturally
       if (rollResult.gameState.scores && Array.isArray(rollResult.gameState.scores) && rollResult.gameState.scores.length >= 2) {

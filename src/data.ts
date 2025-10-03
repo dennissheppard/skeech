@@ -30,6 +30,8 @@ export type GameRow = {
   status: 'active' | 'completed' | 'forfeited';
   game_state_json: any;
   updated_at: string;
+  p1_roll_history: number[] | null; // Player 1's individual roll values
+  p2_roll_history: number[] | null; // Player 2's individual roll values
 };
 
 export type UserPreferencesRow = {
@@ -96,6 +98,36 @@ export class SupabaseRepo {
       .order('time_stamp', { ascending: false });
     if (error) throw error;
     return data ?? [];
+  }
+
+  async listCompletedMultiplayerGamesByUser(userId: string) {
+    const { data, error } = await sb
+      .from('games')
+      .select('*')
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
+      .eq('status', 'completed')
+      .eq('is_solo_game', false)
+      .order('time_stamp', { ascending: false });
+    if (error) throw error;
+    return data ?? [];
+  }
+
+  async calculateUserPPR(userId: string): Promise<number> {
+    const games = await this.listCompletedMultiplayerGamesByUser(userId);
+    const allRolls: number[] = [];
+
+    games.forEach(g => {
+      if (g.p1_user_id === userId && g.p1_roll_history) {
+        allRolls.push(...g.p1_roll_history);
+      }
+      if (g.p2_user_id === userId && g.p2_roll_history) {
+        allRolls.push(...g.p2_roll_history);
+      }
+    });
+
+    return allRolls.length > 0
+      ? allRolls.reduce((a, b) => a + b, 0) / allRolls.length
+      : 0;
   }
 
   async listActiveGamesByUser(userId: string) {

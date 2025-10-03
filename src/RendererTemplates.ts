@@ -174,9 +174,7 @@ export const RendererTemplates = {
         <div><strong>Losses:</strong> ${stats.losses || 0}</div>
         <div><strong>Skeeches:</strong> ${stats.numOfSkeeches || 0}</div>
         <div><strong>Total Points:</strong> ${stats.pointsTotal || 0}</div>
-        <div><strong>Avg PPG:</strong> ${stats.avgPPG?.toFixed(1) || '0.0'}</div>
         <div><strong>Avg PPR:</strong> ${stats.avgPPR?.toFixed(1) || '0.0'}</div>
-        <div><strong>Avg RPG:</strong> ${stats.avgRPG?.toFixed(1) || '0.0'}</div>
       </div>
     `,
 

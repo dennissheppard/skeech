@@ -29,7 +29,9 @@ export type RendererHandlers = {
   getUserData?: (userId: string) => Promise<any>;
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
+  calculateUserPPR?: (userId: string) => Promise<number>;
   onUsernameChanged?: (newUsername: string) => void;
+  onCurrentUserUpdated?: (userData: Partial<IUser>) => void;
   showUserProfile?: (userId: string, userName: string) => Promise<void>;
   setRollDeadline?: () => void;
   // timer lifecycle
@@ -40,6 +42,7 @@ export type RendererHandlers = {
   lobbyInvite?: (user: PresenceMeta) => void;  // when Invite clicked with a selected user
   lobbySolo?: () => void;                      // when Solo Game is chosen
   lobbyFindMatch?: () => void;                 // when Find Match is clicked
+  refreshLobby?: () => void;                   // refresh lobby data (polling)
   // End-game actions
   requestRematch?: () => void;                 // when Rematch button is clicked
   // input is grouped so we don't clutter
@@ -72,6 +75,7 @@ export class Renderer {
   private lobbyInviteBtn!: HTMLButtonElement;
   private lobbySoloBtn!: HTMLButtonElement;
   private lobbySelected: PresenceMeta | null = null;
+  private lobbyPollTimer: number | null = null;
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
   private isIntroActive = false;
@@ -100,13 +104,16 @@ export class Renderer {
       getUserData: this.handlers.getUserData,
       uploadProfileImage: this.handlers.uploadProfileImage,
       forgetUserLocal: this.handlers.forgetUserLocal,
+      calculateUserPPR: this.handlers.calculateUserPPR,
       updateCurrentUser: async (userData: Partial<IUser>) => {
         if (this.currentUser && this.handlers.updateUserData) {
           await this.handlers.updateUserData(this.currentUser.id, userData);
           // Update local user object
           this.currentUser = { ...this.currentUser, ...userData };
           this.profileManager.setCurrentUser(this.currentUser);
-          // Notify the main app that username changed
+          // Notify the main app that currentUser was updated
+          this.handlers.onCurrentUserUpdated?.(userData);
+          // Notify the main app that username changed (for backwards compatibility)
           if (userData.userName) {
             this.handlers.onUsernameChanged?.(userData.userName);
           }
@@ -804,6 +811,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p1.wins || 0;
                 const losses = p1.losses || 0;
                 const ppr = p1.avgPPR || 0;
+                const rolls = p1.current_game_rolls || [];
+                const rollsFormatted = rolls.map((r, i) => (i > 0 && i % 4 === 0 ? '\n' + r : r)).join(', ');
                 statsEl.innerHTML = `
                     <div class="stat">
                         <span class="stat-label">W-L</span>
@@ -812,6 +821,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     <div class="stat">
                         <span class="stat-label">PPR</span>
                         <span class="stat-value">${ppr.toFixed(2)}</span>
+                    </div>
+                    <div class="stat" style="font-size: 10px; white-space: pre-wrap;">
+                        <span class="stat-label">Rolls</span>
+                        <span class="stat-value">${rollsFormatted || 'none'}</span>
                     </div>
                 `;
             }
@@ -839,6 +852,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p2.wins || 0;
                 const losses = p2.losses || 0;
                 const ppr = p2.avgPPR || 0;
+                const rolls = p2.current_game_rolls || [];
+                const rollsFormatted = rolls.map((r, i) => (i > 0 && i % 4 === 0 ? '\n' + r : r)).join(', ');
                 statsEl.innerHTML = `
                     <div class="stat">
                         <span class="stat-label">W-L</span>
@@ -847,6 +862,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     <div class="stat">
                         <span class="stat-label">PPR</span>
                         <span class="stat-value">${ppr.toFixed(2)}</span>
+                    </div>
+                    <div class="stat" style="font-size: 10px; white-space: pre-wrap;">
+                        <span class="stat-label">Rolls</span>
+                        <span class="stat-value">${rollsFormatted || 'none'}</span>
                     </div>
                 `;
             }
@@ -1011,7 +1030,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Profile modal is now handled by ProfileManager
     // Context + loop
-    const ctx = this.canvas.getContext("2d");
+    const ctx = this.canvas.getContext("2d", {
+      alpha: false,
+      desynchronized: true
+    });
     if (!ctx) throw new Error("Canvas 2D not supported or context unavailable");
     this.ctx = ctx;
 
@@ -1389,10 +1411,16 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       root.style.display = 'none';
     }
     this.renderLobbyList(users);
+
+    // Start polling for lobby updates every 15 seconds
+    this.startLobbyPolling();
   }
 
   /** Hide lobby and show the board grid */
   public hideLobby() {
+    // Stop polling when leaving lobby
+    this.stopLobbyPolling();
+
     // Defensive guard: Ensure lobby and board are mutually exclusive
     this.lobbyRoot.style.display = 'none';
 
@@ -1477,6 +1505,26 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public updateLobby(users: PresenceMeta[]) {
     if (this.lobbyRoot.style.display !== 'block') return; // ignore if hidden
     this.renderLobbyList(users);
+  }
+
+  private startLobbyPolling() {
+    // Clear any existing timer
+    this.stopLobbyPolling();
+
+    // Poll every 15 seconds
+    this.lobbyPollTimer = window.setInterval(() => {
+      // Trigger a refresh by calling the handler
+      if (this.handlers.refreshLobby) {
+        this.handlers.refreshLobby();
+      }
+    }, 15000);
+  }
+
+  private stopLobbyPolling() {
+    if (this.lobbyPollTimer !== null) {
+      clearInterval(this.lobbyPollTimer);
+      this.lobbyPollTimer = null;
+    }
   }
 
   /** Build list UI from presence users */

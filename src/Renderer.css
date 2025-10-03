@@ -17,28 +17,38 @@ html, body {
   --mesh-color: rgba(192, 192, 192, 0.13);
 
   background-color: var(--dark-blue);
-  /*background: linear-gradient(45deg,#00001C, #000080);*/
-  /* background: linear-gradient(
-              45deg,
-              #c0c0c0 0%,
-              #c0c0c0 80%,
-              #00001C 100%
-            ); */
-
-
-
-
-
-  background-image: 
-    repeating-linear-gradient(45deg, var(--mesh-color), var(--mesh-color) 3px, transparent 1px, transparent 40px),
-    repeating-linear-gradient(-45deg, var(--mesh-color), var(--mesh-color) 3px, transparent 1px, transparent 40px);
-  background-size: auto calc(100% + 10px);
-  background-position: 0 100%;
-  animation: parallax-drift 5s linear infinite alternate;
+  /* Background mesh moved to ::before pseudo-element for GPU-accelerated parallax */
   font-family: "Bangers", cursive;
   font-weight: 400;
   font-style: normal;
   letter-spacing: .1rem;
+}
+
+/* Chrome-optimized parallax using pseudo-element + transform (GPU-accelerated) */
+body::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-image:
+    repeating-linear-gradient(45deg, var(--mesh-color), var(--mesh-color) 3px, transparent 1px, transparent 40px),
+    repeating-linear-gradient(-45deg, var(--mesh-color), var(--mesh-color) 3px, transparent 1px, transparent 40px);
+  background-size: auto calc(100% + 10px);
+  background-position: 0 100%;
+  animation: parallax-drift-optimized 5s linear infinite alternate;
+  will-change: transform;
+  pointer-events: none;
+}
+
+@keyframes parallax-drift-optimized {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-18px);
+  }
 }
 
 button {
@@ -77,7 +87,7 @@ button {
   grid-row: 1;
   background: transparent;
   display: flex;
-  flex-direction: column;  
+  flex-direction: column;
   min-width: 0;
   overflow-y: auto;
 }
@@ -180,7 +190,7 @@ button {
   flex-direction: column;
   justify-content: space-between;
   align-items: center;
-  height: 300px;  
+  height: 300px;
   text-align: center;
 }
 
@@ -476,7 +486,7 @@ button {
 .skeech-lobby-list { border:1px solid #333; border-radius:12px; background:rgba(255,255,255,0.04); overflow-y: auto; padding:6px; flex: 1; min-height: 0; scrollbar-width: none; }
 .skeech-lobby-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-radius:10px; cursor:pointer; background: rgba(255,255,255,0.05); border: 1px solid transparent; transition: all 0.2s; margin: 4px 0; position: relative; }
 .skeech-lobby-info { flex: 1; display: flex
-  
+
    ; flex-direction: column; gap: 2px; }
 .skeech-lobby-row:hover { background: rgba(255,255,255,0.1); }
 .skeech-lobby-row.selected { outline: 2px solid #5aa3ff; background: rgba(90,163,255,0.12); }
@@ -486,11 +496,11 @@ button {
 
 @keyframes slideIn { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: translateX(0); } }
 
-.skeech-lobby-action-btn { 
+.skeech-lobby-action-btn {
   font-size: 20px;
   cursor: pointer;
   border: none;
-  background: none; 
+  background: none;
 }
 
 /* Improved visual hierarchy */
@@ -865,7 +875,7 @@ button {
   left: 0;
   right: 0;
   display: flex;
-  height: 60px;  
+  height: 60px;
 }
 .skeech-lobby-actions { display: grid; grid-template-columns: 1fr 1fr; backdrop-filter: blur(5px); }
 
@@ -932,7 +942,7 @@ button {
 
 .skeech-btn-primary {
   background: linear-gradient(45deg,#A1A2A3, #70706F);
-  border: 1px solid #C0C0C0;  
+  border: 1px solid #C0C0C0;
 }
 .skeech-btn-primary:hover {
   box-shadow: 0 0 20px rgba(192, 192, 192, 0.6);
@@ -943,7 +953,7 @@ button {
 
 .skeech-lobby-row-actions { display: flex; gap: 6px; margin-left: auto; animation: slideIn 0.2s ease-out; }
 
-.profile-close-btn { 
+.profile-close-btn {
   width: auto;
   background: none;
   border: none;
@@ -963,18 +973,9 @@ button {
   background: rgba(255,255,255,.02);
 }
 
-@keyframes parallax-drift {
-  from {
-    background-position-y: 100%;
-  }
-  to {
-    background-position-y: calc(100% - 18px);
-  }
-}
-
 .player-card {
   display: flex; /* Enable flexbox */
-  flex-direction: column; /* Change to column for vertical layout */  
+  flex-direction: column; /* Change to column for vertical layout */
   min-height: 120px; /* Ensure consistent height for proper alignment */
   position: relative; /* Enable absolute positioning for stats */
   padding-bottom: 35px; /* Make room for stats at bottom */
@@ -1038,3 +1039,5 @@ button {
 .match-intro-start-btn.waiting .text {
   opacity: 0.8;
 }
+
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
