@@ -188,7 +188,6 @@ button {
   margin: 10px;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
   align-items: center;
   height: 300px;
   text-align: center;
@@ -212,7 +211,7 @@ button {
   height: 40px;
   border-radius: 50%;
   object-fit: cover;
-  margin-bottom: 15px;
+  margin-bottom: 8px;
 }
 
 .profile-image {
@@ -236,12 +235,18 @@ button {
   font-size: 16px;
   font-weight: bold;
   color: #fff;
+  max-height: 120px;
+  overflow: visible;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0px;
 }
 
 .player-card-stats {
     writing-mode: horizontal-tb;
     font-size: 12px;
     opacity: 0.8;
+    margin-top: auto;
 }
 
 .skeech-tracker-card {

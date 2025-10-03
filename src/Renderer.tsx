@@ -811,8 +811,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p1.wins || 0;
                 const losses = p1.losses || 0;
                 const ppr = p1.avgPPR || 0;
-                const rolls = p1.current_game_rolls || [];
-                const rollsFormatted = rolls.map((r, i) => (i > 0 && i % 4 === 0 ? '\n' + r : r)).join(', ');
+                // Keep roll data in user object for later use, but don't display
                 statsEl.innerHTML = `
                     <div class="stat">
                         <span class="stat-label">W-L</span>
@@ -821,10 +820,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     <div class="stat">
                         <span class="stat-label">PPR</span>
                         <span class="stat-value">${ppr.toFixed(2)}</span>
-                    </div>
-                    <div class="stat" style="font-size: 10px; white-space: pre-wrap;">
-                        <span class="stat-label">Rolls</span>
-                        <span class="stat-value">${rollsFormatted || 'none'}</span>
                     </div>
                 `;
             }
@@ -852,8 +847,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p2.wins || 0;
                 const losses = p2.losses || 0;
                 const ppr = p2.avgPPR || 0;
-                const rolls = p2.current_game_rolls || [];
-                const rollsFormatted = rolls.map((r, i) => (i > 0 && i % 4 === 0 ? '\n' + r : r)).join(', ');
+                // Keep roll data in user object for later use, but don't display
                 statsEl.innerHTML = `
                     <div class="stat">
                         <span class="stat-label">W-L</span>
@@ -862,10 +856,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                     <div class="stat">
                         <span class="stat-label">PPR</span>
                         <span class="stat-value">${ppr.toFixed(2)}</span>
-                    </div>
-                    <div class="stat" style="font-size: 10px; white-space: pre-wrap;">
-                        <span class="stat-label">Rolls</span>
-                        <span class="stat-value">${rollsFormatted || 'none'}</span>
                     </div>
                 `;
             }
