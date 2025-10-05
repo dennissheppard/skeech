@@ -1020,10 +1020,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Profile modal is now handled by ProfileManager
     // Context + loop
-    const ctx = this.canvas.getContext("2d", {
-      alpha: false,
-      desynchronized: true
-    });
+    const ctx = this.canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D not supported or context unavailable");
     this.ctx = ctx;
 
