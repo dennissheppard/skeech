@@ -6,7 +6,7 @@ import { IUser } from './IUser';
 import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
   RestartRequest, RestartResponse, RestartCancel, PlayerForfeit, ReadyForNext,
   RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync,
-  TurnAck, MatchFoundMessage, PlayerReady } from './MultiPlayerModel';
+  TurnAck, MatchFoundMessage, PlayerReady, PathChunk } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
 
 
@@ -38,6 +38,7 @@ export type LobbyHandlers = {
   onTurnAck?: (ack: TurnAck) => void;
   onReadyForNext?: (ready: ReadyForNext) => void;
   onStateSync?: (sync: StateSync) => void;
+  onPathChunk?: (chunk: PathChunk) => void;
   showMatchSearching?: (cancelSearch: () => void) => void;
   showAIPrompt?: () => void;
   onMatchFound?: (opponent: PresenceMeta, matchId: string) => void;
@@ -325,7 +326,7 @@ export class LobbyManager {
           this.handlers.onUserLeft?.(leftUser.userName);
         }
       }).on('broadcast', { event: 'room' }, ({ payload }) => {
-        const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync;
+        const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync | PathChunk;
         if (m.kind === 'start_round') {
         } else if (m.kind === 'roll_input') {
           this.handlers.onOpponentRoll?.(m);
@@ -337,6 +338,8 @@ export class LobbyManager {
           this.handlers.onReadyForNext?.(m);
         } else if (m.kind === 'state_sync') {
           this.handlers.onStateSync?.(m);
+        } else if (m.kind === 'path_chunk') {
+          this.handlers.onPathChunk?.(m);
         }
       }).subscribe(async status => {
         if (status === 'SUBSCRIBED') {
@@ -372,6 +375,7 @@ export class LobbyManager {
       sendTurnAck: (msg: TurnAck) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendReadyForNext: (msg: ReadyForNext) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendStateSync: (msg: StateSync) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
+      sendPathChunk: (msg: PathChunk) => room.send({ type: 'broadcast', event: 'room', payload: msg }),
       sendMatchMessage: (payload: any) => room.send({ type: 'broadcast', event: 'room', payload: payload }),
       close: async () => {
         console.log(`${logPrefix} Closing connection to match.`);

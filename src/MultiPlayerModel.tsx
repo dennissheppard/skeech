@@ -134,3 +134,28 @@ export type StateSync = {
   vel: { x: number; y: number };
   spin: number;
 };
+
+// Ball path recording for passive player smooth playback
+export type BallSnapshot = {
+  t: number;        // timestamp relative to roll start (seconds)
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  spin: number;
+};
+
+export type PathChunk = {
+  kind: 'path_chunk';
+  round: number;
+  ballIndex: number;
+  snapshots: BallSnapshot[];
+  isComplete: boolean;  // true if this is the final chunk (ball stopped)
+};
+
+// Configurable constants for path batching
+export const PATH_BATCH_CONFIG = {
+  INITIAL_DELAY: 1.0,      // seconds before first batch (configurable: try 1.0-2.0)
+  INTERVAL_SHRINK: 0.2,    // seconds to reduce each interval (configurable)
+  MIN_BUFFER: 0.2,         // minimum runway buffer in seconds
+};
