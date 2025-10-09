@@ -1054,11 +1054,7 @@ class Skeech {
             console.log('🔍 SENDING ROLLRESULT - phase:');//, this.phase, 'currentPlayer:', this.myRollResult.gameState?.currentPlayer);
             this.matchControls.sendRollResult(this.myRollResult);
           }
-        }
-
-        if (!this.isMultiplayer) {
-          this.renderer.showRoundSummary(ptsThisRound, this.round, remaining);
-        }
+        }        
       }
     } else { 
       this.myRollResult.gameState = this.getCurrentGameState();
@@ -1076,8 +1072,6 @@ class Skeech {
           } else {
             this.waitingForOpponentReady = true;
           }
-        } else {
-          this.setRollDeadline();
         }
       } else if (this.aiPlayer && !this.isMyTurn) {
         this.triggerAITurnIfNeeded();
@@ -1520,7 +1514,7 @@ class Skeech {
     this.aiPlayer.setMoveCallback((rollInput: RollInput) => {
       this.handleAIMove(rollInput);
     });
-    this.isMultiplayer = true;  // Use multiplayer logic but with AI
+    this.isMultiplayer = false;// true;  // Use multiplayer logic but with AI
     this.players = 2;
     this.player1 = this.currentUser;
     const aiInfo = this.aiPlayer.getPlayerInfo();

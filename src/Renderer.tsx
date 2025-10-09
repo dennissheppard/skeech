@@ -1239,13 +1239,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     });
   }
 
-  public showRoundSummary(ptsThisRound:number, round:number, toGo:number) {
-    const msg = ptsThisRound > 5
-      ? `Great round! You scored <strong>${ptsThisRound}</strong> in round ${round}. Only <strong>${toGo}</strong> to go!`
-      : `Nice try! You scored <strong>${ptsThisRound}</strong> in round ${round}. Only <strong>${toGo}</strong> to go!`;
-    this.showModal({ title: "Round complete", body: msg, button: "Continue" });
-  }
-
   public updateModalBody(newBody: string) {
     if (!this.modalOpen) return;
     const bodyEl = this.overlay.querySelector<HTMLDivElement>('#modalBody');
