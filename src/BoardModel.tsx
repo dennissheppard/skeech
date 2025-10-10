@@ -16,7 +16,7 @@ export class BoardModel {
   slabHeightRatio = 0.55;
 
   // Ball size as a fraction of play width (used by Skeech.resize)
-  ballRadiusFrac = 0.0325;
+  ballRadiusFrac = 0.04;
 
   // Chevrons + holes live here
   chevrons = {
