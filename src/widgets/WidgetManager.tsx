@@ -71,6 +71,12 @@ export class WidgetManager {
         }
     }
 
+    public updateSpeed(speed: number) {
+        if (this.widgetContainer.currentWidgetContent && (this.widgetContainer.currentWidgetContent as any).updateSpeed) {
+            (this.widgetContainer.currentWidgetContent as any).updateSpeed(speed);
+        }
+    }
+
     private showTriggeredWidget(widgetId: string, duration: number, gameState: WidgetGameState) {
         // Clear any existing trigger timeout
         if (this.activeTriggerTimeoutId) {

@@ -6,6 +6,7 @@ export class WidgetContainer {
     public element: HTMLElement;
     private titleElement: HTMLElement;
     private contentElement: HTMLElement;
+    public currentWidgetContent: HTMLElement | null = null;
 
     constructor() {
         this.element = document.createElement('div');
@@ -31,9 +32,13 @@ export class WidgetContainer {
         const widgetContent = widgetConfig.component(data || gameState);
         this.contentElement.innerHTML = ''; // Clear previous content
         this.contentElement.appendChild(widgetContent);
+        this.currentWidgetContent = widgetContent;
     }
 
     public show() {
+        this.element.style.display = 'block';
+        // Trigger reflow to ensure the display change is applied before adding the class
+        void this.element.offsetWidth;
         this.element.classList.remove('fade-out');
         this.element.classList.add('fade-in');
     }
@@ -43,7 +48,10 @@ export class WidgetContainer {
             this.element.classList.remove('fade-in');
             this.element.classList.add('fade-out');
             // Match the transition duration in Widgets.css
-            setTimeout(resolve, 500);
+            setTimeout(() => {
+                this.element.style.display = 'none';
+                resolve();
+            }, 500);
         });
     }
 }

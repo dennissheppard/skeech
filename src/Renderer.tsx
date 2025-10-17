@@ -1124,6 +1124,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
+  public updateSpeedWidgets(speed: number) {
+    this.leftWidgetManager?.updateSpeed(speed);
+    this.rightWidgetManager?.updateSpeed(speed);
+  }
+
   updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1?: IUser | null, p2?: IUser | null, playerCount?: number) {
     // Update board lighting based on skeech status
     this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
@@ -1167,6 +1172,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         };
         this.leftWidgetManager?.updateState(widgetGameState);
         this.rightWidgetManager?.updateState(widgetGameState);
+
+        const speed = this.ball.rolling ? len(this.ball.vel) : 0;
+        this.leftWidgetManager?.updateSpeed(speed);
+        this.rightWidgetManager?.updateSpeed(speed);
     }
 
     // Update abacus scores

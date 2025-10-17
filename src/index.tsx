@@ -108,6 +108,23 @@ class Skeech {
 
   raf = 0;
 
+  // Test mode
+  testMode = false;
+  testStats = {
+    totalRolls: 0,
+    apollo13Count: 0,
+    rollsWithMoreThan025Orbit: 0,
+    rollsWithMoreThan025OrbitThatSank: 0,
+    rollsWithMoreThan025OrbitThatEscaped: 0,
+    rollsWithMoreThan1Orbit: 0,
+    rollsWithMoreThan1OrbitThatSank: 0,
+    rollsWithMoreThan1OrbitThatEscaped: 0,
+    railroadCount: 0,
+    lastOrbitFrames: 0,
+    maxOrbitFrames: 0,
+  };
+
+
   // Roll timer (10s to initiate a roll)
   rollTimeoutMs = 10000;
   rollDeadline = 0;
@@ -255,6 +272,44 @@ class Skeech {
     localStorage.setItem('lastSeenTime', new Date().toISOString());
     this.renderer.updatePlayerCards(this.currentUser);
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players);
+
+    // Test mode keyboard shortcut (z)
+    window.addEventListener('keydown', (e) => {
+      if (e.key.toLowerCase() === 'z') {
+        this.testMode = !this.testMode;
+        if (this.testMode) {
+          console.log('🧪 TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
+          console.log('📊 Tracking rimming stats...');
+          this.testStats = {
+            totalRolls: 0,
+            apollo13Count: 0,
+            rollsWithMoreThan025Orbit: 0,
+            rollsWithMoreThan025OrbitThatSank: 0,
+            rollsWithMoreThan025OrbitThatEscaped: 0,
+            rollsWithMoreThan1Orbit: 0,
+            rollsWithMoreThan1OrbitThatSank: 0,
+            rollsWithMoreThan1OrbitThatEscaped: 0,
+            railroadCount: 0,
+            lastOrbitFrames: -1,
+            maxOrbitFrames: 0
+          };
+          // Kick off the first ball immediately
+          setTimeout(() => this.autoRollTestBall(), 100);
+        } else {
+          console.log('🧪 TEST MODE DISABLED');
+          console.log(`📊 Final Stats:`);
+          console.log(`   Total rolls: ${this.testStats.totalRolls}`);
+          console.log(`   Rolls with >0.25 orbit: ${this.testStats.rollsWithMoreThan025Orbit} (${((this.testStats.rollsWithMoreThan025Orbit / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
+          console.log(`   ↳ Sank: ${this.testStats.rollsWithMoreThan025OrbitThatSank}`);
+          console.log(`   ↳ Escaped: ${this.testStats.rollsWithMoreThan025OrbitThatEscaped}`);
+          console.log(`   Rolls with >1 orbit: ${this.testStats.rollsWithMoreThan1Orbit} (${((this.testStats.rollsWithMoreThan1Orbit / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
+          console.log(`   ↳ Sank: ${this.testStats.rollsWithMoreThan1OrbitThatSank}`);
+          console.log(`   ↳ Escaped: ${this.testStats.rollsWithMoreThan1OrbitThatEscaped}`);
+          console.log(`   Apollo 13s: ${this.testStats.apollo13Count} (${((this.testStats.apollo13Count / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
+          console.log(`   Railroads: ${this.testStats.railroadCount}`);
+        }
+      }
+    });
   }
 
   async handleForfeitRequest(gameId: string, isMyTurn: boolean, updatedAt: string) {
@@ -504,6 +559,8 @@ class Skeech {
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {
       onDitch: () => {
+        this.trackTestRollStats();
+        this.physics.logBypassesForCompletedRoll();
         this.consecutiveDitches++;
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
@@ -518,6 +575,8 @@ class Skeech {
         this.nextBall('ditch');
       },
       onStopped: () => {
+        this.trackTestRollStats();
+        this.physics.logBypassesForCompletedRoll();
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
 
@@ -531,6 +590,7 @@ class Skeech {
         this.nextBall('stop');
       },
       onSink: (_cx,_cy,_r, pts) => {
+        this.trackTestRollStats();
         this.consecutiveDitches = 0;
         this.myRollResult.result = "hole";
         if(this.myRollResult.result === "hole") {
@@ -606,14 +666,10 @@ class Skeech {
   }
 
   startSinkHandledByPhysics(pts:number) {
-    console.log('as this ball is about to sink, a reminder of the ballcount: ', this.ballsLeft);
-    console.log('[startSinkHandledByPhysics] pts:', pts);
     const previousPhase = this.phase;
     if (pts > 0) {
-      console.log('[startSinkHandledByPhysics] SCORED - calling onScore');
       this.onScore(pts);
     } else {
-      console.log('[startSinkHandledByPhysics] DITCH - calling trackRoll');
       this.trackRoll(pts); // Track ditch (0 pts) for PPR calculation
       this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
       this.turnHasFailed = true;
@@ -627,7 +683,6 @@ class Skeech {
   }
 
   private trackRoll(pts: number) {
-    console.log('[trackRoll] pts:', pts, 'currentPlayer:', this.currentPlayer);
     this.lastRollPts = pts; // Store for syncing to opponent
 
     let playerToUpdate: IUser | null = null;
@@ -637,20 +692,20 @@ class Skeech {
       playerToUpdate = this.currentUser;
     }
 
-    console.log('[trackRoll] playerToUpdate:', playerToUpdate?.userName, 'id:', playerToUpdate?.id);
     if (playerToUpdate && playerToUpdate.id !== 'ai_robo_roller') {
       if (!playerToUpdate.current_game_rolls) {
         playerToUpdate.current_game_rolls = [];
       }
-      console.log('[trackRoll] BEFORE push, current_game_rolls:', playerToUpdate.current_game_rolls);
       playerToUpdate.current_game_rolls.push(pts);
-      console.log('[trackRoll] AFTER push, current_game_rolls:', playerToUpdate.current_game_rolls);
       recalcAverages(playerToUpdate);
       this.renderer.updatePlayerCards(this.player1, this.player2);
     }
   }
 
   onScore(pts: number) {
+    if (this.testMode) {
+      return;
+    }
     if (this.phase === 'sudden_death') {
       this.suddenDeathScores[this.currentPlayer] += pts;
       // Check for immediate walk-off win in sudden death (Player B only)
@@ -987,6 +1042,10 @@ class Skeech {
   }
 
   nextBall(result: RollResult['result'] = 'timeout') {
+    if (this.testMode) {
+      setTimeout(() => this.autoRollTestBall(), 100);
+      return;
+    }
     // Early exit if game is over - don't process anything
     if (this.phase === 'over') {
       console.log('[nextBall] Game is over, ignoring nextBall call');
@@ -1472,7 +1531,10 @@ class Skeech {
     const velW = {
       x: (vx * this.physics.speedScale) * (playW.w / playPx.w),
       y: (vy * this.physics.speedScale) * (playW.w / playPx.w), // use width scale consistently
-    };    
+    };
+    const totalSpeed = Math.hypot(velW.x, velW.y);
+    console.log(`Initial speed: ${totalSpeed}`);
+    this.renderer.updateSpeedWidgets(totalSpeed);    
     messageManager.reserveMessageSlot('velocity', velW.y);
     this.ball.pos = startW;
     this.ball.vel = velW;
@@ -1555,6 +1617,7 @@ class Skeech {
     }, 2000);
   }  
   //Handle AI move by applying the RollInput to the game state. Uses the same velocity conversion logic as human input
+  
   private handleAIMove(rollInput: RollInput) {    
     this.physics.tiltX = rollInput.tiltX;    
     const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
@@ -1568,6 +1631,11 @@ class Skeech {
     this.ball.spin = rollInput.spin;
     this.ball.rolling = true;
     this.rollDeadline = 0;
+    
+    // Update speed widget for AI rolls
+    const totalSpeed = Math.hypot(velW.x, velW.y);
+    console.log(`AI Initial speed: ${totalSpeed}`);
+    this.renderer.updateSpeedWidgets(totalSpeed);
   }
 
   async resetGame() {
@@ -1748,6 +1816,10 @@ class Skeech {
     if (this.physics.sink.active) {
       this.physics.sink.active = false;
     }
+    // Clear bypass tracking for new roll
+    this.physics.bypassTracking.clear();
+    this.physics.lastBallPos = null;
+
     // RESTORE LOGICAL WORLD for multiplayer determinism
     const { play:WP } = this.world.worldRects();
     // Ball size as fraction of world play width for consistency
@@ -2187,11 +2259,10 @@ class Skeech {
             result: 'timeout',  // Dummy result, just for state sync
             gameState
           };
-          console.log('[handleReadyForNext] Notifying opponent of turn transition - currentPlayer now:', transitionNotification.gameState.currentPlayer, 'lastRollPts:', gameState.lastRollPts);
           this.matchControls.sendRollResult(transitionNotification);
         }
 
-        console.log('[handleReadyForNext] Turn transition complete, now opponent\'s turn');
+        
       }
 
       if (this.waitingForOpponentReady) {
@@ -2448,6 +2519,87 @@ class Skeech {
       this.ball.vel.y = lerp(prevSnapshot.vy, nextSnapshot.vy, t);
       this.ball.spin = lerp(prevSnapshot.spin, nextSnapshot.spin, t);
 
+    }
+  }
+
+  
+  
+private autoRollTestBall() {
+  if (!this.testMode) return;
+
+  this.testStats.totalRolls++;
+
+  // Reset ball position
+  this.resetBall();
+
+  // Generate straighter, faster balls (higher speed range where bypasses occur)
+  const speed = 415 + Math.random() * 150; // 415-565 px/s
+
+  // Slightly wider lateral velocity range
+  const vx = -15;// (Math.random() - 0.5) * 40; // -20 to +20 px/s
+  const vy = -Math.sqrt(Math.max(0, speed * speed - vx * vx));
+
+  this.ball.vel = { x: vx, y: vy };
+  this.ball.spin = 0;// (Math.random() - 0.5) * 0.2; // ±0.1 spin
+  this.ball.rolling = true;
+
+  // Update speed widget for test rolls
+  const totalSpeed = Math.hypot(this.ball.vel.x, this.ball.vel.y);
+  console.log(`Test roll speed: ${totalSpeed.toFixed(0)} px/s, vx: ${vx.toFixed(0)}, vy: ${vy.toFixed(0)}, spin: ${this.ball.spin.toFixed(2)}`);
+  this.renderer.updateSpeedWidgets(totalSpeed);
+
+  // Log every 50 rolls
+  if (this.testStats.totalRolls % 50 === 0) {
+    console.log(`📊 Test Progress: ${this.testStats.totalRolls} rolls, ${this.testStats.apollo13Count} Apollo 13s so far`);
+  }
+}
+
+  // Test mode: Track rimming stats for this roll
+  private trackTestRollStats() {
+    if (!this.testMode) return;
+
+    const orbitCount = this.physics.maxOrbitsThisRoll;
+
+    // Track Apollo 13: 0.75-1 orbit AND sinking into different hole
+    if (orbitCount >= 0.75 && orbitCount <= 1.0) {
+      const isDifferentHole = this.physics.rimmingHoleCenter && this.physics.finalSinkHoleCenter &&
+        (this.physics.rimmingHoleCenter.cx !== this.physics.finalSinkHoleCenter.cx ||
+         this.physics.rimmingHoleCenter.cy !== this.physics.finalSinkHoleCenter.cy);
+
+      if (isDifferentHole) {
+        this.testStats.apollo13Count++;
+      }
+    }
+
+    // Track rolls with >0.25 orbit
+    if (orbitCount > 0.25) {
+      this.testStats.rollsWithMoreThan025Orbit++;
+
+      // If ball had orbits and didn't sink, it must have escaped
+      if (this.physics.didSink || this.physics.finalSinkHoleCenter) {
+        this.testStats.rollsWithMoreThan025OrbitThatSank++;
+      } else {
+        // Ball rimmed but didn't sink = escaped
+        this.testStats.rollsWithMoreThan025OrbitThatEscaped++;
+      }
+    }
+
+    // Track rolls with >1 orbit
+    if (orbitCount > 1.0) {
+      this.testStats.rollsWithMoreThan1Orbit++;
+
+      // If ball had orbits and didn't sink, it must have escaped
+      if (this.physics.didSink || this.physics.finalSinkHoleCenter) {
+        this.testStats.rollsWithMoreThan1OrbitThatSank++;
+      } else {
+        // Ball rimmed but didn't sink = escaped
+        this.testStats.rollsWithMoreThan1OrbitThatEscaped++;
+      }
+    }
+
+    // Track railroads
+    if (this.physics.wasRailroad) {
+      this.testStats.railroadCount++;
     }
   }
 

@@ -199,3 +199,183 @@ PATH_BATCH_CONFIG = {
 ### Known Trade-offs
 - **1-second delay**: Passive player sees ball start ~1 second after active player (can reduce to 0.5s via `INITIAL_DELAY`)
 - **Rim hugging visuals**: Path playback doesn't trigger rim interaction visuals (ball follows correct path but may not look like it's "hugging" rim). Not yet observed as an issue in practice.
+
+## Physics Tuning: Apollo 13 Orbits & Rimming Behavior (October 16, 2025 - ACTIVE WORK)
+
+### Goal: Realistic Hole Rim Physics
+Improve skeeball physics from B- to A- quality by implementing realistic ball-rim interaction. The game models a flat wooden board with steel marble and holes (not raised rims like arcade skeeball).
+
+### CURRENT STATUS (October 16, 2025 - Escape Probability System)
+
+**Problem**: Rimming physics works (balls orbit smoothly), but all rimming balls sink - 0% escape after 1500+ test rolls.
+
+**Root Cause**: Velocity-based escape (radial velocity threshold) doesn't work. Testing showed `v_r` never exceeds 47 px/s even at 200+ px/s total speed. The physics that enables smooth orbiting (velocity redirection, friction, inward pull) prevents radial velocity accumulation needed for escape.
+
+**Current Approach - PROBABILISTIC ESCAPE**:
+- Abandoned velocity-threshold escape in favor of **random escape checks** every 15 frames during rimming
+- Escape probability formula: `escapeChance = (speedFactor * 0.3 + orbitFactor * 0.7) * 0.25`
+  - Fast balls (200+ px/s) = higher escape chance
+  - More orbits (3+) = higher escape chance
+  - Max 25% escape chance per check
+- When escape rolls true: Ball gets 80 px/s outward velocity boost and breaks free
+- `rimmingResolved` flag prevents escaped balls from later sinking into other holes
+
+**What's Working**:
+- ✅ Balls rim smoothly with natural orbital motion
+- ✅ Probabilistic sink working well (balls sink after varying orbit counts)
+- ✅ Escape logs appear in console (e.g., `💨 ESCAPE: 2.57 orbits (168 px/s, 0.21 chance)`)
+- ✅ Visual escape behavior looks correct (ball breaks free with boosted velocity)
+
+**What's Broken**:
+- ❌ **CRITICAL BUG**: Escape stats always show 0 despite escape logs appearing
+- ❌ Debug needed: `trackTestRollStats()` shows all escaped balls have `finalSinkHoleCenter` set
+- ❌ Hypothesis: Escaped balls are somehow still triggering sink capture after escape boost
+
+**Next Steps** (URGENT - end of context):
+1. Run test mode with debug logging enabled (line 1096 in index.tsx)
+2. Check if `rimmingResolved` flag is preventing post-escape sinks
+3. Verify `finalSinkHoleCenter` is null for escaped balls
+4. Fix stat tracking bug - escapes ARE happening but not being counted
+
+### Key Physics Behaviors Implemented
+
+#### 1. Back-Edge Lip Pop
+**Real-life behavior**: Fast balls that enter holes and hit the back edge "pop up" (visual effect simulated by growing/shrinking ball size) rather than bouncing backward in 2D.
+
+**Implementation** (PhysicsEngine.tsx:355-370):
+- Triggers when ball is deep inside hole (`d < holeR * 0.55`) and exiting fast (`speed > dropSpeed * 1.3`)
+- Ball "bounces" with animation showing vertical pop (grows 60% larger at peak)
+- Lands with ~10% energy retained + random scatter
+- Ball continues moving during bounce animation (not frozen)
+- Cooldown prevents rapid repeated pops
+
+#### 2. Rimming Physics (COLLISION-BASED MODEL - October 14, 2025)
+
+**Real-life behavior**: Ball drops into hole depression, continues with forward momentum. IF trajectory takes it to the rim edge, ball makes physical contact with the curved wall and is redirected into circular motion.
+
+**Current Implementation** (PhysicsEngine.tsx:217-248):
+```typescript
+// Rim contact detection
+const rimRadius = holeR * 0.90;  // Where rim edge is located
+const distanceFromRim = Math.abs(d - rimRadius);
+const inContactWithRim = distanceFromRim < holeR * 0.08;  // Tight tolerance
+const hasOrbitalVelocity = Math.abs(v_t) > 50;  // Need tangential speed
+
+if (inContactWithRim && hasOrbitalVelocity) {
+  // Normal force: keeps ball on circular path
+  const correctionFactor = 0.3;  // Pull ball back to rim radius
+  const radiusError = d - rimRadius;
+  let newRadial = v_r - radiusError * correctionFactor / dt;
+
+  // Friction: slows tangential velocity
+  const tangentialFriction = 1 - (this.rimFriction * dt);  // rimFriction = 0.3
+  const newTangential = v_t * tangentialFriction;
+
+  // Reconstruct velocity
+  b.vel.x = urx * newRadial + utx * newTangential;
+  b.vel.y = ury * newRadial + uty * newTangential;
+}
+```
+
+**Known Issues**:
+- Contact forces are too weak - balls skip over rim instead of redirecting
+- Need stronger normal force to maintain circular motion
+- May need velocity-dependent force scaling (faster = stronger redirect)
+
+**Physics Parameters**:
+- `rimRadius = holeR * 0.90` - where rim edge is located
+- `contactThreshold = holeR * 0.08` - how close to count as "in contact"
+- `hasOrbitalVelocity = Math.abs(v_t) > 50` - minimum tangential speed
+- `rimFriction = 0.3` - friction coefficient during contact
+- `correctionFactor = 0.3` - how strongly to enforce rim radius (TOO LOW)
+
+#### 3. Apollo 13 Detection
+**Definition**: Full orbit around a hole (≥270° cumulative rotation), named after Apollo 13's lunar trajectory.
+
+**Tracking approach** (PhysicsEngine.tsx:234-310):
+- **Cumulative rotation**: Frame-to-frame angle deltas accumulated (not start-to-end position change)
+- **Gap detection**: Resets cumulative rotation if ball leaves rim zone for 2+ frames
+- **Global frame counter**: Distinguishes continuous rimming from escape-and-reenter
+- **Detection criteria**: 270° rotation + 30+ consecutive rimming frames
+
+**Why cumulative rotation?**
+- Position angle can change 150° with minimal actual curve (ball going nearly straight)
+- Frame-to-frame deltas accurately measure arc traveled around hole
+- Allows fast orbits (20-30° per frame) without false resets
+
+### Test Mode Infrastructure
+**Keyboard shortcut**: Press `Z` to toggle automated ball rolling for physics testing
+
+**Features** (index.tsx:262-276, 1022-1066):
+- Auto-rolls balls continuously with realistic human velocity distributions:
+  - 5% very light (180-250 px/s)
+  - 10% light (250-350 px/s)
+  - 65% average (350-550 px/s) - main range
+  - 15% hard (550-630 px/s)
+  - 5% very hard (630-880 px/s)
+- Minimal spin (±0.05) - human players can't add much spin via swipe
+- Tracks Apollo 13 count, total rolls, max orbit frames
+- Logs progress every 50 rolls
+
+### Current Physics Parameters (Collision-Based - October 14, 2025 Evening)
+
+**COLLISION-BASED MODEL** - completely rewritten from force-field approach:
+
+```typescript
+// Rim behavior (PhysicsEngine.tsx)
+rimInnerFrac       = 0.30;  // Inner capture radius
+rimOuterFrac       = 1.2;   // Outer zone for detection
+rimFriction        = 0.3;   // Friction coefficient for rim contact
+rimStraightCos     = 0.94;  // cos(20°) - straight-in threshold (relaxed from 0.989)
+rimOrbitMinSpeed   = 30;    // Min speed to orbit
+
+// Rim collision detection (PhysicsEngine.tsx:217-248)
+rimRadius = holeR * 0.90;           // Where rim edge is physically located
+contactThreshold = holeR * 0.08;     // Distance tolerance for "in contact"
+hasOrbitalVelocity = |v_t| > 50;    // Minimum tangential speed to rim
+
+// Contact forces (THESE ARE TOO WEAK - NEED ADJUSTMENT)
+correctionFactor = 0.3;              // Pull to rim radius (try 5.0-10.0)
+tangentialFriction = 1 - (0.3 * dt); // ~5% loss per second
+
+// Capture during rimming
+veryClose: d < holeR * 0.60
+slowEnough: speed < dropSpeed * 0.3
+minFrames: 90  // ~1.5 seconds before capture eligible
+```
+
+**Critical Issue**: `correctionFactor = 0.3` is WAY too low. Balls reach rim but don't get pulled into circular motion strongly enough. Need value more like 5.0-10.0 to create proper orbital redirection.
+
+### Common Physics Bugs & Solutions
+
+**Bug**: Balls orbit but always escape (0 sinks from rimming)
+- **Cause**: Friction too low, balls maintain speed and fly off tangentially
+- **Fix**: Increase `rimFriction` + add capture-during-rimming logic
+
+**Bug**: Balls can't complete full orbits - always fly off after partial arc (RESOLVED via rewrite)
+- **Old Cause**: Friction too HIGH (0.015 at 60fps = ~40% speed loss over 30 frames), centripetal force too strong (0.45)
+- **Fix**: Complete rewrite to collision-based physics instead of force-field model
+
+**Bug**: Balls skip over rim without curving (CURRENT ISSUE - October 14, 2025)
+- **Cause**: Contact forces too weak when ball hits rim edge
+- **Symptoms**: Ball reaches rim (`inContactWithRim = true`), but `correctionFactor = 0.3` doesn't redirect strongly enough
+- **Fix**: Increase `correctionFactor` from 0.3 to 5.0-10.0 for stronger orbital redirection
+- **Context**: Physics model is now CORRECT (collision vs force-field), just needs stronger forces
+
+**Bug**: False Apollo 13 detections (claims 270° rotation on 90° visual turn)
+- **Cause**: Measuring position angle change instead of arc traveled
+- **Fix**: Cumulative frame-to-frame deltas + gap detection
+
+**Bug**: Apollo 13 count >> total rolls (e.g., 338 detections from 216 rolls)
+- **Cause**: Counting detection flag every frame instead of once per orbit
+- **Fix**: Edge-triggered detection using `lastOrbitFrames === -1` sentinel
+
+**Bug**: Ball "rims" but cumulative rotation resets unexpectedly
+- **Cause**: Ball briefly leaves rim zone (gap), treated as separate orbit
+- **Fix**: Track `globalFrameCount` to detect multi-frame gaps vs single-frame noise
+
+### Philosophy: Prove It Works, Then Dial Back
+1. **Start extreme**: Make Apollo 13s happen frequently (4-5%) with exaggerated physics
+2. **Verify visually**: Watch balls complete full visible orbits that match detection
+3. **Tune conservatively**: Gradually reduce parameters to realistic 0.5-2% Apollo 13 rate
+4. **Balance goals**: Some rims should sink (realistic), some escape (also realistic)

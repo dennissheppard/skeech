@@ -3,6 +3,7 @@
 import { SpecialMessageWidget } from "./SpecialMessageWidget";
 import { JokeWidget } from "./JokeWidget";
 import { UserStatsWidget } from "./UserStatsWidget";
+import { SpeedGunWidget } from "./SpeedGunWidget";
 
 /**
  * Represents the current state of the game, passed to widget predicates.
@@ -72,6 +73,10 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
         component: SpecialMessageWidget,
         title: "Pro Tip",
     },
+    speedGun: {
+        component: SpeedGunWidget,
+        title: "Ball Speed",
+    },
 };
 
 
@@ -80,9 +85,9 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
 
 export const sidePanelConfig = {
     leftPanel: {
-        timedWidgets: ['userStats', 'jokes'],
-        timedDuration: 10000, // 10 seconds
-        defaultWidget: 'userStats',
+        timedWidgets: ['speedGun'],
+        timedDuration: 99999999, // Effectively disable rotation
+        defaultWidget: 'speedGun',
         triggeredWidgets: [
             {
                 widgetId: 'specialMessage',
