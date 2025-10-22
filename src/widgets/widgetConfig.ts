@@ -4,6 +4,7 @@ import { SpecialMessageWidget } from "./SpecialMessageWidget";
 import { JokeWidget } from "./JokeWidget";
 import { UserStatsWidget } from "./UserStatsWidget";
 import { SpeedGunWidget } from "./SpeedGunWidget";
+import { TestControlsWidget } from "./TestControlsWidget";
 
 /**
  * Represents the current state of the game, passed to widget predicates.
@@ -14,6 +15,7 @@ export interface WidgetGameState {
     turnHits: number[]; // Points scored in the current turn
     scores: number[];
     currentPlayerId: string;
+    testMode?: boolean; // Add test mode flag
     // Add other relevant game state properties here
 }
 
@@ -56,6 +58,8 @@ export interface PanelConfig {
     defaultWidget: string;
     /** Widgets that are shown based on specific game state conditions. */
     triggeredWidgets?: TriggeredWidget[];
+    /** Optional predicate to determine if the entire panel should be visible */
+    panelPredicate?: WidgetPredicate;
 }
 
 // --- Widget Registry ---
@@ -77,6 +81,33 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
         component: SpeedGunWidget,
         title: "Ball Speed",
     },
+    testControls: {
+        component: (data) => TestControlsWidget({
+            speed: data?.speed ?? 455,
+            vx: data?.vx ?? 0,
+            vy: data?.vy ?? -455,
+            spin: data?.spin ?? 0,
+            tiltX: data?.tiltX ?? 0,
+            onUpdate: data?.onUpdate,
+        }),
+        title: "Test Controls",
+        fetchData: async (gameState) => {
+            // Get test params from window global
+            const app = (window as any).skeechApp;
+            return {
+                speed: app?.testParams?.speed ?? 455,
+                vx: app?.testParams?.vx ?? 0,
+                vy: app?.testParams?.vy ?? -455,
+                spin: app?.testParams?.spin ?? 0,
+                tiltX: app?.testParams?.tiltX ?? 0,
+                onUpdate: (params: any) => {
+                    if (app && app.testParams) {
+                        app.testParams = params;
+                    }
+                },
+            };
+        },
+    },
 };
 
 
@@ -86,21 +117,18 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
 export const sidePanelConfig = {
     leftPanel: {
         timedWidgets: ['speedGun'],
-        timedDuration: 99999999, // Effectively disable rotation
+        timedDuration: 99999999,
         defaultWidget: 'speedGun',
-        triggeredWidgets: [
-            {
-                widgetId: 'specialMessage',
-                // Example predicate: show on the 3rd round, 2nd roll
-                predicate: (gameState) => gameState.round === 3 && gameState.roll === 2,
-                duration: 5000, // Show for 5 seconds
-                priority: 10,
-            },
-        ],
+        triggeredWidgets: [],
+        // Only show this panel in test mode
+        panelPredicate: (gameState) => gameState.testMode === true,
     } as PanelConfig,
     rightPanel: {
-        timedWidgets: ['jokes'],
-        timedDuration: 15000, // 15 seconds
-        defaultWidget: 'jokes',
+        timedWidgets: ['testControls'],
+        timedDuration: 99999999,
+        defaultWidget: 'testControls',
+        triggeredWidgets: [],
+        // Only show this panel in test mode
+        panelPredicate: (gameState) => gameState.testMode === true,
     } as PanelConfig,
 };

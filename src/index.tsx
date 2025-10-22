@@ -110,6 +110,14 @@ class Skeech {
 
   // Test mode
   testMode = false;
+  testBaseTilt = 0;  // Randomized tilt for this test session
+  testParams = {
+    speed: 455,
+    vx: 0,
+    vy: -455,
+    spin: 0,
+    tiltX: 0,  // Offset to add to randomized tilt
+  };
   testStats = {
     totalRolls: 0,
     apollo13Count: 0,
@@ -134,7 +142,7 @@ class Skeech {
   world = new WorldSpace();
   renderer = new Renderer(this.board, this.world, this.players, this.ballsLeft, this.currentUser, this.ball, this.round);
   physics = new PhysicsEngine(this.board, this.ball, this.world);
-  loginManager = new LoginManager(this.currentUser, this.repo);  
+  loginManager = new LoginManager(this.currentUser, this.repo);
   lobbyManager = new LobbyManager(this.repo);
   lobbyController!: LobbyController;
   gameStateManager = new GameStateManager(sb);
@@ -166,6 +174,7 @@ class Skeech {
       forgetUserLocal: () => this.handleForgetUser(),
         lobbySolo: async () => {
         this.renderer.isAIGame = true;
+        (this.renderer as any).testMode = false; // Ensure test mode is off for AI Challenge
         this.renderer.hideLobby();
         this.lobbyController?.hide();
         await this.startAIChallenge(); // Start an AI challenge game
@@ -254,7 +263,10 @@ class Skeech {
       onReadyForNext: (ready: ReadyForNext) => this.handleReadyForNext(ready),
       onUserLeft: (userName: string) => {    /* don't care? */  }
     });
-    
+
+    // Initialize testMode to false on renderer
+    (this.renderer as any).testMode = false;
+
     this.currentUser = await this.loginManager.initLoginFlow();
     if(!this.currentUser) return;    
     this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
@@ -273,13 +285,23 @@ class Skeech {
     this.renderer.updatePlayerCards(this.currentUser);
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players);
 
+    // Expose app instance globally for widgets
+    (window as any).skeechApp = this;
+
     // Test mode keyboard shortcut (z)
     window.addEventListener('keydown', (e) => {
       if (e.key.toLowerCase() === 'z') {
         this.testMode = !this.testMode;
+        (this.renderer as any).testMode = this.testMode; // Pass to renderer for widgets
+
+        // Force HUD update to refresh widget visibility immediately
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players);
+
         if (this.testMode) {
           console.log('🧪 TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
-          console.log('📊 Tracking rimming stats...');
+          // Randomize tilt once when entering test mode
+          this.physics.jitterTilt();
+          this.testBaseTilt = this.physics.tiltX;  // Store the randomized base tilt
           this.testStats = {
             totalRolls: 0,
             apollo13Count: 0,
@@ -295,18 +317,6 @@ class Skeech {
           };
           // Kick off the first ball immediately
           setTimeout(() => this.autoRollTestBall(), 100);
-        } else {
-          console.log('🧪 TEST MODE DISABLED');
-          console.log(`📊 Final Stats:`);
-          console.log(`   Total rolls: ${this.testStats.totalRolls}`);
-          console.log(`   Rolls with >0.25 orbit: ${this.testStats.rollsWithMoreThan025Orbit} (${((this.testStats.rollsWithMoreThan025Orbit / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
-          console.log(`   ↳ Sank: ${this.testStats.rollsWithMoreThan025OrbitThatSank}`);
-          console.log(`   ↳ Escaped: ${this.testStats.rollsWithMoreThan025OrbitThatEscaped}`);
-          console.log(`   Rolls with >1 orbit: ${this.testStats.rollsWithMoreThan1Orbit} (${((this.testStats.rollsWithMoreThan1Orbit / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
-          console.log(`   ↳ Sank: ${this.testStats.rollsWithMoreThan1OrbitThatSank}`);
-          console.log(`   ↳ Escaped: ${this.testStats.rollsWithMoreThan1OrbitThatEscaped}`);
-          console.log(`   Apollo 13s: ${this.testStats.apollo13Count} (${((this.testStats.apollo13Count / Math.max(this.testStats.totalRolls, 1)) * 100).toFixed(2)}%)`);
-          console.log(`   Railroads: ${this.testStats.railroadCount}`);
         }
       }
     });
@@ -339,6 +349,7 @@ class Skeech {
   //this is a handler from the lobby manager. this will get called when something happens in the lobby that initiates a match
   async matchStart(matchId: string, player1Info: { userId: string, userName: string }, player2Info: { userId: string, userName: string }) {
     this.renderer.isAIGame = false;
+    (this.renderer as any).testMode = false; // Ensure test mode is off for multiplayer
     this.renderer.hideOverlay();
     this.renderer.hideLobby();
     this.lobbyController?.hide();
@@ -405,6 +416,7 @@ class Skeech {
   // this is called when resuming a previously saved game
   async loadGame(gameId: string) {
     this.renderer.isAIGame = false;
+    (this.renderer as any).testMode = false; // Ensure test mode is off when loading game
     this.renderer.hideLobby();
     this.lobbyController?.hide();
     const gameToLoad = await this.repo.getUnfinishedGameById(gameId);
@@ -2532,26 +2544,22 @@ private autoRollTestBall() {
   // Reset ball position
   this.resetBall();
 
-  // Generate straighter, faster balls (higher speed range where bypasses occur)
-  const speed = 415 + Math.random() * 150; // 415-565 px/s
-
-  // Slightly wider lateral velocity range
-  const vx = -15;// (Math.random() - 0.5) * 40; // -20 to +20 px/s
-  const vy = -Math.sqrt(Math.max(0, speed * speed - vx * vx));
+  // Use test parameters from the UI controls
+  const vx = this.testParams.vx;
+  const vy = this.testParams.vy;
+  const spin = this.testParams.spin;
+  const tiltOffset = this.testParams.tiltX;
 
   this.ball.vel = { x: vx, y: vy };
-  this.ball.spin = 0;// (Math.random() - 0.5) * 0.2; // ±0.1 spin
+  this.ball.spin = spin;
   this.ball.rolling = true;
+
+  // Use consistent tilt: base tilt (randomized when entering test mode) + slider offset
+  this.physics.tiltX = this.testBaseTilt + tiltOffset;
 
   // Update speed widget for test rolls
   const totalSpeed = Math.hypot(this.ball.vel.x, this.ball.vel.y);
-  console.log(`Test roll speed: ${totalSpeed.toFixed(0)} px/s, vx: ${vx.toFixed(0)}, vy: ${vy.toFixed(0)}, spin: ${this.ball.spin.toFixed(2)}`);
   this.renderer.updateSpeedWidgets(totalSpeed);
-
-  // Log every 50 rolls
-  if (this.testStats.totalRolls % 50 === 0) {
-    console.log(`📊 Test Progress: ${this.testStats.totalRolls} rolls, ${this.testStats.apollo13Count} Apollo 13s so far`);
-  }
 }
 
   // Test mode: Track rimming stats for this roll

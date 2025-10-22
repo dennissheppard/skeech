@@ -205,37 +205,87 @@ PATH_BATCH_CONFIG = {
 ### Goal: Realistic Hole Rim Physics
 Improve skeeball physics from B- to A- quality by implementing realistic ball-rim interaction. The game models a flat wooden board with steel marble and holes (not raised rims like arcade skeeball).
 
-### CURRENT STATUS (October 16, 2025 - Escape Probability System)
+### CURRENT STATUS (October 18, 2025 - Final Bypass Elimination)
 
-**Problem**: Rimming physics works (balls orbit smoothly), but all rimming balls sink - 0% escape after 1500+ test rolls.
+**Recent Work - Comprehensive Hole Interaction Fixes (October 16-18)**:
 
-**Root Cause**: Velocity-based escape (radial velocity threshold) doesn't work. Testing showed `v_r` never exceeds 47 px/s even at 200+ px/s total speed. The physics that enables smooth orbiting (velocity redirection, friction, inward pull) prevents radial velocity accumulation needed for escape.
+**Major Fixes Implemented**:
 
-**Current Approach - PROBABILISTIC ESCAPE**:
-- Abandoned velocity-threshold escape in favor of **random escape checks** every 15 frames during rimming
-- Escape probability formula: `escapeChance = (speedFactor * 0.3 + orbitFactor * 0.7) * 0.25`
-  - Fast balls (200+ px/s) = higher escape chance
-  - More orbits (3+) = higher escape chance
-  - Max 25% escape chance per check
-- When escape rolls true: Ball gets 80 px/s outward velocity boost and breaks free
-- `rimmingResolved` flag prevents escaped balls from later sinking into other holes
+1. **Rimming Depth Threshold** (PhysicsEngine.tsx:330):
+   - Changed `tooDeepToRim` from `d < holeR * 0.60` to `d < holeR * 0.75`
+   - Prevents balls at 25%+ penetration from rimming (they should sink instead)
+   - Fixed bypass cases where balls at 74% penetration were caught by rimming logic
 
-**What's Working**:
-- ✅ Balls rim smoothly with natural orbital motion
-- ✅ Probabilistic sink working well (balls sink after varying orbit counts)
-- ✅ Escape logs appear in console (e.g., `💨 ESCAPE: 2.57 orbits (168 px/s, 0.21 chance)`)
-- ✅ Visual escape behavior looks correct (ball breaks free with boosted velocity)
+2. **Back-Edge Pop Enhancements** (PhysicsEngine.tsx:707-729):
+   - Added `rimmingTooFast` condition for high-speed tangential bypasses
+   - Triggers pop when `|v_t| > speedThreshold * 1.2` AND `speed > speedThreshold * 1.2`
+   - Catches fast rimming balls (500+ px/s) that can't be controlled
+   - Enhanced scatter: ±0.7 radians (~±40°) + random lateral kick (±40 px/s)
 
-**What's Broken**:
-- ❌ **CRITICAL BUG**: Escape stats always show 0 despite escape logs appearing
-- ❌ Debug needed: `trackTestRollStats()` shows all escaped balls have `finalSinkHoleCenter` set
-- ❌ Hypothesis: Escaped balls are somehow still triggering sink capture after escape boost
+3. **Pop Immunity System** (PhysicsEngine.tsx:113-114, 735-737):
+   - After popping, ball gets 30 frames (~0.5s) immunity from that hole
+   - Prevents immediate re-capture by slow crawling logic
+   - Allows balls to scatter away from pop location
 
-**Next Steps** (URGENT - end of context):
-1. Run test mode with debug logging enabled (line 1096 in index.tsx)
-2. Check if `rimmingResolved` flag is preventing post-escape sinks
-3. Verify `finalSinkHoleCenter` is null for escaped balls
-4. Fix stat tracking bug - escapes ARE happening but not being counted
+4. **Slow Exit Capture** (PhysicsEngine.tsx:707-721):
+   - New fallback for balls exiting very slowly (v_r < 60 px/s)
+   - Catches rimming balls that lost momentum
+   - Applies to balls in 15-50% penetration zone at moderate speed
+
+5. **Path-Based Collision Detection** (PhysicsEngine.tsx:622-654):
+   - Checks if ball's PATH crossed through capture zone between frames
+   - Prevents tunneling at high speeds (>400 px/s)
+   - Increased speed limits to `speedThreshold * 1.45` (~455 px/s for 3pt hole)
+
+**Design Goals (from user)**:
+- **≤450 px/s**: Should SINK (possibly with rattle animation later)
+- **≥500 px/s**: Should POP (back-edge lip pop)
+- **NO BYPASSES**: Unless physically impossible (600+ px/s)
+- All balls must have hole interactions: sink, rim, pop, or complete miss
+
+**Known Issue (October 18, 2025)**:
+- **White Whale Bug**: Balls rolling at ~391 px/s directly over 5pt hole with minimal offset (vx: 38, vy: -389) are not being detected at all
+- No bypass tracking logs, no console output
+- Ball visually passes over hole but no collision detection triggered
+- Suggests detection radius issue or first-frame `lastBallPos` null problem
+- Diagnostic logging added to track all 5pt hole approaches within 5× radius
+
+**Current Status**: 99% complete, investigating detection radius issue for 5pt hole
+
+---
+
+**New Feature - Test Controls UI Widget (October 17)**:
+
+**Purpose**: Provide live UI controls for test mode parameters without code recompilation.
+
+**Implementation**:
+- **File**: `src/widgets/TestControlsWidget.tsx` - new widget with sliders for speed, vx, vy, spin
+- **Location**: Left panel (only visible in test mode)
+- **Controls**:
+  - Speed slider (200-700 px/s) - master control that adjusts vy to maintain vector magnitude
+  - VX slider (-200 to +200 px/s) - lateral velocity
+  - VY slider (-700 to 0 px/s) - upward velocity (negative = up)
+  - Spin slider (-0.5 to +0.5)
+  - Reset button to restore defaults (455 px/s, vx=0, vy=-455, spin=0)
+
+**Architecture**:
+- Widget registered in `widgetConfig.ts` with `fetchData` that reads from `window.skeechApp.testParams`
+- `onUpdate` callback writes changes back to `testParams`
+- `autoRollTestBall()` (index.tsx:2533) reads from `testParams` instead of hardcoded values
+- Panel visibility controlled by `panelPredicate: (gameState) => gameState.testMode === true`
+
+**Testing Flow**:
+1. Press `Z` to enable test mode
+2. Test controls widget appears in left panel
+3. Adjust sliders to set ball parameters (speed/vx/vy/spin)
+4. Auto-roller uses these parameters for each roll
+5. Tweak values in real-time while testing different holes
+
+**Use Case**: Testing specific hole physics without recompiling:
+- Test 3pt hole at exactly 445 px/s straight shot
+- Test 5pt hole rim behavior with 400 px/s + lateral spin
+- Test back-edge pop threshold at 500 px/s
+- Dial in exact bypass edge cases
 
 ### Key Physics Behaviors Implemented
 

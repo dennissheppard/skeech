@@ -10,6 +10,7 @@ export class WidgetManager {
     private timedWidgetIndex = 0;
     private timedIntervalId?: number;
     private activeTriggerTimeoutId?: number;
+    private isPanelVisible = true; // Track panel visibility state
 
     constructor(panelConfig: PanelConfig, rootElement: HTMLElement) {
         this.panelConfig = panelConfig;
@@ -18,6 +19,9 @@ export class WidgetManager {
         this.widgetContainer = new WidgetContainer();
         this.rootElement.appendChild(this.widgetContainer.element);
 
+        // Check initial visibility
+        this.updatePanelVisibility({ testMode: false } as WidgetGameState);
+        
         this.showDefaultWidget();
         this.startTimerRotation();
     }
@@ -32,63 +36,88 @@ export class WidgetManager {
     }
 
     private showDefaultWidget() {
-        this.showWidget(this.panelConfig.defaultWidget);
+        if (this.isPanelVisible) {
+            this.showWidget(this.panelConfig.defaultWidget);
+        }
     }
 
     private showNextTimedWidget() {
-        if (this.panelConfig.timedWidgets.length === 0) return;
-
-        const widgetId = this.panelConfig.timedWidgets[this.timedWidgetIndex];
-        this.showWidget(widgetId);
-
-        this.timedWidgetIndex = (this.timedWidgetIndex + 1) % this.panelConfig.timedWidgets.length;
+        if (!this.isPanelVisible) return;
+        
+        if (this.panelConfig.timedWidgets.length > 0) {
+            const widgetId = this.panelConfig.timedWidgets[this.timedWidgetIndex];
+            this.showWidget(widgetId);
+            this.timedWidgetIndex = (this.timedWidgetIndex + 1) % this.panelConfig.timedWidgets.length;
+        }
     }
 
     private startTimerRotation() {
-        if (this.timedIntervalId) clearInterval(this.timedIntervalId);
-        
+        if (this.timedIntervalId) {
+            clearInterval(this.timedIntervalId);
+        }
         this.timedIntervalId = window.setInterval(() => {
-            // Don't rotate if a triggered widget is currently active
-            if (!this.activeTriggerTimeoutId) {
+            if (this.isPanelVisible) {
                 this.showNextTimedWidget();
             }
         }, this.panelConfig.timedDuration);
     }
 
+    private updatePanelVisibility(gameState: WidgetGameState) {
+        const shouldBeVisible = !this.panelConfig.panelPredicate || 
+                               this.panelConfig.panelPredicate(gameState);
+        
+        if (shouldBeVisible !== this.isPanelVisible) {
+            this.isPanelVisible = shouldBeVisible;
+            
+            if (shouldBeVisible) {
+                // Panel becoming visible - show default widget
+                this.rootElement.style.display = '';
+                this.showDefaultWidget();
+            } else {
+                // Panel becoming hidden - hide container
+                this.rootElement.style.display = 'none';
+                this.widgetContainer.hide();
+            }
+        }
+    }
+
     public updateState(gameState: WidgetGameState) {
+        // Update panel visibility first
+        this.updatePanelVisibility(gameState);
+        
+        if (!this.isPanelVisible) return;
+        
         if (!this.panelConfig.triggeredWidgets) return;
 
-        // Sort triggers by priority
-        const sortedTriggers = this.panelConfig.triggeredWidgets.sort((a, b) => b.priority - a.priority);
+        const sortedTriggers = [...this.panelConfig.triggeredWidgets].sort((a, b) => b.priority - a.priority);
 
         for (const trigger of sortedTriggers) {
             if (trigger.predicate(gameState)) {
-                // If a trigger is met, show the corresponding widget
                 this.showTriggeredWidget(trigger.widgetId, trigger.duration, gameState);
-                // Stop after the first matching trigger of the highest priority
                 return;
             }
         }
     }
 
     public updateSpeed(speed: number) {
-        if (this.widgetContainer.currentWidgetContent && (this.widgetContainer.currentWidgetContent as any).updateSpeed) {
-            (this.widgetContainer.currentWidgetContent as any).updateSpeed(speed);
+        if (!this.isPanelVisible) return;
+        
+        const currentWidget = this.widgetContainer.currentWidgetContent;
+        if (currentWidget && (currentWidget as any).updateSpeed) {
+            (currentWidget as any).updateSpeed(speed);
         }
     }
 
     private showTriggeredWidget(widgetId: string, duration: number, gameState: WidgetGameState) {
-        // Clear any existing trigger timeout
         if (this.activeTriggerTimeoutId) {
             clearTimeout(this.activeTriggerTimeoutId);
         }
 
         this.showWidget(widgetId, gameState);
 
-        // Set a timeout to revert to the default timed rotation
         this.activeTriggerTimeoutId = window.setTimeout(() => {
+            this.showDefaultWidget();
             this.activeTriggerTimeoutId = undefined;
-            this.showNextTimedWidget(); // Go back to the timed loop
         }, duration);
     }
 
@@ -98,9 +127,6 @@ export class WidgetManager {
         }
         if (this.activeTriggerTimeoutId) {
             clearTimeout(this.activeTriggerTimeoutId);
-        }
-        if (this.rootElement.contains(this.widgetContainer.element)) {
-            this.rootElement.removeChild(this.widgetContainer.element);
         }
     }
 }

@@ -1169,6 +1169,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
             turnHits: turnHits,
             scores: scores,
             currentPlayerId: this.currentUser.id,
+            testMode: (this as any).testMode || false, // Pass test mode flag to widgets
         };
         this.leftWidgetManager?.updateState(widgetGameState);
         this.rightWidgetManager?.updateState(widgetGameState);
