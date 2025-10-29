@@ -113,10 +113,12 @@ export class SupabaseRepo {
   }
 
   async calculateUserPPR(userId: string): Promise<number> {
-    const games = await this.listCompletedMultiplayerGamesByUser(userId);
+    // Official PPR: multiplayer games only (active + completed), exclude solo
+    const games = await this.listGamesByUser(userId);
     const allRolls: number[] = [];
 
-    games.forEach(g => {
+    (games as any[]).forEach((g: any) => {
+      if (g.is_solo_game) return; // exclude solo
       if (g.p1_user_id === userId && g.p1_roll_history) {
         allRolls.push(...g.p1_roll_history);
       }
@@ -125,9 +127,9 @@ export class SupabaseRepo {
       }
     });
 
-    return allRolls.length > 0
-      ? allRolls.reduce((a, b) => a + b, 0) / allRolls.length
-      : 0;
+    if (allRolls.length === 0) return 0;
+    const sum = allRolls.reduce((a, b) => a + b, 0);
+    return +(sum / allRolls.length).toFixed(3);
   }
 
   async listActiveGamesByUser(userId: string) {

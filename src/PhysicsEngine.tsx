@@ -39,8 +39,9 @@ export class PhysicsEngine {
   // --- Baseline physics (reset to sane defaults) ---
   frictionK = 0.25;     // rolling resistance
   spinK     = 290;      // swipe spin → lateral drift strength
-  
+
   tiltX     = baseTiltX;
+  tiltDirection = 1;    // 1 = left tilt (player 0), -1 = right tilt (player 1)
   stopSpeed = 10;       // stop threshold (px/s)
   dropSpeed = 390;      // max speed to allow a drop
   speedScale = 0.55;
@@ -131,12 +132,17 @@ export class PhysicsEngine {
 
   resetTilt() {
     //baseTiltX = base;
-    this.tiltX = baseTiltX;
+    this.tiltX = baseTiltX * this.tiltDirection;
   }
   jitterTilt() {
     // Add random jitter: ±1.2 range around baseTiltX
     this.amountOfRandomTilt = (Math.random() * 2.4 - 1.2);
-    this.tiltX = baseTiltX + this.amountOfRandomTilt;
+    this.tiltX = baseTiltX * this.tiltDirection + this.amountOfRandomTilt;
+  }
+
+  setTiltDirection(playerIndex: number) {
+    // Player 0 gets left tilt (direction = 1), Player 1 gets right tilt (direction = -1)
+    this.tiltDirection = playerIndex === 0 ? 1 : -1;
   }
 
   step(dt:number,

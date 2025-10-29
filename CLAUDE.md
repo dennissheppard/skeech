@@ -9,36 +9,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Run tests**: `npm test` (interactive watch mode)
 - **Type checking**: Uses TypeScript with strict mode enabled
 
-### Critical Multiplayer Testing
-
-**🚨 MUST RUN before making ANY multiplayer changes:**
-```bash
-npm run test:multiplayer
-```
-
-This runs 14 comprehensive regression tests covering:
-- Ball reset and physics state management
-- Turn transitions between players
-- State synchronization between host/guest
-- Edge cases in nextBall/resetBall/endTurn logic
-
-**Expected output:** `Passed: 14/14 ✅ All multiplayer tests passed!`
-
 **If tests fail:** 🚨 DO NOT COMMIT - fix the regression first!
 
 See `MULTIPLAYER_WORKFLOW.md` for detailed debugging checklists and common regression patterns.
 
 ## Project Architecture
 
-This is a **React TypeScript skeeball game** with real-time multiplayer capabilities using Supabase for backend services.
+This is a **React TypeScript tabletop ball game** with real-time multiplayer capabilities using Supabase for backend services.
 
 ### Core Game Components
 
-- **index.tsx**: Main game logic class (~2468 lines)
+- **index.tsx**: Main game logic class 
   - Game state management and turn logic
   - Multiplayer message handling
   - Physics callbacks and scoring
-  - Handler wiring (~122-244) with implementations at bottom (~2150-2470)
+  - Handler wiring with implementations at bottom
 - **BoardModel.tsx**: Game board geometry, dimensions, hole positions, and chevron patterns
 - **PhysicsEngine.tsx**: Ball physics simulation including:
   - Ball movement with friction, spin, and tilt mechanics
@@ -117,41 +102,11 @@ The official Skeech rules are documented in `game_rules.md`. Key points that aff
 
 ## Development Notes
 
-- Built with Create React App and TypeScript
+- Built with Create React App and TypeScript, but it's not React-y AT ALL!!!
 - Uses canvas for high-performance 2D game rendering
 - Physics calculations are scaled based on screen dimensions
 - Multiplayer uses Supabase Realtime for low-latency communication
 
-## Refactoring Guidelines
-
-### Handler Extraction Pattern
-- **What**: Move complex handler implementations from inline (top of file) to private methods (bottom of file)
-- **Why**: Improved readability - handler wiring section becomes clean single-line calls
-- **Example Handlers**: `handleForgetUser()`, `handleLobbyInvite()`, `handleOpponentRoll()`, etc.
-
-### Shared Logic Extraction
-- Extract duplicate logic patterns to shared methods
-- Example: `handleReached21(method: 'skeech' | 'traditional')` consolidates phase transition logic
-- Single source of truth for phase transitions (normal → retribution → sudden_death → over)
-
-### Do's
-- ✅ Extract handlers to private methods at bottom of file
-- ✅ Extract duplicate logic patterns to shared methods
-- ✅ Use helper methods for repetitive patterns (setTimeout, state sync, message display)
-- ✅ Remove obvious/redundant comments
-- ✅ Target large methods for extraction (especially anything over 100 lines)
-
-### Don'ts
-- ❌ Don't create complex manager hierarchies (learned from failed 2024 refactor that added 1000+ lines)
-- ❌ Don't treat skeech as a separate win condition (it's just a way to reach 21)
-- ❌ Don't break working functionality without clear size reduction benefits
-- ❌ Don't add section comments for navigation (VSCode outline is sufficient)
-
-### Philosophy
-- **Aggressive elimination over complex abstraction**
-- **Pragmatic refactoring**: Improve readability without introducing bugs
-- **Single source of truth**: One check for win conditions, one handler for phase transitions
-- **Keep it simple**: Stay in one class unless there's compelling reason to split
 
 ## Multiplayer Ball Synchronization
 
@@ -195,29 +150,6 @@ PATH_BATCH_CONFIG = {
 }
 ```
 
-### Critical Timing Fixes
-
-**Ball snap-back on first chunk:**
-- **Cause**: `handleOpponentRoll` was starting ball with physics, then first path chunk snapped it back
-- **Fix**: Set `ball.rolling = false` in `handleOpponentRoll`, only start on first chunk arrival
-
-**Missing sink animations:**
-- **Cause**: Passive player doesn't run physics, so `physics.sink` animation never triggered
-- **Fix**: Manually start sink animation in `handlePathPlaybackComplete()` with proper duration
-
-**Turn transitions cutting off playback:**
-- **Cause**: `handleOpponentRollResult` immediately applied phase transitions that called `resetBall()`
-- **Fix**: Defer phase transitions with `pendingPhaseTransition` flags, apply in `handlePathPlaybackComplete()` after sink animation
-
-**Sequence on Passive Player:**
-1. `handleOpponentRoll()` → ball sits at start position
-2. First `PathChunk` arrives → `ball.rolling = true`, playback starts
-3. `RollResult` arrives → stored in `pendingRollResult`, transitions deferred
-4. Path playback finishes → `handlePathPlaybackComplete()` triggered
-5. Sink animation plays (280-350ms)
-6. Phase transitions applied (if any)
-7. Ball reset, `ReadyForNext` sent to active player
-
 ### Benefits
 - ✅ Eliminates physics divergence jitter completely
 - ✅ Smooth interpolated playback
@@ -227,7 +159,6 @@ PATH_BATCH_CONFIG = {
 
 ### Trade-offs
 - **~1 second delay**: Passive player sees ball start ~1 second after active player
-- **Rim hugging visuals**: Path playback doesn't trigger rim interaction visuals (ball follows correct path but may not look like it's "hugging" rim)
 
 ## Physics System
 
@@ -281,7 +212,7 @@ if (inContactWithRim && hasOrbitalVelocity) {
 - `correctionFactor = 0.3` - how strongly to enforce rim radius
 
 #### Apollo 13 Detection
-**Definition**: Full orbit around a hole (≥270° cumulative rotation), named after Apollo 13's lunar trajectory.
+**Definition**: Full orbit around a hole (≥270° cumulative rotation), and then 'landing' successfully into a hole for a score, named after Apollo 13's lunar trajectory.
 
 **Tracking approach:**
 - **Cumulative rotation**: Frame-to-frame angle deltas accumulated (not start-to-end position change)
@@ -311,24 +242,3 @@ if (inContactWithRim && hasOrbitalVelocity) {
 - 15% hard (550-630 px/s)
 - 5% very hard (630-880 px/s)
 
-### Common Physics Bugs & Solutions
-
-**Bug**: Balls orbit but always escape (0 sinks from rimming)
-- **Cause**: Friction too low, balls maintain speed and fly off tangentially
-- **Fix**: Increase `rimFriction` + add capture-during-rimming logic
-
-**Bug**: Balls skip over rim without curving
-- **Cause**: Contact forces too weak when ball hits rim edge
-- **Fix**: Increase `correctionFactor` for stronger orbital redirection
-
-**Bug**: False Apollo 13 detections (claims 270° rotation on 90° visual turn)
-- **Cause**: Measuring position angle change instead of arc traveled
-- **Fix**: Cumulative frame-to-frame deltas + gap detection
-
-**Bug**: Apollo 13 count >> total rolls
-- **Cause**: Counting detection flag every frame instead of once per orbit
-- **Fix**: Edge-triggered detection using `lastOrbitFrames === -1` sentinel
-
-**Bug**: Ball "rims" but cumulative rotation resets unexpectedly
-- **Cause**: Ball briefly leaves rim zone (gap), treated as separate orbit
-- **Fix**: Track `globalFrameCount` to detect multi-frame gaps vs single-frame noise

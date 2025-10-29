@@ -762,6 +762,35 @@ class Skeech {
       playerToUpdate.current_game_rolls.push(pts);
       recalcAverages(playerToUpdate);
       this.renderer.updatePlayerCards(this.player1, this.player2);
+      // Persist and update official PPR only in multiplayer games
+      if (this.isMultiplayer) {
+        this.updatePersistentPPRAfterRoll(playerToUpdate).catch(err => console.error('PPR persist error:', err));
+      }
+    }
+  }
+
+  private async updatePersistentPPRAfterRoll(player: IUser) {
+    try {
+      if (!this.isMultiplayer) return; // Only persist in multiplayer
+      // Update active game roll_history in multiplayer so server can compute unified PPR
+      if (this.isMultiplayer && this.matchControls?.matchId) {
+        const isPlayer1 = this.player1 && player.id === this.player1.id;
+        const payload: Partial<IGame> = isPlayer1
+          ? { p1_roll_history: this.player1?.current_game_rolls || [] }
+          : { p1_roll_history: undefined, p2_roll_history: this.player2?.current_game_rolls || [] } as any;
+        // Only send defined keys
+        await this.repo.updateGame(this.matchControls.matchId, payload);
+      }
+
+      // Recalculate unified PPR across all games and persist to users table
+      const ppr = await this.repo.calculateUserPPR(player.id);
+      player.avgPPR = ppr;
+      await this.repo.updateUser(player.id, { avgPPR: ppr });
+
+      // Refresh UI bits that display PPR
+      this.renderer.updatePlayerCards(this.player1, this.player2);
+    } catch (e) {
+      console.error('Failed to update persistent PPR after roll:', e);
     }
   }
 
@@ -877,11 +906,16 @@ class Skeech {
     this.turnHasFailed = false;
     this.isSkeechPossible = false;
     this.skeechSuccess = false;
-    this.wildcardHit = null;    
+    this.wildcardHit = null;
     // Initialize balls-left indicator before animating
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     // Ensure reserve so rack shows 3 lights when ball sits at launch
     this.renderer.setReserveAtLaunch(true);
+    // Update tilt direction for retribution player
+    if (this.isMultiplayer || this.aiPlayer) {
+      this.physics.setTiltDirection(this.currentPlayer);
+      this.physics.jitterTilt();
+    }
     this.resetBall();
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
     this.renderer.showRetributionOverlay();
@@ -930,11 +964,11 @@ class Skeech {
     this.saveGameStateToDb();
   }
 
-  private startSuddenDeath() {    
+  private startSuddenDeath() {
     this.renderer.hideRetributionOverlay();
-    this.renderer.showSuddenDeathOverlay();    
+    this.renderer.showSuddenDeathOverlay();
     this.suddenDeathScores = [0, 0];
-    this.currentPlayer = 0;    
+    this.currentPlayer = 0;
     this.isMyTurn = !this.isHost;
     this.renderer.setIsMyTurn(this.isMyTurn);
     const suddenDeathPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
@@ -951,6 +985,11 @@ class Skeech {
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     // Ensure reserve at turn start
     this.renderer.setReserveAtLaunch(true);
+    // Update tilt direction for sudden death (starts with player 0)
+    if (this.isMultiplayer || this.aiPlayer) {
+      this.physics.setTiltDirection(this.currentPlayer);
+      this.physics.jitterTilt();
+    }
     this.resetBall();
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
     const activePlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
@@ -977,11 +1016,16 @@ class Skeech {
       this.ballsLeft = this.ballsPerTurn;
       this.resetTurnState();
       this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
-      this.renderer.setIsMyTurn(this.isMyTurn);      
+      this.renderer.setIsMyTurn(this.isMyTurn);
       // Initialize balls-left indicator before animating
       this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
       // Reserve a light for launch ball at start of turn
       this.renderer.setReserveAtLaunch(true);
+      // Update tilt direction for player 1 in sudden death
+      if (this.isMultiplayer || this.aiPlayer) {
+        this.physics.setTiltDirection(this.currentPlayer);
+        this.physics.jitterTilt();
+      }
       this.resetBall();
       this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
       
@@ -1169,6 +1213,22 @@ class Skeech {
               console.log('[nextBall] Opponent absent; executing pending turn transition immediately');
               this.pendingTurnTransition = false;
               this.handleTurnTransition();
+
+              // Send updated game state to opponent (if matchControls exists) so they know it's their turn if they reconnect
+              if (this.matchControls) {
+                const gameState = this.getCurrentGameState();
+                gameState.lastRollPts = undefined;
+
+                const transitionNotification: RollResult = {
+                  kind: 'roll_result',
+                  round: this.round,
+                  ballIndex: 0,
+                  result: 'timeout',
+                  gameState
+                };
+                console.log('[nextBall] Sending timeout message to opponent (absent player case)');
+                this.matchControls.sendRollResult(transitionNotification);
+              }
             }
           });
         } else {
@@ -1180,8 +1240,24 @@ class Skeech {
               this.pendingTurnTransition = false;
               this.pendingTurnTransitionTimer = null;
               this.handleTurnTransition();
+
+              // Send updated game state to opponent so they know it's their turn
+              if (this.matchControls) {
+                const gameState = this.getCurrentGameState();
+                gameState.lastRollPts = undefined; // Clear to avoid duplicate tracking
+
+                const transitionNotification: RollResult = {
+                  kind: 'roll_result',
+                  round: this.round,
+                  ballIndex: 0,  // New turn starting
+                  result: 'timeout',
+                  gameState
+                };
+                console.log('[nextBall] Sending timeout message to opponent after fallback transition');
+                this.matchControls.sendRollResult(transitionNotification);
+              }
             }
-          }, 2000);
+          }, 1000);
         }
 
         // Stop the ball to prevent physics from re-detecting ditch/hole
@@ -1330,7 +1406,7 @@ class Skeech {
 
     if (this.isMultiplayer) {
       const wasPlayer0Turn = this.currentPlayer === 0;
-      
+
       if (wasPlayer0Turn) {
         this.currentPlayer = 1;
         this.isMyTurn = this.isHost;
@@ -1344,7 +1420,10 @@ class Skeech {
         this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
         // Reserve a light for the launch ball at start of new turn
         this.renderer.setReserveAtLaunch(true);
-        const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;          
+        const p1Name = this.isHost ? this.currentUser?.userName : this.opponent?.userName;
+        // Update tilt direction for player 1 (right tilt)
+        this.physics.setTiltDirection(this.currentPlayer);
+        this.physics.jitterTilt();
       } else {
         this.currentPlayer = 0;
         this.round += 1;
@@ -1361,15 +1440,24 @@ class Skeech {
         this.renderer.setReserveAtLaunch(true);
         this.renderer.round = this.round;
         const p0Name = this.isHost ? this.opponent?.userName : this.currentUser?.userName;
+        // Update tilt direction for player 0 (left tilt)
+        this.physics.setTiltDirection(this.currentPlayer);
         this.physics.jitterTilt();
       }
     } else {
       const wasPlayer0Turn = this.players === 2 && this.currentPlayer === 0;
       this.currentPlayer = wasPlayer0Turn ? 1 : 0;
       this.ballsLeft = this.ballsPerTurn;
-      if (!wasPlayer0Turn) {          
+      if (!wasPlayer0Turn) {
         this.round += 1;
-        this.renderer.round = this.round;          
+        this.renderer.round = this.round;
+      }
+      // Update tilt direction for AI games
+      if (this.aiPlayer) {
+        this.physics.setTiltDirection(this.currentPlayer);
+        this.physics.jitterTilt();
+      } else if (!wasPlayer0Turn) {
+        // Solo game - only jitter on new round
         this.physics.jitterTilt();
       }
       // AI challenge (non-multiplayer) turn indicator + myTurn state
@@ -1802,6 +1890,10 @@ class Skeech {
     // Initialize balls-left indicator before animating to launch
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.resetBall();
+    // Set tilt direction based on current player (for multiplayer/AI games)
+    if (this.isMultiplayer || this.aiPlayer) {
+      this.physics.setTiltDirection(this.currentPlayer);
+    }
     this.physics.resetTilt();
     this.physics.jitterTilt();
     this.setRollDeadline();
@@ -2162,6 +2254,8 @@ class Skeech {
     if (rollResult.result === 'timeout') {
       console.log('[handleOpponentRollResult] Processing timeout/state-sync message immediately');
       this.applyDeferredRollResult(rollResult);
+      // Clear pending roll result to prevent old state from overwriting this update
+      this.pendingRollResult = null;
       return;
     }
 
@@ -2346,21 +2440,52 @@ class Skeech {
       'this.phase': this.phase,
       'shouldStartMyTurn': shouldStartMyTurn,
       'rollResult.gameState.currentPlayer': rollResult.gameState.currentPlayer,
-      'this.currentPlayer': this.currentPlayer
+      'this.currentPlayer': this.currentPlayer,
+      'rollResult.result': rollResult.result
     });
 
     if (shouldStartMyTurn) {
       console.log('[applyDeferredRollResult] Turn transition - starting my turn');
       this.ballsLeft = this.ballsPerTurn; // Reset for new turn
+
+      // CRITICAL: Set isMyTurn flag so renderer allows input
+      this.isMyTurn = true;
+      this.renderer.setIsMyTurn(true);
+
       // Set rack to full count and reserve one light for ball at launch
       this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
       this.renderer.setReserveAtLaunch(true);
       this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
       this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
-      // NOTE: Ball reset happens in handlePathPlaybackComplete, setRollDeadline called there too
+
+      // Update tilt direction for the new active player
+      this.physics.setTiltDirection(this.currentPlayer);
+      this.physics.jitterTilt();
+
+      // Reset ball and set deadline (this player is now active, not watching playback)
+      this.resetBall();
+      this.setRollDeadline();
+    } else if (this.isMyTurn && rollResult.gameState.ballsLeft === this.ballsPerTurn) {
+      // Even if shouldStartMyTurn is false (e.g., special phase), if it's my turn and balls are reset,
+      // we still need to set up the UI properly
+      console.log('[applyDeferredRollResult] Setting up turn (special phase or fallback)');
+
+      // Ensure ballsLeft is synced
+      if (this.ballsLeft === this.ballsPerTurn) {
+        this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
+        this.renderer.setReserveAtLaunch(true);
+
+        // Update tilt direction for the new active player
+        this.physics.setTiltDirection(this.currentPlayer);
+        this.physics.jitterTilt();
+
+        // Reset ball and set deadline
+        this.resetBall();
+        this.setRollDeadline();
+      }
     }
 
-    // NOTE: Ball resets are handled by handlePathPlaybackComplete after sink animation completes
+    // NOTE: Ball resets are handled by handlePathPlaybackComplete after sink animation completes (for passive player watching opponent)
   }
 
   private handleOpponentQuit(opponentName: string): void {
@@ -2470,7 +2595,13 @@ class Skeech {
     }
   }
 
-  private handlePathPlaybackComplete(rollResult: RollResult): void {
+  private handlePathPlaybackComplete(rollResult: RollResult | null): void {
+    // If rollResult is null (cleared by timeout message), skip processing
+    if (!rollResult) {
+      console.log('[handlePathPlaybackComplete] No pending roll result (already processed by timeout message)');
+      return;
+    }
+
     // Start sink animation ONLY for holes and ditches (not 'stop')
     if (rollResult.result === 'hole' && 'cx' in rollResult && 'cy' in rollResult && 'pts' in rollResult) {
       // Type assertion after runtime check

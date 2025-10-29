@@ -294,7 +294,7 @@
         "mode": "staggered",
         "startX": 0.5,
         "startY": 0.35,
-        "verticalSpacing": 0.08,
+        "verticalSpacing": 0.06,
         "delay": 300,
         "duration": 2000,
         "color": "red",
@@ -818,7 +818,7 @@
         "mode": "staggered",
         "startX": 0.5,
         "startY": 0.35,
-        "verticalSpacing": 0.10,
+        "verticalSpacing": 0.06,
         "delay": 600,
         "duration": 2400,
         "color": "amber",
@@ -1241,7 +1241,7 @@
 
     {
       "id": "skeech_to_retribution_but_wait",
-      "text": ["SKROLL!", "BUT", "WAIT..."],
+      "text": ["SKROLL!!!!", "Last", "chance"],
       "type": "multi-part",
       "trigger": "skeechLeadsToRetribution",
       "positioning": {
@@ -1258,7 +1258,7 @@
     },
     {
       "id": "skeech_to_retribution_fight_back",
-      "text": ["SKROLL!", "BUT", "THEY", "FIGHT", "BACK!"],
+      "text": ["SKROLL!", "CAN", "THEY", "FIGHT", "BACK??"],
       "type": "multi-part",
       "trigger": "skeechLeadsToRetribution",
       "positioning": {
@@ -1355,7 +1355,7 @@
         "mode": "staggered",
         "startX": 0.5,
         "startY": 0.3,
-        "verticalSpacing": 0.1,
+        "verticalSpacing": 0.06,
         "delay": 800,
         "duration": 2600,
         "color": "amber",
@@ -1390,7 +1390,7 @@
         "mode": "staggered",
         "startX": 0.5,
         "startY": 0.2,
-        "verticalSpacing": 0.09,
+        "verticalSpacing": 0.06,
         "delay": 750,
         "duration": 3500,
         "color": "green",
@@ -1443,7 +1443,7 @@
         "mode": "reverse-stagger",
         "startX": 0.5,
         "startY": 0.65,
-        "verticalSpacing": 0.08,
+        "verticalSpacing": 0.06,
         "delay": 720,
         "duration": 2800,
         "color": "green",
