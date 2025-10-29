@@ -121,6 +121,14 @@ export class PhysicsEngine {
     this.world = world;
   }
 
+  public stop() {
+    // Stop transient animations/states that would continue updating between games
+    this.sink.active = false;
+    this.bounce.active = false;
+    this.ball.rolling = false;
+    this.lastBallPos = null;
+  }
+
   resetTilt() {
     //baseTiltX = base;
     this.tiltX = baseTiltX;

@@ -76,6 +76,8 @@ export class Renderer {
   private lobbySoloBtn!: HTMLButtonElement;
   private lobbySelected: PresenceMeta | null = null;
   private lobbyPollTimer: number | null = null;
+  private boundResize?: (e: UIEvent) => void;
+  private boundClickCloseMenu?: (e: MouseEvent) => void;
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
   private isIntroActive = false;
@@ -513,6 +515,20 @@ export class Renderer {
     );
   }
 
+  public stopRollingAnimation() {
+    this.boardLighting.stopRollingAnimation();
+  }
+
+  public isRollingAnimationActive(): boolean {
+    return this.boardLighting.isRollingAnimationActive();
+  }
+
+  // Ensure the indicator hides one light to represent the ball at launch,
+  // even if we don't show a pre-roll animation (e.g., some turn transitions).
+  public setReserveAtLaunch(active: boolean) {
+    (this.boardLighting as any).setReserveAtLaunch(active);
+  }
+
   // LED Score Bar control methods
   public updateLEDScores(player1Score: number, player2Score?: number) {
     if (this.player1LEDBar) {
@@ -625,7 +641,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     };    
   }
 
-  private touchedThisBall = false;  
+  private touchedThisBall = false;
+
+  public resetTouchState() {
+    this.touchedThisBall = false;
+  }
 
   private createBottomBar(): HTMLDivElement {
     const bottomBar = document.createElement("div");
@@ -1025,7 +1045,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.ctx = ctx;
 
     this.resize();
-    window.addEventListener("resize", () => this.resize());
+    this.boundResize = () => this.resize();
+    window.addEventListener("resize", this.boundResize);
     this.canvas.addEventListener("pointerdown", e => this.handleDown(e));
     this.canvas.addEventListener("pointermove", e => this.handleMove(e));
     this.canvas.addEventListener("pointerup", e => this.handleUp(e));
@@ -1056,15 +1077,43 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.raf = requestAnimationFrame(step);
 
     // Close game menu when clicking outside
-    document.addEventListener('click', (e) => {
-      const dropdown = document.getElementById("game-menu-dropdown");
+    this.boundClickCloseMenu = (e: MouseEvent) => {
+      const dropdown = document.getElementById('game-menu-dropdown');
       const menuBtn = e.target as HTMLElement;
       if (dropdown && dropdown.classList.contains('visible') && !dropdown.contains(menuBtn) && !menuBtn.classList.contains('menu-btn')) {
         this.hideMenu('game-menu-dropdown');
       }
-    });
+    };
+    document.addEventListener('click', this.boundClickCloseMenu);
 
     //this.selfTest();
+  }
+
+  public stopLoop() {
+    if (this.raf) {
+      cancelAnimationFrame(this.raf);
+      this.raf = 0;
+    }
+  }
+
+  public dispose() {
+    // Stop RAF loop
+    this.stopLoop();
+    // Clear timers
+    if (this.lobbyPollTimer) { clearInterval(this.lobbyPollTimer); this.lobbyPollTimer = null; }
+    // Remove listeners
+    if (this.boundResize) { window.removeEventListener('resize', this.boundResize); this.boundResize = undefined; }
+    if (this.boundClickCloseMenu) { document.removeEventListener('click', this.boundClickCloseMenu); this.boundClickCloseMenu = undefined; }
+    if (this.canvas) {
+      this.canvas.removeEventListener('pointerdown', (e) => this.handleDown(e));
+      this.canvas.removeEventListener('pointermove', (e) => this.handleMove(e));
+      this.canvas.removeEventListener('pointerup', (e) => this.handleUp(e));
+      this.canvas.removeEventListener('pointercancel', (e) => this.handleUp(e));
+    }
+    // Clear transient visuals
+    this.clearPinballMessages();
+    this.boardLighting.stopPinballShow();
+    this.boardLighting.stopRollingAnimation();
   }
 
   private handleDown(e: PointerEvent) {

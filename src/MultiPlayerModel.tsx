@@ -94,14 +94,15 @@ export type RollInput = {
 export type TurnAck = {
   kind: 'turn_ack';
   round: number;
+  ballIndex: number;
   userId: string;
 };
 
 export type RollResult =
-  | { kind:'roll_result'; round:number; ballIndex:number; result:'hole'; holeId: number; pts:number; cx:number; cy:number; gameState: GameStateSync }
-  | { kind:'roll_result'; round:number; ballIndex:number; result:'ditch'; gameState: GameStateSync }
-  | { kind:'roll_result'; round:number; ballIndex:number; result:'stop'; gameState: GameStateSync }
-  | { kind:'roll_result'; round:number; ballIndex:number; result:'timeout'; gameState: GameStateSync };
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'hole'; holeId: number; pts:number; cx:number; cy:number; gameState: GameStateSync; rollerStats?: { wins: number; losses: number; avgPPR: number; } }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'ditch'; gameState: GameStateSync; rollerStats?: { wins: number; losses: number; avgPPR: number; } }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'stop'; gameState: GameStateSync; rollerStats?: { wins: number; losses: number; avgPPR: number; } }
+  | { kind:'roll_result'; round:number; ballIndex:number; result:'timeout'; gameState: GameStateSync; rollerStats?: { wins: number; losses: number; avgPPR: number; } };
 
 export type GameStateSync = {
   scores: [number, number];      // both players' scores
@@ -143,6 +144,8 @@ export type BallSnapshot = {
   vx: number;
   vy: number;
   spin: number;
+  r?: number;       // ball radius (for bounce animation)
+  bounceActive?: boolean;  // whether bounce animation is active
 };
 
 export type PathChunk = {

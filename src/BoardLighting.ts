@@ -62,6 +62,19 @@ export class BoardLighting {
   private ballsLeftVisible = true;
   private ballsLeftColor = '#FFD700'; // Default golden color, updated when game ball color is set
   private pendingBallsLeft: number | null = null; // Count to apply when rolling animation completes
+  // Keep one indicator ball reserved (hidden) from rack to launch, until the
+  // next decrement occurs. This keeps lights consistent through animation end
+  // and while the ball is on the playfield.
+  private reserveAtLaunch: boolean = false;
+
+  /**
+   * Explicitly control the launch reservation state. When true, one ball light
+   * remains hidden to represent the ball sitting at the launch position until
+   * the next decrement (i.e., after the roll completes).
+   */
+  public setReserveAtLaunch(active: boolean) {
+    this.reserveAtLaunch = active;
+  }
 
   // 🎯 BALL ROLLING ANIMATION
   private rollingBall: {
@@ -268,7 +281,12 @@ export class BoardLighting {
       this.pendingBallsLeft = Math.max(0, count);
       return;
     }
-    this.ballsLeft = Math.max(0, count);
+    const newCount = Math.max(0, count);
+    // If the count is decreasing, the previous reserved ball has now been consumed
+    if (newCount < this.ballsLeft) {
+      this.reserveAtLaunch = false;
+    }
+    this.ballsLeft = newCount;
   }
 
   setBallsLeftVisible(visible: boolean) {
@@ -284,6 +302,19 @@ export class BoardLighting {
    */
   isRollingAnimationActive(): boolean {
     return this.rollingBall?.active || false;
+  }
+
+  /**
+   * ⚽ STOP ROLLING ANIMATION - Clear any active rolling animation
+   */
+  stopRollingAnimation() {
+    if (this.rollingBall) {
+      this.rollingBall.active = false;
+      this.rollingBall = null;
+    }
+    // Clear pending ball count without applying it
+    // The caller will set the correct value immediately after stopping the animation
+    this.pendingBallsLeft = null;
   }
 
   /**
@@ -319,6 +350,10 @@ export class BoardLighting {
       duration: 800, // 800ms animation
       color: ballColor
     };
+
+    // Do not mutate ballsLeft here. Instead, reserve one indicator ball
+    // until the first decrement after this animation completes.
+    this.reserveAtLaunch = true;
   }
 
   public isMessageQueueEmpty(): boolean {
@@ -1354,8 +1389,10 @@ export class BoardLighting {
     // Update rolling ball animation
     this.updateRollingBallAnimation();
 
-    // Draw remaining balls (skip the rightmost one if it's rolling)
-    const ballsToShow = this.rollingBall?.active ? Math.max(0, this.ballsLeft - 1) : this.ballsLeft;
+    // Draw remaining balls
+    // Hide one light when a ball has moved from rack to launch and until the
+    // next decrement occurs.
+    const ballsToShow = Math.max(0, this.ballsLeft - (this.reserveAtLaunch ? 1 : 0));
     for (let i = 0; i < ballsToShow; i++) {
       const ballX = displayX + (i * ballSpacing);
       const ballY = displayY;

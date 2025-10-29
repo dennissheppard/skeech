@@ -17,20 +17,20 @@ export class AIPlayer {
     maxThinkingTime: 1500,
 
     // Base velocity ranges (px/s, based on actual human gesture analysis)
-    baseVelocityYMin: -300,   // minimum upward velocity (strongest)
-    baseVelocityYRange: 100,   // range on top of min (-360 to -310, tight strong range)
-    baseVelocityXRange: 1,    // lateral velocity range (±3, tighter control)
+    baseVelocityYMin: -800,   // minimum upward velocity (strongest)
+    baseVelocityYRange: 400,   // range on top of min 
+    baseVelocityXRange: 30,    // lateral velocity range 
 
     // Accuracy settings
     offShotChance: 0.02,      // 2% chance of slightly off shot
-    offShotXRange: 86,        // lateral deviation for off shots (±43, like your vx=43 gesture)
-    offShotYRange: 50,        // velocity variation for off shots
+    offShotXRange: 86,        // lateral deviation for off shots
+    offShotYRange: 450,        // velocity variation for off shots
 
     // Spin settings
-    spinRange: 0.2,             // spin range (±0.5)
+    spinRange: 0.1,             // spin range
 
     // Physics
-    speedScale: 1.15          // matches PhysicsEngine speedScale
+    speedScale: 0.55          // matches PhysicsEngine speedScale
   };
 
   /**
@@ -81,9 +81,9 @@ export class AIPlayer {
    * Generate flick - back to working straight shot with configurable randomness
    */
   private generateFlick(round: number, ballIndex: number, start: { x: number; y: number }, tiltX: number): RollInput {
-    // Start with the working straight shot: vx=0, vy=-300
-    let rawVx = 0;
-    let rawVy = -300;
+    
+    let rawVx = 30;
+    let rawVy = this.config.baseVelocityYMin;
     let spin = 0;
 
     // Apply randomness only if ranges are > 0
