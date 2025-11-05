@@ -25,6 +25,15 @@ export interface RepoAsync {
   getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
   forfeitGame(gameId: string): Promise<void>;
   calculateUserPPR(userId: string): Promise<number>;
+  createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any>;
+  joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }>;
+  listUserTournaments(userId: string): Promise<any[]>;
+  startTournamentWithBracket(tournamentId: string): Promise<any>;
+  recordTournamentMatchResult(params: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }): Promise<any>;
+  applyBracketAutoAdvances(tournamentId: string): Promise<any>;
+  upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any): Promise<any>;
+  getUserPreferences(userId: string): Promise<any>;
+  upsertUserPreferences(userId: string, prefs: any): Promise<any>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -69,6 +78,21 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     console.warn("LocalRepoAsyncAdapter.calculateUserPPR not implemented.");
     return 0;
   }
+  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any> {
+    throw new Error('Tournaments not available in Local mode');
+  }
+  async joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }> {
+    throw new Error('Tournaments not available in Local mode');
+  }
+  async listUserTournaments(userId: string): Promise<any[]> {
+    return [];
+  }
+  async startTournamentWithBracket(tournamentId: string): Promise<any> {
+    throw new Error('Tournaments not available in Local mode');
+  }
+  async recordTournamentMatchResult(): Promise<any> { throw new Error('Tournaments not available in Local mode'); }
+  async applyBracketAutoAdvances(): Promise<any> { return null; }
+  async upsertTournamentPlayerStats(): Promise<any> { return null; }
 }
 
 export class SupabaseRepoAdapter implements RepoAsync {
@@ -166,7 +190,9 @@ export class SupabaseRepoAdapter implements RepoAsync {
     return this.toUser(row);
   }
   async addGame(g: IGame) {
-    const payload = {
+    // Pass through optional tournament context if present on the game object (index.tsx sends these for tournament matches)
+    const anyGame: any = g as any;
+    const payload: any = {
       id: g.id, // Pass the ID from the game object
       is_solo_game: g.isSoloGame,
       p1_user_id: g.p1UserId,
@@ -179,6 +205,10 @@ export class SupabaseRepoAdapter implements RepoAsync {
       skeeches: g.skeeches,
       status: g.status,
     };
+    // Include tournament fields when available
+    if (anyGame.tournament_id) payload.tournament_id = anyGame.tournament_id;
+    if (anyGame.tournament_round !== undefined) payload.tournament_round = anyGame.tournament_round;
+    if (anyGame.tournament_match !== undefined) payload.tournament_match = anyGame.tournament_match;
     await this.sb.addGame(payload);
   }
   async updateGame(gameId: string, g: Partial<IGame>) {
@@ -233,6 +263,27 @@ export class SupabaseRepoAdapter implements RepoAsync {
 
   async calculateUserPPR(userId: string): Promise<number> {
     return await this.sb.calculateUserPPR(userId);
+  }
+  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any> {
+    return await this.sb.createTournament(params);
+  }
+  async joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }> {
+    return await this.sb.joinTournamentByCode(userId, joinCode);
+  }
+  async listUserTournaments(userId: string): Promise<any[]> {
+    return await this.sb.listUserTournaments(userId);
+  }
+  async startTournamentWithBracket(tournamentId: string): Promise<any> {
+    return await this.sb.startTournamentWithBracket(tournamentId);
+  }
+  async recordTournamentMatchResult(params: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }): Promise<any> {
+    return await this.sb.recordTournamentMatchResult(params);
+  }
+  async applyBracketAutoAdvances(tournamentId: string): Promise<any> {
+    return await this.sb.applyBracketAutoAdvances(tournamentId);
+  }
+  async upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any): Promise<any> {
+    return await this.sb.upsertTournamentPlayerStats(tournamentId, userId, delta);
   }
 }
 

@@ -1,0 +1,761 @@
+import { TournamentLobbyView, TournamentPlayerVM } from './TournamentLobbyView';
+import type { BracketData } from './BracketView';
+import { v5 as uuidv5 } from 'uuid';
+import { sb } from '../data';
+
+export class TournamentLobbyController {
+  private view: TournamentLobbyView;
+  private channel: any = null;
+  private tournamentId!: string;
+  private currentUserId!: string;
+  private isCreator = false;
+  private name = 'Tournament';
+  private creatorId: string | null = null;
+  private joinCode: string | undefined;
+  private status: string = 'registration';
+  private bracketData: BracketData | null = null;
+  private pollInterval: any = null;
+  // Feature flag: show awards on leaderboard even before tournament is completed
+  private showAwardsEarly: boolean = true;
+
+  constructor(private deps: {
+    getTournamentById: (id: string) => Promise<any>;
+    listTournamentPlayers: (id: string) => Promise<Array<{ user_id: string; seed: number | null }>>;
+    getUserById: (id: string) => Promise<any>;
+    leaveTournament: (tournamentId: string, userId: string) => Promise<void>;
+    startTournament: (id: string) => Promise<any>;
+    applyBracketAutoAdvances?: (tournamentId: string) => Promise<any>;
+    getGameById: (gameId: string) => Promise<any | null>;
+    resumeGame: (gameId: string) => Promise<void>;
+    findLatestGameBetweenUsers: (userAId: string, userBId: string) => Promise<any | null>;
+    recordTournamentMatchResult: (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => Promise<any>;
+    calculateUserPPRForTournament: (tournamentId: string, userId: string) => Promise<number>;
+    showStartMatchModal: (args: { meId: string; opponentId: string; title?: string; matchId?: string; tournamentId: string; round: number; matchIndex: number; startingPlayerId?: string }) => Promise<void>;
+  }) {
+    this.view = new TournamentLobbyView({
+      onStart: () => this.start(),
+      onLeave: () => this.leave(),
+      onBack: () => this.destroy(),
+      onCancel: () => {/* no-op for now */},
+      onMatchClick: (info) => this.handleMatchClick(info),
+      onShowBracket: () => this.showCurrentBracket(),
+      onShowLeaderboard: () => this.showLeaderboard(),
+      onRefresh: () => this.manualRefresh(),
+    });
+  }
+
+  public async open(tournamentId: string, currentUserId: string) {
+    this.tournamentId = tournamentId;
+    this.currentUserId = currentUserId;
+    // Defensive: ensure this is the only tourney view and hide underlying UIs
+    // Remove any previously orphaned tourney views
+    Array.from(document.querySelectorAll('#tourney-lobby')).forEach((el) => {
+      try { el.parentElement?.removeChild(el); } catch {}
+    });
+    // Hide the main lobby beneath so body background shows through cleanly
+    const mainLobby = document.getElementById('skeech-lobby');
+    if (mainLobby) mainLobby.style.display = 'none';
+    // Also hide the board root so we never stack with the bracket view
+    const boardRoot = document.getElementById('skeech-root');
+    if (boardRoot) boardRoot.style.display = 'none';
+
+    const t = await this.deps.getTournamentById(tournamentId);
+    this.name = t?.name || 'Tournament';
+    this.creatorId = t?.creator_id || null;
+    this.isCreator = this.creatorId === currentUserId;
+    this.joinCode = t?.join_code;
+    this.status = t?.status || 'registration';
+
+    // Backfill: ensure host is enrolled in tournament_players (handles older tournaments)
+    try {
+      const currentPlayers = await this.deps.listTournamentPlayers(this.tournamentId);
+      const hostId = this.creatorId;
+      const hostMissing = hostId && !currentPlayers.some(p => p.user_id === hostId);
+      if (hostMissing && this.status === 'registration') {
+        const nextSeed = (currentPlayers.reduce((m, p) => Math.max(m, p.seed ?? 0), 0) + 1) || 1;
+        await sb.from('tournament_players')
+          .insert({ tournament_id: this.tournamentId, user_id: hostId, seed: nextSeed })
+          .select('*')
+          .single();
+      }
+    } catch {}
+
+    // Check if tournament has started before showing view
+    const isStarted = this.status === 'in_progress' || this.status === 'completed';
+
+    if (isStarted && t?.bracket_data) {
+      // Tournament has started - show bracket view directly (hide player list to avoid flash)
+      const players = await this.loadPlayers();
+      this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+      (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
+
+      // If BYE auto-advances are present, apply them server-side to propagate winners
+      let latestBracketData: BracketData | undefined = undefined;
+      try {
+        const bd = t.bracket_data as BracketData;
+        if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+          await this.deps.applyBracketAutoAdvances(this.tournamentId);
+          // Refetch after applying
+          const tAfter = await this.deps.getTournamentById(this.tournamentId);
+          latestBracketData = tAfter?.bracket_data as BracketData | undefined;
+        }
+      } catch {}
+
+      let bracket = (latestBracketData ?? (t.bracket_data as BracketData));
+      this.bracketData = bracket;
+      const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
+      const currentRound = this.estimateCurrentRound(bracket);
+      const resolver = await this.buildNameResolver(bracket);
+      const statuses = await this.buildLiveStatuses(bracket);
+      const updated = await this.persistFinalsIfMissing(bracket, statuses);
+      if (updated) {
+        // Refetch latest tournament to pull server-side advancement into next round slots
+        const t2 = await this.deps.getTournamentById(this.tournamentId);
+        if (t2?.bracket_data) {
+          bracket = t2.bracket_data as BracketData;
+          this.bracketData = bracket;
+        }
+      }
+      const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
+      const isCompleted = (t?.status === 'completed');
+      if (isCompleted) {
+        // Default to results when tournament completed
+        await this.showLeaderboard();
+        // Also update toggle label to 'Results'
+        (this.view as any).setToggleLabels?.('Bracket', 'Results');
+      } else {
+        (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
+        this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted);
+      }
+    } else {
+      // Tournament is in registration - show player list
+      const players = await this.loadPlayers();
+      this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, status: this.status as any });
+      (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
+    }
+
+    // Poll for updates every 15 seconds (fallback for realtime)
+    this.startPolling();
+  }
+
+  public destroy() {
+    if (this.channel) {
+      try { sb.removeChannel(this.channel); } catch {}
+      this.channel = null;
+    }
+    if (this.pollInterval) {
+      clearInterval(this.pollInterval);
+      this.pollInterval = null;
+    }
+    this.view.destroy();
+    // Clean up any remaining tourney-lobby nodes
+    Array.from(document.querySelectorAll('#tourney-lobby')).forEach((el) => {
+      try { el.parentElement?.removeChild(el); } catch {}
+    });
+    // Restore lobby visibility if present
+    const mainLobby = document.getElementById('skeech-lobby');
+    if (mainLobby) mainLobby.style.display = 'block';
+    // Ensure board remains hidden until explicitly shown by renderer
+    const boardRoot = document.getElementById('skeech-root');
+    if (boardRoot && boardRoot.style.display !== 'none') {
+      boardRoot.style.display = 'none';
+    }
+  }
+
+  public async refresh() {
+    const t = await this.deps.getTournamentById(this.tournamentId);
+    if (!t) return;
+    this.status = t.status || this.status;
+    // Apply any pending BYE auto-advances before rendering
+    try {
+      const bd = t.bracket_data as BracketData;
+      if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+        await this.deps.applyBracketAutoAdvances(this.tournamentId);
+      }
+    } catch {}
+    const latest = await this.deps.getTournamentById(this.tournamentId);
+    const bracket = (latest?.bracket_data || t.bracket_data) as BracketData;
+    if (!bracket) return;
+    this.bracketData = bracket;
+    const resolver = await this.buildNameResolver(bracket);
+    const currentRound = this.estimateCurrentRound(bracket);
+    const statuses = await this.buildLiveStatuses(bracket);
+    const updated = await this.persistFinalsIfMissing(bracket, statuses);
+    if (updated) {
+      const t2 = await this.deps.getTournamentById(this.tournamentId);
+      if (t2?.bracket_data) {
+        this.bracketData = t2.bracket_data as BracketData;
+      }
+    }
+    const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses);
+  }
+
+  private async showCurrentBracket() {
+    const t = await this.deps.getTournamentById(this.tournamentId);
+    if (!t?.bracket_data) return;
+    // Apply BYE auto-advances if present
+    try {
+      const bd = t.bracket_data as BracketData;
+      if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+        await this.deps.applyBracketAutoAdvances(this.tournamentId);
+      }
+    } catch {}
+    const t2 = await this.deps.getTournamentById(this.tournamentId);
+    const bracket = (t2?.bracket_data || t.bracket_data) as BracketData;
+    const resolver = await this.buildNameResolver(bracket);
+    const currentRound = this.estimateCurrentRound(bracket);
+    const statuses = await this.buildLiveStatuses(bracket);
+    const displayBracket = this.applyFinalsToBracket(bracket, statuses);
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses);
+  }
+
+  private async showLeaderboard() {
+    // Show loading state immediately while we fetch leaderboard rows
+    this.view.showLeaderboardLoading();
+    const t = await this.deps.getTournamentById(this.tournamentId);
+    const players = await this.deps.listTournamentPlayers(this.tournamentId);
+    const rows: Array<{ userId?: string; userName: string; ppr: number; isMe?: boolean }> = [];
+    const nameMap = new Map<string, string>();
+    for (const p of players) {
+      const u = await this.deps.getUserById(p.user_id);
+      const name = u?.user_name || p.user_id;
+      nameMap.set(p.user_id, name);
+      const ppr = await this.deps.calculateUserPPRForTournament(this.tournamentId, p.user_id);
+      rows.push({ userId: p.user_id, userName: name, ppr, isMe: p.user_id === this.currentUserId });
+    }
+    // If tournament is complete and bracket is available, compute podium & awards
+    const bd = t?.bracket_data;
+    // When showAwardsEarly is enabled, show Awards section during the tournament (pre-completion)
+    if (this.showAwardsEarly && (!t?.status || t.status !== 'completed')) {
+      try {
+        const awards: Array<{ label: string; winner?: string; value?: string }> = [];
+        const pickMax = (key: string, fmt?: (v:any)=>string) => {
+          let bestId: string | null = null; let bestVal: number | undefined = undefined;
+          for (const p of players as any[]) {
+            const v = Number(p?.stats?.[key] ?? 0);
+            if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
+          }
+          if (bestId !== null && bestVal !== undefined) {
+            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          }
+        };
+        const pickMinPos = (key: string, fmt?: (v:any)=>string) => {
+          let bestId: string | null = null; let bestVal: number | undefined = undefined;
+          for (const p of players as any[]) {
+            const raw = p?.stats?.[key];
+            const v = (typeof raw === 'number' && raw>0) ? raw : undefined;
+            if (v === undefined) continue;
+            if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
+          }
+          if (bestId !== null && bestVal !== undefined) {
+            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          }
+        };
+        const pickPPR = () => {
+          if (!rows.length) return;
+          const best = rows.reduce((acc, r) => (r.ppr > (acc?.ppr ?? -Infinity) ? r : acc), undefined as any);
+          if (best && typeof best.ppr === 'number' && best.userName) {
+            awards.push({ label: 'Efficiency (PPR)', winner: best.userName, value: best.ppr.toFixed(2) });
+          }
+        };
+        pickMax('skeechCount');
+        pickMax('busts');
+        pickMax('highestTurnScore');
+        pickMax('longestNoDitchStreak');
+        pickMax('popUps');
+        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`);
+        pickMax('fastestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
+        pickMinPos('slowestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
+        pickPPR();
+
+        // Try to include podium if a final exists; otherwise leave blank
+        const podium: { first?: any; second?: any; third?: any } = {};
+        try {
+          if (bd?.rounds?.length) {
+            const totalRounds = bd.rounds.length;
+            const finalRound = bd.rounds[totalRounds - 1];
+            const semiRound = totalRounds >= 2 ? bd.rounds[totalRounds - 2] : null;
+            const final = finalRound?.matches?.[0];
+            if (final && final.result && (final.a?.user_id || final.b?.user_id)) {
+              const aScore = final.result.aScore ?? 0;
+              const bScore = final.result.bScore ?? 0;
+              const aWon = aScore >= bScore;
+              const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
+              const loserId = aWon ? final.b?.user_id : final.a?.user_id;
+              const winnerUser = await this.deps.getUserById(winnerId);
+              const loserUser = await this.deps.getUserById(loserId);
+              podium.first = { name: winnerUser?.user_name || '', avatar: winnerUser?.profile_image_url || '' };
+              podium.second = { name: loserUser?.user_name || '', avatar: loserUser?.profile_image_url || '' };
+              if (semiRound && semiRound.matches?.length === 2) {
+                const semiLosers: Array<{ uid?: string|null; score: number }> = [];
+                for (const sm of semiRound.matches) {
+                  if (sm?.result) {
+                    const aS = sm.result.aScore ?? 0;
+                    const bS = sm.result.bScore ?? 0;
+                    const aWon2 = aS >= bS;
+                    const loserUid = aWon2 ? sm.b?.user_id : sm.a?.user_id;
+                    const loserScore = aWon2 ? bS : aS;
+                    semiLosers.push({ uid: loserUid, score: loserScore });
+                  }
+                }
+                if (semiLosers.length === 2) {
+                  const best = semiLosers[0].score >= semiLosers[1].score ? semiLosers[0] : semiLosers[1];
+                  if (best.uid) {
+                    const thirdUser = await this.deps.getUserById(best.uid);
+                    podium.third = { name: thirdUser?.user_name || '', avatar: thirdUser?.profile_image_url || '' };
+                  }
+                }
+              }
+            }
+          }
+        } catch {}
+        this.view.showLeaderboardWithPodium(podium, rows, awards);
+        (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
+        return;
+      } catch {}
+    }
+    if (t?.status === 'completed' && bd?.rounds?.length) {
+      const totalRounds = bd.rounds.length;
+      const finalRound = bd.rounds[totalRounds - 1];
+      const semiRound = totalRounds >= 2 ? bd.rounds[totalRounds - 2] : null;
+      const final = finalRound?.matches?.[0];
+      const podium: { first?: any; second?: any; third?: any } = {};
+      const resolveName = async (uid?: string|null) => {
+        if (!uid) return '';
+        const u = await this.deps.getUserById(uid);
+        return u?.user_name || '';
+      };
+      if (final && final.result && (final.a?.user_id || final.b?.user_id)) {
+        const aScore = final.result.aScore ?? 0;
+        const bScore = final.result.bScore ?? 0;
+        const aWon = aScore >= bScore;
+        const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
+        const loserId = aWon ? final.b?.user_id : final.a?.user_id;
+        const winnerUser = await this.deps.getUserById(winnerId);
+        const loserUser = await this.deps.getUserById(loserId);
+        podium.first = { name: winnerUser?.user_name || '', avatar: winnerUser?.profile_image_url || '' };
+        podium.second = { name: loserUser?.user_name || '', avatar: loserUser?.profile_image_url || '' };
+        // Determine 3rd from the two semi-final losers by higher losing score
+        if (semiRound && semiRound.matches?.length === 2) {
+          const semiLosers: Array<{ uid?: string|null; score: number }> = [];
+          for (const sm of semiRound.matches) {
+            if (sm?.result) {
+              const aS = sm.result.aScore ?? 0;
+              const bS = sm.result.bScore ?? 0;
+              const aWon2 = aS >= bS;
+              const loserUid = aWon2 ? sm.b?.user_id : sm.a?.user_id;
+              const loserScore = aWon2 ? bS : aS;
+              semiLosers.push({ uid: loserUid, score: loserScore });
+            }
+          }
+          if (semiLosers.length === 2) {
+            const best = semiLosers[0].score >= semiLosers[1].score ? semiLosers[0] : semiLosers[1];
+            if (best.uid) {
+              const thirdUser = await this.deps.getUserById(best.uid);
+              podium.third = { name: thirdUser?.user_name || '', avatar: thirdUser?.profile_image_url || '' };
+            }
+          }
+        }
+        // Compute awards from tournament_players.stats (best-effort)
+        const awards: Array<{ label: string; winner?: string; value?: string }> = [];
+        const pickMax = (key: string, fmt?: (v:any)=>string) => {
+          let bestId: string | null = null; let bestVal: number | undefined = undefined;
+          for (const p of players as any[]) {
+            const v = Number(p?.stats?.[key] ?? 0);
+            if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
+          }
+          if (bestId !== null && bestVal !== undefined) {
+            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          }
+        };
+        const pickMinPos = (key: string, fmt?: (v:any)=>string) => {
+          let bestId: string | null = null; let bestVal: number | undefined = undefined;
+          for (const p of players as any[]) {
+            const raw = p?.stats?.[key];
+            const v = (typeof raw === 'number' && raw>0) ? raw : undefined;
+            if (v === undefined) continue;
+            if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
+          }
+          if (bestId !== null && bestVal !== undefined) {
+            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          }
+        };
+        // Derived PPR: totalPoints/totalRolls with threshold
+        const pickPPR = () => {
+          if (!rows.length) return;
+          const best = rows.reduce((acc, r) => (r.ppr > (acc?.ppr ?? -Infinity) ? r : acc), undefined as any);
+          if (best && typeof best.ppr === 'number' && best.userName) {
+            awards.push({ label: 'Efficiency (PPR)', winner: best.userName, value: best.ppr.toFixed(2) });
+          }
+        };
+        pickMax('skeechCount');
+        pickMax('busts');
+        pickMax('highestTurnScore');
+        pickMax('longestNoDitchStreak');
+        pickMax('popUps');
+        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`);
+        pickMax('fastestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
+        pickMinPos('slowestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
+        pickPPR();
+
+        this.view.showLeaderboardWithPodium(podium, rows, awards);
+        (this.view as any).setToggleLabels?.("Bracket", "Results");
+        return;
+      }
+    }
+    // Default fallback
+    this.view.showLeaderboard(rows);
+(this.view as any).setToggleLabels?.("Bracket", "Leaderboard");
+  }
+
+  private async loadPlayers(): Promise<TournamentPlayerVM[]> {
+    const rows = await this.deps.listTournamentPlayers(this.tournamentId);
+    const players: TournamentPlayerVM[] = [];
+    for (const r of rows) {
+      const u = await this.deps.getUserById(r.user_id);
+      players.push({ userId: r.user_id, userName: u?.user_name || 'Player', profileImageUrl: u?.profile_image_url, seed: r.seed, isHost: this.creatorId === r.user_id });
+    }
+    // sort by seed
+    players.sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
+    return players;
+  }
+
+  private async leave() {
+    await this.deps.leaveTournament(this.tournamentId, this.currentUserId);
+    this.destroy();
+  }
+
+  private async start() {
+    if (!this.isCreator) return;
+    const updated: any = await this.deps.startTournament(this.tournamentId);
+    // Immediately mark local status to avoid duplicate bracket rendering from poller
+    this.status = 'in_progress';
+    let bracket = (updated && (updated as any).bracket_data) as BracketData;
+    // Immediately apply BYE auto-advances if present so next round slots are populated
+    try {
+      if ((bracket as any)?.autoAdvances && (bracket as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+        await this.deps.applyBracketAutoAdvances(this.tournamentId);
+        const t2 = await this.deps.getTournamentById(this.tournamentId);
+        if (t2?.bracket_data) bracket = t2.bracket_data as BracketData;
+      }
+    } catch {}
+    this.bracketData = bracket;
+    const currentRound = this.estimateCurrentRound(bracket);
+    const resolver = await this.buildNameResolver(bracket);
+    this.view.showBracket(bracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined);
+  }
+
+  private estimateCurrentRound(data: BracketData): number {
+    for (const r of data.rounds) {
+      // A match is considered pending only if it's a real PvP slot (not a BYE)
+      // and has no recorded result yet.
+      const anyPending = r.matches.some((m: any) => {
+        const isBye = !!m.isBye;
+        const hasBothPlayers = !!(m.a?.user_id) && !!(m.b?.user_id);
+        if (isBye) return false; // BYE matches do not block round progression
+        if (!hasBothPlayers) return false; // Unassigned slots shouldn't block either
+        return !m.result;
+      });
+      if (anyPending) return r.round;
+    }
+    return data.rounds[data.rounds.length - 1]?.round || 1;
+  }
+
+  private findMyMatchFocus(data: BracketData, userId: string | null): { round: number; matchIndex: number } | null {
+    if (!userId) return null;
+    for (const r of data.rounds) {
+      for (const m of r.matches) {
+        if (m.a?.user_id === userId || m.b?.user_id === userId) {
+          return { round: r.round, matchIndex: m.matchIndex };
+        }
+      }
+    }
+    return null;
+  }
+
+  private async handleMatchClick(info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null }) {
+    const a = info.aUserId || null;
+    const b = info.bUserId || null;
+    // Ended? (has result)
+    if (info.result) {
+      // TODO: In future, show summary/observer. For now, do nothing.
+      return;
+    }
+    // Not started or in-progress
+    if (this.currentUserId && (this.currentUserId === a || this.currentUserId === b)) {
+      // Current user is in this unstarted match: show ready-to-start modal
+      const opponentId = this.currentUserId === a ? (b as string) : (a as string);
+      if (opponentId) {
+        const title = this.makeMatchTitle(info.round);
+        const deterministicKey = `${this.tournamentId}:${info.round}:${info.matchIndex}`;
+        // Deterministic, valid UUID for this tournament match
+        const matchId = uuidv5(deterministicKey, uuidv5.URL);
+        // If a game already exists for this match, handle accordingly
+        const existing = await this.deps.getGameById(matchId);
+        if (existing && existing.status === 'active') {
+          await this.deps.resumeGame(matchId);
+          return;
+        }
+        if (existing && existing.status === 'completed') {
+          // Completed games should not be re-started; simply ignore click for now
+          return;
+        }
+
+        // Determine starting player based on tournament seeding
+        // Higher seed (e.g., 7) goes first; lower seed (e.g., 2) is "home team" and goes second
+        let startingPlayerId: string | undefined = undefined;
+        try {
+          const players = await this.deps.listTournamentPlayers(this.tournamentId);
+          const currentSeed = players.find(p => p.user_id === this.currentUserId)?.seed || 999;
+          const opponentSeed = players.find(p => p.user_id === opponentId)?.seed || 999;
+          // Higher seed number goes first
+          startingPlayerId = opponentSeed > currentSeed ? opponentId : this.currentUserId;
+        } catch (e) {
+          console.warn('Failed to determine starting player from seeds', e);
+        }
+
+        await this.deps.showStartMatchModal({ meId: this.currentUserId, opponentId, title, matchId, tournamentId: this.tournamentId, round: info.round, matchIndex: info.matchIndex, startingPlayerId });
+      }
+      return;
+    }
+    // Not my match and not started: do nothing for now
+  }
+
+  private makeMatchTitle(roundNumber: number): string {
+    const bd = this.bracketData;
+    if (!bd) return `Round ${roundNumber} Matchup`;
+    const totalRounds = bd.rounds.length;
+    const round = bd.rounds.find(r => r.round === roundNumber);
+    const matches = round?.matches.length || 0;
+    if (matches === 1 && roundNumber === totalRounds) return 'Championship Matchup';
+    if (matches === 2 && roundNumber === totalRounds - 1) return 'Semi-final Matchup';
+    return `Round ${roundNumber} Matchup`;
+  }
+
+  private async buildNameResolver(data: BracketData) {
+    const ids = new Set<string>();
+    for (const r of data.rounds) {
+      for (const m of r.matches) {
+        if (m.a?.user_id) ids.add(m.a.user_id);
+        if (m.b?.user_id) ids.add(m.b.user_id);
+      }
+    }
+    const cache = new Map<string, string>();
+    await Promise.all(Array.from(ids).map(async (id) => {
+      try {
+        const u = await this.deps.getUserById(id);
+        cache.set(id, u?.user_name || id);
+      } catch {
+        cache.set(id, id);
+      }
+    }));
+    return (userId?: string | null) => {
+      if (!userId) return '—';
+      return cache.get(userId) || userId;
+    };
+  }
+
+  private async buildLiveStatuses(data: BracketData): Promise<Record<string, import('./BracketView').MatchLiveStatus | undefined>> {
+    const statuses: Record<string, import('./BracketView').MatchLiveStatus | undefined> = {};
+    const tasks: Array<Promise<void>> = [];
+    for (const r of data.rounds) {
+      for (const m of r.matches) {
+        if (m.result) continue; // Completed
+        // Only if both players assigned
+        if (!m.a?.user_id || !m.b?.user_id) continue;
+        const matchId = uuidv5(`${this.tournamentId}:${r.round}:${m.matchIndex}`, uuidv5.URL);
+        tasks.push((async () => {
+          try {
+            let game = await this.deps.getGameById(matchId);
+            if (!game) {
+              // Fallback for legacy games created before deterministic IDs
+              const aId = m.a?.user_id || '';
+              const bId = m.b?.user_id || '';
+              if (aId && bId) {
+                game = await this.deps.findLatestGameBetweenUsers(aId, bId);
+              }
+            }
+            if (game && game.status === 'active' && game.game_state_json) {
+              const gs = game.game_state_json || {};
+              // Map p1/p2 scores to bracket A/B positions by user id
+              let aScore = 0, bScore = 0;
+              if (game.p1_user_id === (m.a!.user_id)) {
+                aScore = Array.isArray(gs.scores) ? (gs.scores[0] ?? 0) : (game.p1_score ?? 0);
+                bScore = Array.isArray(gs.scores) ? (gs.scores[1] ?? 0) : (game.p2_score ?? 0);
+              } else {
+                // Swap if p1 is actually bracket B
+                aScore = Array.isArray(gs.scores) ? (gs.scores[1] ?? 0) : (game.p2_score ?? 0);
+                bScore = Array.isArray(gs.scores) ? (gs.scores[0] ?? 0) : (game.p1_score ?? 0);
+              }
+              const currentPlayerIndex = gs.currentPlayer ?? 0;
+              const currentPlayerId = currentPlayerIndex === 0 ? game.p1_user_id : game.p2_user_id;
+              const currentPlayerSide: 'A' | 'B' = (currentPlayerId === (m.a!.user_id)) ? 'A' : 'B';
+              const name = await this.deps.getUserById(currentPlayerId);
+              const currentPlayerName = name?.user_name || 'Player';
+              statuses[`${r.round}:${m.matchIndex}`] = {
+                aScore,
+                bScore,
+                round: gs.round ?? 1,
+                ballsLeft: gs.ballsLeft ?? 0,
+                currentPlayerName,
+                currentPlayerSide,
+                phase: gs.phase,
+                suddenDeathRound: gs.suddenDeathRound,
+              };
+            } else if (game && game.status === 'completed') {
+              // Completed game: check if it ended in sudden death or regular play
+              let aScore = 0, bScore = 0;
+              let isSuddenDeathFinal = false;
+              const gs = game.game_state_json || {};
+
+              // If phase is 'over' and we were in sudden death, use sudden death scores
+              if (gs.phase === 'over' && Array.isArray(gs.suddenDeathScores) && (gs.suddenDeathScores[0] > 0 || gs.suddenDeathScores[1] > 0)) {
+                // Map sudden death scores to bracket A/B using the p1_user_id mapping
+                if (game.p1_user_id === (m.a!.user_id)) {
+                  aScore = Number(gs.suddenDeathScores[0] ?? 0);
+                  bScore = Number(gs.suddenDeathScores[1] ?? 0);
+                } else {
+                  aScore = Number(gs.suddenDeathScores[1] ?? 0);
+                  bScore = Number(gs.suddenDeathScores[0] ?? 0);
+                }
+                isSuddenDeathFinal = true;
+              } else if (Array.isArray(gs.scores)) {
+                // Fall back to regular scores from game_state_json if present
+                if (game.p1_user_id === (m.a!.user_id)) {
+                  aScore = Number(gs.scores[0] ?? 0);
+                  bScore = Number(gs.scores[1] ?? 0);
+                } else {
+                  aScore = Number(gs.scores[1] ?? 0);
+                  bScore = Number(gs.scores[0] ?? 0);
+                }
+              } else {
+                // Use regular game scores from p1_score/p2_score columns
+                if (game.p1_user_id === (m.a!.user_id)) {
+                  aScore = game.p1_score ?? 0;
+                  bScore = game.p2_score ?? 0;
+                } else {
+                  aScore = game.p2_score ?? 0;
+                  bScore = game.p1_score ?? 0;
+                }
+              }
+              statuses[`${r.round}:${m.matchIndex}`] = {
+                aScore,
+                bScore,
+                round: 0,
+                ballsLeft: 0,
+                currentPlayerName: '',
+                isFinal: true,
+                phase: isSuddenDeathFinal ? 'sudden_death' : undefined,
+                suddenDeathRound: gs.suddenDeathRound,
+              } as any;
+            } else {
+              // leave blank if truly no record found
+            }
+          } catch {
+            // Ignore failures for individual matches
+          }
+        })());
+      }
+    }
+    await Promise.all(tasks);
+    return statuses;
+  }
+
+  private applyFinalsToBracket(bracket: BracketData, statuses: Record<string, import('./BracketView').MatchLiveStatus | undefined>): BracketData {
+    // Clone shallowly for safe render updates
+    const clone: BracketData = { ...bracket, rounds: bracket.rounds.map(r => ({ ...r, matches: r.matches.map(m => ({ ...m })) })) } as any;
+    for (const r of clone.rounds) {
+      for (const m of r.matches) {
+        const key = `${r.round}:${m.matchIndex}`;
+        const st = statuses[key];
+        if (!m.result && st?.isFinal) {
+          m.result = { aScore: st.aScore, bScore: st.bScore } as any;
+        }
+      }
+    }
+    return clone;
+  }
+
+  private async persistFinalsIfMissing(bracket: BracketData, statuses: Record<string, import('./BracketView').MatchLiveStatus | undefined>): Promise<boolean> {
+    // For any match with no bracket result but with a discovered final in DB, record it so the next render has updated bracket_data
+    const tasks: Array<Promise<any>> = [];
+    for (const r of bracket.rounds) {
+      for (const m of r.matches) {
+        if (m.result) continue;
+        const st = statuses[`${r.round}:${m.matchIndex}`];
+        if (st && st.isFinal && m.a?.user_id && m.b?.user_id) {
+          const aScore = st.aScore;
+          const bScore = st.bScore;
+          const winnerUserId = aScore >= bScore ? m.a.user_id : m.b.user_id;
+          tasks.push(this.deps.recordTournamentMatchResult({
+            tournamentId: this.tournamentId,
+            round: r.round,
+            matchIndex: m.matchIndex,
+            aScore,
+            bScore,
+            winnerUserId
+          }));
+        }
+      }
+    }
+    if (!tasks.length) return false;
+    try {
+      await Promise.all(tasks);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private startPolling() {
+    // Poll immediately, then every 15 seconds
+    this.pollForUpdates();
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 15000);
+  }
+
+  private async pollForUpdates() {
+    try {
+      // Check for tournament status changes (registration -> in_progress)
+      const t = await this.deps.getTournamentById(this.tournamentId);
+      if (!t) return;
+
+      const newStatus = t.status || 'registration';
+
+      // If tournament started, navigate to bracket
+      if (newStatus === 'in_progress' && this.status === 'registration') {
+        this.status = newStatus;
+        if (t.bracket_data) {
+          const bracket = t.bracket_data as BracketData;
+          this.bracketData = bracket;
+          const currentRound = this.estimateCurrentRound(bracket);
+          const resolver = await this.buildNameResolver(bracket);
+          const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
+          this.view.showBracket(bracket, currentRound, this.currentUserId, resolver, myFocus || undefined);
+        }
+        return; // Bracket view shown, stop polling player list
+      }
+
+      // If still in registration, update player list
+      if (this.status === 'registration') {
+        const updated = await this.loadPlayers();
+        this.view.updatePlayers(updated);
+      }
+    } catch (err) {
+      console.error('Tournament poll error:', err);
+    }
+  }
+
+  public async manualRefresh() {
+    await this.pollForUpdates();
+  }
+}
+
+
+
+
+
+
+
+
+

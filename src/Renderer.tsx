@@ -14,6 +14,8 @@ import './widgets/Widgets.css';
 import { WidgetManager } from './widgets/WidgetManager';
 import { sidePanelConfig } from './widgets/widgetConfig';
 export type BallView = { pos:{x:number;y:number}; r:number };
+// Cap devicePixelRatio to reduce overdraw on high-DPI 4K displays (Chrome on Windows)
+const MAX_DPR = 1.5;
 
 
 export type RendererHandlers = {
@@ -45,6 +47,11 @@ export type RendererHandlers = {
   refreshLobby?: () => void;                   // refresh lobby data (polling)
   // End-game actions
   requestRematch?: () => void;                 // when Rematch button is clicked
+  // Tournaments
+  createTournament?: (args: { name: string; joinCode: string; maxPlayers?: number }) => Promise<{ id: string; name: string; join_code: string }>;
+  goToTournamentLobby?: (tournamentId: string) => void;
+  joinTournamentByCode?: (code: string) => Promise<{ tournamentId: string; name: string }>;
+  listMyTournaments?: () => Promise<Array<{ id: string; name: string; status: string; bracket_data?: any; creator_id: string }>>;
   // input is grouped so we don't clutter
   input?: {
     down?: (p: {x:number;y:number}, time: number) => void;
@@ -69,7 +76,7 @@ export class Renderer {
   ctx!: CanvasRenderingContext2D;
   ballColor: string = '#9a9a9a'; // Default silver ball color
   boardBackgroundColor: string = '#5d432c'; // Default brown board background
-  dpr = Math.max(1, (window as any).devicePixelRatio || 1);
+  dpr = Math.min(MAX_DPR, Math.max(1, (window as any).devicePixelRatio || 1));
   private lobbyRoot!: HTMLDivElement;
   private lobbyListEl!: HTMLDivElement;
   private lobbyInviteBtn!: HTMLButtonElement;
@@ -80,6 +87,7 @@ export class Renderer {
   private boundClickCloseMenu?: (e: MouseEvent) => void;
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
+  private isTournamentGame = false;
   private isIntroActive = false;
   public isAIGame: boolean = false;
   public isGameOver = false;
@@ -613,7 +621,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Overlay (unchanged)
     this.overlay = document.createElement("div");
-    this.overlay.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:1000";
+    this.overlay.style.cssText = "position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.6);z-index:5000";
     this.overlay.innerHTML = this.ovHTML;
     document.body.appendChild(this.overlay);
     //   this.handlers.resetGame?.();
@@ -632,13 +640,22 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Find Match button
     const findMatchBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyFindMatch')!;
+    // Tournament button
+    const tournamentBtn = this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyTournament');
 
     this.lobbyRoot.querySelector<HTMLButtonElement>('#lobbyProfile')!.onclick = () => this.profileManager.showProfileModal();
     this.lobbySoloBtn.onclick = () => this.handlers.lobbySolo?.();
 
     findMatchBtn.onclick = () => {
       this.handlers.lobbyFindMatch?.();
-    };    
+    };
+
+    if (tournamentBtn) {
+      tournamentBtn.onclick = () => {
+        this.showTournamentEntry();
+      };
+    }
+    
   }
 
   private touchedThisBall = false;
@@ -790,18 +807,29 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // Clear existing items
     menuDropdown.innerHTML = '';
 
-    const menuItems = [
-      { label: "Back to Lobby", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } },
-    ];
+    const menuItems: Array<{ label: string; handler: () => void }> = [];
 
-    if (this.isGameOver) {
-      // After game ends, show "Rematch"
-      menuItems.push({ label: "Rematch", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRematch?.(); } });
+    // Always provide a way back
+    const backLabel = this.isTournamentGame ? "Back to Tournament" : "Back to Lobby";
+    menuItems.push({ label: backLabel, handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } });
+
+    if (this.isTournamentGame) {
+      // Tournament-specific menu
+      if (!this.isGameOver) {
+        // During game: allow Quit
+        menuItems.push({ label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } });
+      }
+      // After game: only Back to Lobby (already added). No Rematch/Restart in tournaments.
     } else {
-      // During game, show "Restart" and "Quit"
-      menuItems.push({ label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } });
-      if (!this.isAIGame) {
+      if (this.isGameOver) {
+        // After non-tournament game ends, show Rematch
+        menuItems.push({ label: "Rematch", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRematch?.(); } });
+      } else {
+        // During non-tournament games, show Restart and Quit
+        menuItems.push({ label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } });
+        if (!this.isAIGame) {
           menuItems.push({ label: "Quit", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestQuit?.(); } });
+        }
       }
     }
 
@@ -831,17 +859,26 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p1.wins || 0;
                 const losses = p1.losses || 0;
                 const ppr = p1.avgPPR || 0;
-                // Keep roll data in user object for later use, but don't display
-                statsEl.innerHTML = `
-                    <div class="stat">
-                        <span class="stat-label">W-L</span>
-                        <span class="stat-value">${wins}-${losses}</span>
-                    </div>
-                    <div class="stat">
-                        <span class="stat-label">PPR</span>
-                        <span class="stat-value">${ppr.toFixed(2)}</span>
-                    </div>
-                `;
+                // Hide W-L for tournament games
+                if (this.isTournamentGame) {
+                    statsEl.innerHTML = `
+                        <div class="stat">
+                            <span class="stat-label">PPR</span>
+                            <span class="stat-value">${ppr.toFixed(2)}</span>
+                        </div>
+                    `;
+                } else {
+                    statsEl.innerHTML = `
+                        <div class="stat">
+                            <span class="stat-label">W-L</span>
+                            <span class="stat-value">${wins}-${losses}</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">PPR</span>
+                            <span class="stat-value">${ppr.toFixed(2)}</span>
+                        </div>
+                    `;
+                }
             }
             if (imageEl) {
                 imageEl.src = p1.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
@@ -867,17 +904,26 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const wins = p2.wins || 0;
                 const losses = p2.losses || 0;
                 const ppr = p2.avgPPR || 0;
-                // Keep roll data in user object for later use, but don't display
-                statsEl.innerHTML = `
-                    <div class="stat">
-                        <span class="stat-label">W-L</span>
-                        <span class="stat-value">${wins}-${losses}</span>
-                    </div>
-                    <div class="stat">
-                        <span class="stat-label">PPR</span>
-                        <span class="stat-value">${ppr.toFixed(2)}</span>
-                    </div>
-                `;
+                // Hide W-L for tournament games
+                if (this.isTournamentGame) {
+                    statsEl.innerHTML = `
+                        <div class="stat">
+                            <span class="stat-label">PPR</span>
+                            <span class="stat-value">${ppr.toFixed(2)}</span>
+                        </div>
+                    `;
+                } else {
+                    statsEl.innerHTML = `
+                        <div class="stat">
+                            <span class="stat-label">W-L</span>
+                            <span class="stat-value">${wins}-${losses}</span>
+                        </div>
+                        <div class="stat">
+                            <span class="stat-label">PPR</span>
+                            <span class="stat-value">${ppr.toFixed(2)}</span>
+                        </div>
+                    `;
+                }
             }
             if (imageEl) {
                 imageEl.src = p2.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
@@ -1040,7 +1086,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Profile modal is now handled by ProfileManager
     // Context + loop
-    const ctx = this.canvas.getContext("2d");
+    const ctx = (this.canvas.getContext("2d", { alpha: false, desynchronized: true } as any) || this.canvas.getContext("2d")) as CanvasRenderingContext2D | null;
     if (!ctx) throw new Error("Canvas 2D not supported or context unavailable");
     this.ctx = ctx;
 
@@ -1363,14 +1409,24 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       const rematchBtn = this.overlay.querySelector<HTMLButtonElement>('#rematchBtn');
       const lobbyBtn = this.overlay.querySelector<HTMLButtonElement>('#lobbyBtn');
 
+      // In tournament games, hide the Rematch option
       if (rematchBtn) {
-        rematchBtn.onclick = () => {
-          this.overlay.style.display = 'none';
-          this.handlers.requestRematch?.();
-        };
+        if (this.isTournamentGame) {
+          rematchBtn.style.display = 'none';
+        } else {
+          rematchBtn.onclick = () => {
+            this.overlay.style.display = 'none';
+            this.handlers.requestRematch?.();
+          };
+        }
       }
 
       if (lobbyBtn) {
+        // If this was a tournament game, clarify destination in the button label
+        if (this.isTournamentGame) {
+          const label = lobbyBtn.querySelector('.text') as HTMLDivElement | null;
+          if (label) label.textContent = 'Return to Tournament';
+        }
         lobbyBtn.onclick = () => {
           this.overlay.style.display = 'none';
           this.handlers.returnToLobby?.();
@@ -1802,21 +1858,23 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.modalOpen = false;
   }
 
-  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void) {
+  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void, titleText?: string, isTournament?: boolean) {
     // Start pinball light show for multiplayer matches
     this.startPinballLightShow();
 
-    this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting);
+    this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting, titleText, isTournament);
     this.overlay.style.display = 'flex';
     this.modalOpen = true;
 
     const startBtn = this.overlay.querySelector('#startMatchBtn') as HTMLButtonElement;
+    const cancelBtn = this.overlay.querySelector('#cancelMatchBtn') as HTMLButtonElement;
+
     if (startBtn) {
       startBtn.onclick = () => {
         // Disable button and show spinner
         startBtn.disabled = true;
         startBtn.classList.add('waiting');
-        
+
         const iconEl = startBtn.querySelector('.icon');
         const textEl = startBtn.querySelector('.text');
 
@@ -1826,9 +1884,17 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         if (textEl) {
           (textEl as HTMLElement).textContent = 'Waiting...';
         }
-        
+
         // Call onStartMatch to signal readiness
         onStartMatch();
+      };
+    }
+
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        this.hideOverlay();
+        this.modalOpen = false;
+        this.stopPinballLightShow();
       };
     }
   }
@@ -1857,6 +1923,260 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     }
   }
 
+  public setTournamentMode(isTournament: boolean) {
+    this.isTournamentGame = isTournament;
+    // Re-render menu to reflect new options
+    this.renderGameMenu();
+  }
 
+
+
+  // UI-only Tournament flow
+  private randomJoinCode(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let out = '';
+    for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+    return out;
+  }
+
+  public async showTournamentEntry() {
+    this.overlay.innerHTML = RendererTemplates.tournamentEntry();
+    this.overlay.style.display = 'flex';
+    this.modalOpen = true;
+
+    // Close button handler
+    const closeBtn = this.overlay.querySelector('#tournamentClose') as HTMLButtonElement | null;
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        this.hideOverlay();
+        this.modalOpen = false;
+      };
+    }
+
+    const startBtn = this.overlay.querySelector('#tourneyStartBtn') as HTMLButtonElement | null;
+    const joinInput = this.overlay.querySelector('#tourneyJoinCode') as HTMLInputElement | null;
+    const joinSection = this.overlay.querySelector('#tourneyJoinSection') as HTMLDivElement | null;
+    const errorEl = this.overlay.querySelector('#tourneyJoinError') as HTMLDivElement | null;
+    const originalJoinHTML = joinSection ? joinSection.innerHTML : '';
+
+    if (joinInput) {
+      joinInput.placeholder = 'ex: ' + this.randomJoinCode();
+      joinInput.value = '';
+      let pendingTimer: number | null = null;
+      let joining = false;
+      const clearTimer = () => { if (pendingTimer !== null) { clearTimeout(pendingTimer); pendingTimer = null; } };
+      const setError = (msg: string) => { if (errorEl) errorEl.textContent = msg; };
+      const onInput = () => {
+        // Sanitize and enforce A-Z0-9, length <= 6
+        const raw = joinInput.value || '';
+        const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+        if (cleaned !== joinInput.value) joinInput.value = cleaned;
+        setError('');
+        clearTimer();
+        if (cleaned.length === 4 && !joining) {
+          joining = true;
+          (async () => {
+            try {
+              const result = await this.handlers.joinTournamentByCode?.(cleaned);
+              // Success: go to lobby
+              this.hideOverlay();
+              this.modalOpen = false;
+              if (result?.tournamentId) this.handlers.goToTournamentLobby?.(result.tournamentId);
+            } catch (e: any) {
+              // Show subtle error
+              setError('tournament code not found');
+            } finally {
+              joining = false;
+            }
+          })();
+        }
+      };
+      joinInput.addEventListener('input', onInput);
+    }
+
+    // Helper to format tournament status/placement for current user
+    const formatTournamentStatus = (tournament: any): string => {
+      const { status, bracket_data } = tournament;
+      const me = this.currentUser?.id;
+      const bd = bracket_data;
+
+      if (bd?.rounds && me) {
+        const rounds: any[] = bd.rounds || [];
+        const totalRounds = rounds.length || 1;
+        // Search from final back to round 1 for the user's last decided match
+        for (let idx = totalRounds - 1; idx >= 0; idx--) {
+          const rNum = rounds[idx].round;
+          for (const m of rounds[idx].matches) {
+            const inMatch = (m.a?.user_id === me) || (m.b?.user_id === me);
+            if (!inMatch) continue;
+            if (!m.result) {
+              // No result yet
+              return status === 'in_progress' ? `Round ${rNum}` : 'In Progress';
+            }
+            const aScore = m.result?.aScore ?? 0;
+            const bScore = m.result?.bScore ?? 0;
+            const aWon = aScore >= bScore;
+            const meIsA = m.a?.user_id === me;
+            const meWon = meIsA ? aWon : !aWon;
+            if (meWon) {
+              if (rNum === totalRounds) return '🥇 1st place';
+              // Won this round but knocked out later; keep searching earlier rounds
+              continue;
+            } else {
+              if (rNum === totalRounds) return '🥈 2nd place';
+              return `Lost in Round ${rNum}`;
+            }
+          }
+        }
+        // If we never found a match for the user, fall back to status
+      }
+
+      // Fallbacks
+      if (status === 'in_progress' && bd?.rounds) {
+        const firstPending = bd.rounds.find((r: any) => r.matches.some((m: any) => !m.result));
+        if (firstPending) return `Round ${firstPending.round}`;
+        const lastRound = bd.rounds[bd.rounds.length - 1];
+        return lastRound ? `Round ${lastRound.round}` : 'In Progress';
+      }
+
+      return status.split('_').map((word: string) => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+    };
+
+    // Populate "Your Tournaments" list
+    const myList = this.overlay.querySelector('#tourneyMyList') as HTMLDivElement | null;
+    if (myList && this.handlers.listMyTournaments) {
+      try {
+        const rows = await this.handlers.listMyTournaments();
+        if (!rows || rows.length === 0) {
+          myList.innerHTML = '<div style="opacity:.7;">No tournaments yet</div>';
+        } else {
+          myList.innerHTML = rows.map(r => {
+            const isHost = r.creator_id && this.currentUser && r.creator_id === this.currentUser.id;
+            const name = `${r.name}${isHost ? ' (host)' : ''}`;
+            return `
+              <div class="tournament-my-item" data-id="${r.id}">
+                <div class="tournament-my-name">${name}</div>
+                <div class="tournament-my-status">${formatTournamentStatus(r)}</div>
+              </div>
+            `;
+          }).join('');
+          myList.querySelectorAll('.tournament-my-item').forEach(el => {
+            el.addEventListener('click', () => {
+              const id = (el as HTMLElement).getAttribute('data-id')!;
+              this.hideOverlay();
+              this.modalOpen = false;
+              this.handlers.goToTournamentLobby?.(id);
+            });
+          });
+        }
+      } catch {}
+    }
+
+    if (startBtn && joinSection) {
+      startBtn.onclick = () => {
+        // Replace join section with creation form (name + submit + cancel)
+        joinSection.innerHTML = `
+          <label for=\"tourneyName\" class=\"tournament-label\">Tournament Name</label>
+          <input id=\"tourneyName\" type=\"text\" class=\"tournament-input\" placeholder=\"2025 SkrollrDerby\" />
+          <div class=\"tournament-create-actions\">
+            <button id=\"tourneyCreateSubmit\" class=\"skeech-btn-icon\" style=\"flex:1;\">
+              <div class=\"icon\">✅</div>
+              <div class=\"text\">Create</div>
+            </button>
+            <button id=\"tourneyCreateCancel\" class=\"skeech-btn-icon tournament-cancel-btn\" style=\"flex:1;\">
+              <div class=\"icon\">✖️</div>
+              <div class=\"text\">Cancel</div>
+            </button>
+          </div>
+        `;
+
+        const submit = joinSection.querySelector('#tourneyCreateSubmit') as HTMLButtonElement | null;
+        const cancel = joinSection.querySelector('#tourneyCreateCancel') as HTMLButtonElement | null;
+        // Ensure order: Cancel (left), Create (right)
+        const parent = joinSection.querySelector('.tournament-create-actions') as HTMLDivElement | null;
+        if (parent && submit && cancel) {
+          parent.innerHTML = '';
+          parent.appendChild(cancel);
+          parent.appendChild(submit);
+        }
+        if (submit) {
+          submit.onclick = async () => {
+            const nameInput = joinSection.querySelector('#tourneyName') as HTMLInputElement | null;
+            const name = (nameInput?.value || '').trim() || "My Tournament";
+            const joinCode = this.randomJoinCode();
+            try {
+              const created = await this.handlers.createTournament?.({ name, joinCode, maxPlayers: 16 });
+              const code = created?.join_code || joinCode;
+              // Show the code prominently with copy button
+              this.overlay.innerHTML = RendererTemplates.tournamentCreated(name, code);
+              const copyBtn = this.overlay.querySelector('#copyTourneyCode') as HTMLButtonElement | null;
+              const toast = this.overlay.querySelector('#copyToast') as HTMLDivElement | null;
+              const goBtn = this.overlay.querySelector('#goTourneyLobby') as HTMLButtonElement | null;
+
+              const doToast = (msg: string) => {
+                if (!toast) return;
+                toast.textContent = msg;
+                toast.classList.add('show');
+                setTimeout(() => toast.classList.remove('show'), 1200);
+              };
+
+              const robustCopy = async (text: string) => {
+                try {
+                  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                    await navigator.clipboard.writeText(text);
+                    return true;
+                  }
+                } catch {}
+                try {
+                  const ta = document.createElement('textarea');
+                  ta.value = text;
+                  ta.style.position = 'fixed';
+                  ta.style.left = '-9999px';
+                  document.body.appendChild(ta);
+                  ta.focus();
+                  ta.select();
+                  const ok = document.execCommand('copy');
+                  document.body.removeChild(ta);
+                  return ok;
+                } catch {
+                  return false;
+                }
+              };
+
+              if (copyBtn) {
+                copyBtn.onclick = async () => {
+                  const ok = await robustCopy(code);
+                  doToast(ok ? 'Copied!' : 'Copy failed');
+                };
+              }
+              if (goBtn) {
+                goBtn.onclick = () => {
+                  const id = (created as any)?.id;
+                  this.hideOverlay();
+                  this.modalOpen = false;
+                  this.handlers.goToTournamentLobby?.(id);
+                };
+              }
+            } catch (e) {
+              // On error, show a soft message in place
+              const err = document.createElement('div');
+              err.style.color = '#ff9b9b';
+              err.style.fontSize = '12px';
+              err.style.marginTop = '8px';
+              err.textContent = 'Failed to create tournament. Please try again.';
+              joinSection.appendChild(err);
+            }
+          };
+        }
+        if (cancel) {
+          cancel.onclick = () => {
+            // Exit the tournament modal entirely
+            this.hideOverlay();
+            this.modalOpen = false;
+          };
+        }
+      };
+    }
+  }
 
 }

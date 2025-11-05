@@ -1,222 +1,146 @@
-# Tournament Feature
+# Tournament System Overview
 
-## Overview
+This document summarizes the tournament feature as implemented: schema, UI/UX, bracket logic, match launch flow, advancement, results/awards, and helpful references. It’s intended as a quick handoff so we can resume work in a new thread without losing context.
 
-A tournament system allowing groups of players to compete in single-elimination bracket competitions with automatic matchmaking, real-time bracket updates, and comprehensive statistics tracking.
+## Database and Migrations
 
-**Bracket System**: Flexible player count with first-round byes
-- Accepts any number of players (minimum 4)
-- Rounds up to next power of 2 for bracket slots (e.g., 10 players → 16-slot bracket)
-- Top seeds receive first-round byes: `numByes = nextPowerOf2 - playerCount`
-- Seeding: Players assigned to seeds #1 through #entrants, remaining slots are byes
-- Standard single-elimination advancement
+- Tables (via `migrations/0004_add_tournaments.sql`)
+  - `tournaments`
+    - `id uuid PK`
+    - `name text`
+    - `join_code text` (unique, 6-char)
+    - `creator_id uuid` (FK -> `public.users(id)`)
+    - `max_players int`, `status enum('registration'|'in_progress'|'completed')`
+    - `bracket_data jsonb` (full bracket tree + results)
+    - `created_at`, `started_at`, `completed_at`
+  - `tournament_players`
+    - Composite PK (`tournament_id`, `user_id`)
+    - `seed int`, `placement int`, `stats jsonb`, `joined_at timestamptz`
+  - `games` extended with tournament fields
+    - `tournament_id uuid` (nullable)
+    - `tournament_round int` (nullable)
+    - `tournament_match int` (nullable)
 
-**Access**: Tournament button on lobby screen bottom bar
+- Data helpers (Supabase repo in `src/data.ts`)
+  - `createTournament({ name, creatorId, maxPlayers, joinCode })`
+  - `getTournamentByJoinCode(code)`
+  - `joinTournamentByCode(userId, code)` (idempotent, assigns next seed)
+  - `getTournamentById(id)`
+  - `listTournamentPlayers(tournamentId)`
+  - `leaveTournament(tournamentId, userId)`
+  - `startTournament(tournamentId)`
+  - `startTournamentWithBracket(tournamentId)`
+    - Builds bracket tree, round 1 pairings `(1 vs S), (2 vs S-1), ...`
+    - Populates `bracket_data.rounds` and `autoAdvances` for byes
+    - Sets status `in_progress`, `started_at`
+  - `applyBracketAutoAdvances(tournamentId)`
+    - Propagates bye winners into next round slots and clears `autoAdvances`
+  - `recordTournamentMatchResult({ tournamentId, round, matchIndex, aScore, bScore, winnerUserId })`
+    - Writes `result` and places winner in next round slot (or completes tournament)
+  - `getGameById(gameId)`
 
-## Feature List
+## UI Architecture (Separation)
 
-### Database Schema
+- Tournament Lobby View (`src/tournaments/TournamentLobbyView.ts`)
+  - DOM-only view; separate from logic
+  - Registration: players list, host-only actions (Start/Cancel), Back to Lobby
+  - In-progress: switches to Bracket view
 
-- [ ] `tournaments` table
-  - `id`: uuid (primary key)
-  - `name`: string (tournament display name, e.g., "Claude's 2025 SkrollrDerby")
-  - `join_code`: string (6-character alphanumeric code for joining)
-  - `creator_id`: uuid (FK to users table)
-  - `max_players`: int (actual player count, not bracket size)
-  - `status`: enum ('registration' | 'in_progress' | 'completed')
-  - `bracket_data`: jsonb (tree structure, current round, match results)
-  - `created_at`: timestamp
-  - `started_at`: timestamp
-  - `completed_at`: timestamp
+- Tournament Lobby Controller (`src/tournaments/TournamentLobbyController.ts`)
+  - Loads tournament + players + realtime subscription to `tournament_players`
+  - Determines host (`creator_id`)
+  - For in-progress: renders bracket with name resolver (user names)
+  - Hides the main lobby underneath and restores on destroy
+  - Methods
+    - `open(tournamentId, currentUserId)` / `destroy()` / `refresh()`
+    - `showBracket(bracketData, currentRound, currentUserId, resolver, focus)`
+    - `handleMatchClick`: For your unstarted match, opens start modal flow; else no-op
+    - `makeMatchTitle(round)`: Round N / Semi-final / Championship
 
-- [ ] `tournament_players` table
-  - `tournament_id`: uuid (FK to tournaments)
-  - `user_id`: uuid (FK to users)
-  - `seed`: int (bracket position 1-N)
-  - `placement`: int (final rank: 1st, 2nd, 3rd, etc.)
-  - `stats`: jsonb (games_played, ppr, total_points, apollo13s)
-  - `joined_at`: timestamp
+- Bracket View (`src/tournaments/BracketView.ts`)
+  - DOM-only, pannable and zoomable (Ctrl+Wheel, drag pan, pinch)
+  - Columns per round (left -> right). Match boxes show player names + score
+  - Bye matches indicated; highlights current user’s match
+  - Titles: Round N, Semi-Finals (2 matches), Championship (1 match)
+  - Absolute-position layout so next-round boxes are vertically centered between source matches
+  - API: `mount(parent)`, `render(data, currentRound, currentUserId, resolveName)`, `focusRound(round)`, `focusMatch(round, matchIndex)`, `setOnMatchClick(cb)`
+  - Final label shows sudden death: if a completed match went to Sudden Death, the final label reads `Final (SD)`
 
-- [ ] Extend `games` table with tournament fields
-  - `tournament_id`: uuid (nullable, FK to tournaments)
-  - `tournament_round`: int (nullable, e.g., 1=quarters, 2=semis, 3=finals)
-  - `tournament_match`: int (nullable, position in round)
+## Tournament Flow (Start + Ready)
 
-### Tournament Creation Flow
+- Deterministic matchId per bracket match:
+  - v5 UUID from `${tournamentId}:${round}:${matchIndex}` (namespace `uuidv5.URL`)
+  - Ensures both clients use the same UUID and avoids DB UUID errors
 
-- [ ] Add "Tournament" button to lobby screen bottom bar
-- [ ] Tournament entry screen with two options:
-  - "Start Tournament" button
-  - "Join Tournament" text input field
-- [ ] Tournament creation form
-  - Tournament name input field
-  - Submit button to generate join code
-- [ ] Generate 6-character alphanumeric join code (use nanoid or similar)
-- [ ] Create tournament record in database with 'registration' status
-- [ ] Display join code prominently for sharing
+- Click-to-start per player (no auto pop on opponent):
+  - When Player A clicks bracket match:
+    - We broadcast a `match_found` (only once, by the lower userId)
+    - Store the message locally for both sides
+    - Show intro for Player A with tournament title; upon click, mark ready + broadcast `player_ready`
+  - When Player B clicks the same match:
+    - Finds stored `match_found` and shows intro; upon click, marks ready + broadcast `player_ready`
+  - When both ready, `startMatch` is called on both clients
+  - We hide/destroy tournament UI, hide lobby, set presence to `in_match`, then show the board
 
-### Tournament Registration Flow
+- Guardrails
+  - Ignore lobby auto-show while bracket or a match is active
+  - Ignore `match_found` broadcasts if already in a match (prevents re-opening over board)
+  - Modal overlay z-index increased so it displays above the bracket
 
-- [ ] Join code input screen
-  - Text field for code entry
-  - Validation and error handling for invalid codes
-- [ ] Join tournament action
-  - Verify tournament exists and is in 'registration' status
-  - Add player to tournament_players table
-  - Assign next available seed number
-- [ ] Registration lobby view
-  - List of current players (real-time updates)
-  - Player count display
-  - "Start Tournament" button (creator only)
-  - "Leave Tournament" button
-- [ ] Real-time sync of player joins/leaves using Supabase channels
-- [ ] Tournament start action (creator only)
-  - Calculate bracket size (next power of 2)
-  - Generate bracket structure with byes
-  - Update tournament status to 'in_progress'
-  - Assign first-round matches
+## Bracket Advancement on Game Completion
 
-### Bracket Management
+- In `src/index.tsx`, `finishGameSave()` (multiplayer):
+  - After updating `games` row to `completed`, we
+    - `getGameById(matchId)`
+    - If `tournament_id`/`tournament_round`/`tournament_match` present:
+      - Compute winner `userId`, call `recordTournamentMatchResult(...)`
+      - If a tournament view is open, call its `refresh()` to re-render bracket
 
-- [ ] Bracket generation algorithm
-  - Calculate `bracketSize = nextPowerOf2(playerCount)`
-  - Calculate `numByes = bracketSize - playerCount`
-  - Assign players to seeds 1 through playerCount
-  - Assign byes to remaining seeds
-  - Generate bracket tree structure (stored in bracket_data jsonb)
-- [ ] Match advancement logic
-  - Detect game completion
-  - Advance winner to next round
-  - Auto-advance players with bye matchups
-  - Update bracket_data with results
-- [ ] Current match detection
-  - Identify which match player should play next
-  - Handle waiting state when opponent still playing previous round
-- [ ] Tournament completion detection
-  - Detect final match completion
-  - Calculate final placements (1st, 2nd, 3rd, etc.)
-  - Update tournament status to 'completed'
-  - Save placement and stats to tournament_players
+## Join/Start UX (Entry)
 
-### Bracket Visualization
+- Tournament Entry Modal (`RendererTemplates.tournamentEntry`)
+  - Start Tournament (creator flow)
+  - Join by code (auto-lookup after 6 chars, subtle error if not found)
+  - “Your Tournaments” list to re-enter lobbies without a code
 
-- [ ] Bracket screen component
-  - Visual tree rendering of all matches
-  - Display player names in each matchup
-  - Show match results (scores)
-  - Indicate bye matchups
-  - Highlight current round
-  - Highlight user's current match (gold border)
-- [ ] Bracket navigation
-  - Tap match to view details
-  - Tap completed match to spectate (using existing multiplayer spectate)
-  - Auto-scroll to user's current match
-- [ ] Responsive bracket layout for mobile screens
-- [ ] Real-time bracket updates as matches complete
+- After Start Tournament
+  - Creates tournament (status `registration`), shows shareable code with copy button + toast
+  - From there, host can switch to bracket once status is `in_progress`
 
-### In-Tournament Game Flow
+## Important Decisions / Behaviors
 
-- [ ] Automatic matchmaking for tournament games
-  - When user's match is ready, show "Your match is ready" notification
-  - Auto-pair with opponent using existing multiplayer system
-  - Link game to tournament via tournament_id, tournament_round, tournament_match
-- [ ] Tournament game settings
-  - Standard multiplayer rules
-  - Track all stats for tournament aggregation
-- [ ] Mid-game disconnect handling
-  - Auto-forfeit after 5 minutes of inactivity
-  - Award win to present player
-  - Advance bracket automatically
+- Name Resolver:
+  - Before rendering bracket, controller fetches participant names and passes a `resolveName(userId)` to BracketView. Bracket shows names (not IDs).
 
-### Tournament Statistics
+- Starting Player:
+  - Currently random in the direct match flow; could be made deterministic for tournaments (e.g., lower seed starts). Supported via `startingPlayerId` opt in `startDirectMatch`.
 
-- [ ] Per-tournament stats tracking
-  - Games played
-  - Points per round (PPR)
-  - Total points scored
-  - Apollo 13 count
-  - Win-loss record
-- [ ] Stats aggregation from linked games
-- [ ] Final standings display after tournament completion
-  - Podium animation for top 3
-  - Full leaderboard with stats
-  - Sortable by different metrics
+- Byes:
+  - Bracket generation marks `autoAdvances` and can propagate to the next round via `applyBracketAutoAdvances()`.
 
-### Player Profile Integration
+- Prevent UI collisions:
+  - Tournament view hidden on match start
+  - Lobby auto-show is gated
+  - Incoming `match_found` is stored (not auto modal)
 
-- [ ] Tournament history section on user profile
-  - List of tournaments participated in
-  - Display placement (1st, 2nd, 3rd, etc.)
-  - Show tournament name and date
-  - Format: "3rd place in Claude's 2025 SkrollrDerby"
-- [ ] Tournament stats summary
-  - Total tournaments played
-  - Best placement
-  - Average placement
-  - Tournament wins
+## Known Gaps / Next Steps
 
-### Tournament Manager Component
+1) Bracket lines
+  - Optional: add SVG connectors between matches for visual clarity
 
-- [ ] TournamentManager class (similar to LobbyManager pattern)
-  - Tournament creation and code generation
-  - Player registration/removal
-  - Bracket generation and advancement
-  - Match coordination
-  - Real-time status sync via Supabase channels
-- [ ] Tournament state management
-  - Active tournament context
-  - Current match tracking
-  - Bracket state updates
-- [ ] Message types for tournament events
-  - Player joined/left
-  - Tournament started
-  - Match completed
-  - Round advanced
-  - Tournament completed
+## Quick API Reference
 
-### Edge Case Handling
+- Start bracket
+  - `await repo.startTournamentWithBracket(tournamentId)`
+  - Optionally: `await repo.applyBracketAutoAdvances(tournamentId)`
 
-- [ ] Tournament abandonment handling
-  - Creator leaves during registration → designate new creator
-  - Creator leaves during tournament → continue with remaining players
-  - Multiple players leave → tournament cancellation threshold (e.g., <50% remain)
-- [ ] Long-running tournament persistence
-  - Save all state to database
-  - Resume tournament after app restart
-  - Handle tournaments spanning hours/days
-- [ ] Network issues during tournament
-  - Reconnection handling
-  - State recovery from database
-  - Forfeit rules for extended disconnects
+- On game finish (tournament-only)
+  - `await repo.recordTournamentMatchResult({ tournamentId, round, matchIndex, aScore, bScore, winnerUserId })`
+  - `controller.refresh()` to re-render bracket
 
-### UI Components
+- Deterministic Match ID (per match)
+  - `uuidv5(`${tournamentId}:${round}:${matchIndex}`, uuidv5.URL)`
 
-- [ ] TournamentButton component (lobby bottom bar)
-- [ ] TournamentEntryScreen component
-- [ ] TournamentCreationForm component
-- [ ] TournamentLobby component (registration phase)
-- [ ] BracketVisualization component
-- [ ] TournamentMatchCard component
-- [ ] TournamentStandingsScreen component
-- [ ] TournamentHistoryWidget component (for profile)
 
-### Future Enhancements (Post-V1)
 
-- [ ] Seeding options (random vs. by player ELO/rating)
-- [ ] Best-of-3 finals
-- [ ] Spectator chat per tournament
-- [ ] Tournament badges ("Champion" badge on profile)
-- [ ] Tournament leaderboards ("Most Apollo 13s in a tournament")
-- [ ] Scheduled tournaments with notifications
-- [ ] Swiss system format option (non-elimination)
-- [ ] Double-elimination bracket option
-
-## Technical Notes
-
-**Estimated Implementation**: ~1,000 lines of new code, 2-3 days focused work
-
-**Key Dependencies**:
-- Reuse existing LobbyManager pattern for real-time sync
-- Leverage existing multiplayer game infrastructure
-- Use existing SupabaseRepo patterns for database operations
 

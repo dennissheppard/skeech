@@ -30,6 +30,10 @@ export const RendererTemplates = {
           <div class="icon">🤖</div>
           <div class="text">AI Challenge</div>
         </button>
+        <button id="lobbyTournament" class="skeech-btn skeech-btn-primary">
+          <div class="icon">🏆</div>
+          <div class="text">Tournament</div>
+        </button>
         <button id="lobbyFindMatch" class="skeech-btn skeech-btn-primary">
           <div class="icon">🔎</div>
           <div class="text">Find a Match</div>
@@ -117,9 +121,9 @@ export const RendererTemplates = {
 
       <div class="skeech-profile-section" id="profileImageSection">
         <h3>Profile Image</h3>
-        <div class="image-pref-item">
+        <div class="image-pref-item" style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
           <img id="profileImagePreview" src="" class="profile-image-preview" />
-          <label for="profileImageInput" class="skeech-btn">Choose Photo</label>
+          <label for="profileImageInput" class="skeech-btn" style="font-size: 32px; padding: 8px 16px; cursor: pointer;">⬆️</label>
           <input type="file" id="profileImageInput" accept="image/*" style="display: none;">
           <div id="uploadStatus"></div>
         </div>
@@ -260,9 +264,20 @@ export const RendererTemplates = {
   `,
 
   // Match introduction dialog template
-  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean) => `
+  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean) => {
+    const currentPlayerStats = isTournament
+      ? `<div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>`
+      : `<div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
+         <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>`;
+
+    const opponentStats = isTournament
+      ? `<div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>`
+      : `<div>W-L: ${opponent.wins}-${opponent.losses}</div>
+         <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>`;
+
+    return `
     <div class="match-intro-container">
-      <div class="match-intro-title">Match Found!</div>
+      <div class="match-intro-title">${titleText || 'Match Found!'}</div>
 
       <div class="match-intro-players">
         <!-- Current Player -->
@@ -270,8 +285,7 @@ export const RendererTemplates = {
           <div class="match-intro-player-title match-intro-player-title-you">You</div>
           <div class="match-intro-player-name">${currentPlayer.userName}</div>
           <div class="match-intro-player-stats">
-            <div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
-            <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>
+            ${currentPlayerStats}
           </div>
         </div>
 
@@ -282,8 +296,7 @@ export const RendererTemplates = {
           <div class="match-intro-player-title match-intro-player-title-opponent">Opponent</div>
           <div class="match-intro-player-name">${opponent.userName}</div>
           <div class="match-intro-player-stats">
-            <div>W-L: ${opponent.wins}-${opponent.losses}</div>
-            <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>
+            ${opponentStats}
           </div>
         </div>
       </div>
@@ -293,10 +306,16 @@ export const RendererTemplates = {
         <div class="match-intro-starting-player-name">${isStarting ? 'You go first!' : opponent.userName + ' goes first'}</div>
       </div>
 
-      <button id="startMatchBtn" class="match-intro-start-btn skeech-btn-icon">
-        <div class="icon">⚔️</div>
-        <div class="text">Start Game</div>
-      </button>
+      <div class="match-intro-actions">
+        <button id="cancelMatchBtn" class="match-intro-cancel-btn skeech-btn-icon">
+          <div class="icon">❌</div>
+          <div class="text">Cancel</div>
+        </button>
+        <button id="startMatchBtn" class="match-intro-start-btn skeech-btn-icon">
+          <div class="icon">⚔️</div>
+          <div class="text">Start Game</div>
+        </button>
+      </div>
     </div>
     <style>
       @keyframes spin {
@@ -304,5 +323,60 @@ export const RendererTemplates = {
         100% { transform: rotate(360deg); }
       }
     </style>
+  `;
+  },
+
+  // Tournament entry screen (UI-only)
+  tournamentEntry: () => `
+    <div class="modal-container tournament-container">
+      <div class="modal-title">Tournaments
+        <button id="tournamentClose" class="skeech-btn profile-close-btn skeech-btn-icon" style="position: absolute; top: 20px; right: 20px;">
+          <div class="icon">❌</div>
+        </button>
+      </div>
+
+      <div class="tournament-actions">
+        <button id="tourneyStartBtn" class="skeech-btn-icon tournament-start-btn" type="button">
+          <div class="icon">🏆</div>
+          <div class="text">Start Tournament</div>
+        </button>
+      </div>
+
+      <div class="tournament-divider"><span>or</span></div>
+
+      <div id="tourneyJoinSection" class="tournament-join">
+        <label for="tourneyJoinCode" class="tournament-label">Join Tournament</label>
+        <input id="tourneyJoinCode" type="text" class="tournament-input" maxlength="6" placeholder="XXXXXX" autocomplete="off" autocapitalize="characters" />
+        <div id="tourneyJoinError" class="tournament-error" aria-live="polite"></div>
+      </div>
+      <div class="tournament-divider"><span>or</span></div>
+      <div id="tourneyMySection" class="tournament-my">
+        <div class="tournament-label">Your Tournaments</div>
+        <div id="tourneyMyList" class="tournament-my-list"></div>
+      </div>
+    </div>
+  `,
+
+  // Tournament created confirmation with shareable code
+  tournamentCreated: (name: string, code: string) => `
+    <div class="modal-container tournament-container">
+      <div class="modal-title">Tournament Created</div>
+      <div class="tournament-created-name">${name}</div>
+      <div class="tournament-code-wrap">
+        <div class="tournament-code">${code}</div>
+        <button id="copyTourneyCode" class="skeech-btn-icon copy-code-btn" type="button" title="Copy">
+          <div class="icon">📋</div>
+          <div class="text">Copy</div>
+        </button>
+      </div>
+      <div class="tournament-created-help">Share this code so others can join.</div>
+      <div class="tournament-created-actions">
+        <button id="goTourneyLobby" class="skeech-btn-icon" type="button">
+          <div class="icon">➡️</div>
+          <div class="text">Go to Tournament Lobby</div>
+        </button>
+      </div>
+      <div id="copyToast" class="copy-toast" aria-live="polite"></div>
+    </div>
   `
 };

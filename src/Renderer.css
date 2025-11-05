@@ -652,7 +652,9 @@ button {
 .match-intro-starting-player-container { background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; margin-bottom: 24px; border: 1px solid #333; }
 .match-intro-starting-player-title { color: #aaa; font-weight: 600; margin-bottom: 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; }
 .match-intro-starting-player-name { color: #fff; font-size: 16px; font-weight: bold; }
-.match-intro-start-btn { width: 100%; padding: 12px 24px; font-size: 18px; }
+.match-intro-actions { display: flex; gap: 12px; width: 100%; }
+.match-intro-start-btn { flex: 1; padding: 12px 24px; font-size: 18px; }
+.match-intro-cancel-btn { flex: 0.6; padding: 12px 24px; font-size: 18px; }
 
 /* Modal Styles */
 .modal-container {
@@ -684,6 +686,10 @@ button {
   align-items: center;
   gap: 0;
   margin-bottom: 0;
+  /* Ensure the button centers directly under the image by shrinking to content */
+  width: fit-content;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .pref-item { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
@@ -759,6 +765,179 @@ button {
 .search-spinner { width: 40px; height: 40px; border: 3px solid #333; border-top: 3px solid #4CAF50; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto; }
 .search-cancel-btn { width: auto; }
 #playAIFromSearch { font-size: 1.5rem;}
+
+.tournament-container {
+  background: rgba(0, 8, 48, 0.86);
+  padding: 24px;
+  border: 1px solid rgba(192, 192, 192, 0.2);
+  border-radius: 16px;
+  box-shadow: 0 10px 40px rgba(0,0,0,.6);
+  min-width: 320px;
+  width: min(560px, 92vw);
+  min-height: 60vh; /* Taller modal as requested */
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0 10px;
+}
+
+.tournament-actions { margin-top: 8px; }
+.tournament-start-btn {
+  width: 100%;
+  padding: 18px 22px;
+  border-radius: 9999px; /* big oval */
+  background: transparent;
+  border: 2px solid rgba(192,192,192,0.6);
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.2);
+}
+.tournament-start-btn .icon { font-size: 34px; }
+.tournament-start-btn .text { font-size: 20px; }
+.tournament-start-btn:hover { background: rgba(255,255,255,0.06); border-color: rgba(192,192,192,0.9); }
+.tournament-start-btn:focus { outline: none; box-shadow: 0 0 0 3px rgba(90,163,255,0.35); }
+
+/* Ensure the outline is always visible and not overridden by .skeech-btn-icon */
+.skeech-btn-icon.tournament-start-btn {
+  border: 2px solid rgba(255,255,255,0.6) !important;
+  background: transparent !important;
+  border-radius: 9999px;
+  padding: 18px 22px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25);
+}
+.skeech-btn-icon.tournament-start-btn:hover {
+  background: rgba(255,255,255,0.06) !important;
+  border-color: rgba(255,255,255,0.85) !important;
+}
+.skeech-btn-icon.tournament-start-btn:focus {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(90,163,255,0.35);
+}
+
+.tournament-divider { display:flex; align-items:center; gap:12px; opacity:.8; }
+.tournament-divider::before, .tournament-divider::after { content: ""; height:1px; background:#445; flex:1; }
+.tournament-divider span { font-size:12px; color:#99a; text-transform: uppercase; letter-spacing: 1px; }
+
+.tournament-join { display:flex; flex-direction:column; gap:8px; }
+.tournament-label { font-size: 14px; color: #ddd; }
+.tournament-input { padding: 10px 12px; border:1px solid #444; border-radius:8px; background:#1e1e2a; color:#fff; font-size:16px; letter-spacing:2px; text-transform: uppercase; }
+.tournament-error { min-height: 16px; font-size: 12px; color: #ff9b9b; opacity: 0.9; }
+.tournament-create-actions { display:flex; gap:10px; margin-top: 10px; }
+.tournament-cancel-btn { width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.04); }
+.tournament-my { display: flex; flex-direction: column; gap: 8px; }
+.tournament-my-list { display: grid; gap: 6px; }
+.tournament-my-item { display:flex; justify-content: space-between; align-items: center; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.04); cursor: pointer; }
+.tournament-my-item:hover { background: rgba(255,255,255,0.08); }
+.tournament-my-name { font-weight: 600; }
+.tournament-my-status { font-size: 12px; opacity: .8; }
+
+.tournament-created-name { font-size: 18px; color: #eee; text-align: center; opacity: .9; margin-top: 4px; }
+.tournament-code-wrap { display: flex; align-items: center; gap: 10px; justify-content: center; margin-top: 12px; }
+.tournament-code { font-size: 28px; letter-spacing: 4px; padding: 10px 16px; border: 2px dashed rgba(192,192,192,0.6); border-radius: 10px; background: rgba(255,255,255,0.04); }
+.copy-code-btn { width: auto; padding: 10px 14px; border-radius: 10px; background: rgba(255,255,255,0.06); }
+.tournament-created-help { text-align: center; opacity: .8; margin-top: 10px; font-size: 13px; }
+.tournament-created-actions { display:flex; justify-content:center; margin-top: 16px; }
+.copy-toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: 18%; background: rgba(0,0,0,0.8); color: #fff; padding: 8px 12px; border-radius: 8px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s ease; }
+.copy-toast.show { opacity: 1; }
+
+/* Tournament lobby (registration) */
+#tourney-lobby { position: fixed; inset: 1; display: grid; grid-template-rows: 1fr; z-index: 1100; background: transparent; }
+.tourney-lobby-wrap { width: 100vw; height: 100vh; overflow: hidden; background: transparent; display: grid; grid-template-rows: auto auto 1fr auto; gap: 6px; box-sizing: border-box; padding: 12px; }
+.tourney-lobby-header { display: flex; align-items: baseline; justify-content: space-between; }
+.tourney-lobby-title { font-weight: 700; font-size: 22px; }
+.tourney-player-count { opacity: 0.85; font-size: 13px; }
+.tourney-lobby-list { border: 1px solid #333; border-radius: 12px; background: rgba(255,255,255,0.04); overflow: auto; padding: 14px; min-height: 0; max-width: 100%; }
+.tourney-player-row { display: grid; grid-template-columns: 32px 36px 1fr; align-items: center; gap: 12px; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.03); margin: 8px 0; }
+.tourney-seed { font-weight: 700; text-align: center; }
+.tourney-avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; background: #333; }
+.tourney-avatar.placeholder { display: inline-block; }
+.tourney-name { font-size: 14px; }
+.tourney-host-badge { margin-left: 6px; font-size: 14px; }
+.tourney-code { font-size: 12px; opacity: .85; margin-top: 4px; letter-spacing: 1px; }
+
+/* Bracket view */
+.tourney-bracket-viewport { position: relative; width: 100%; height: auto; overflow: auto; scrollbar-width: none; backdrop-filter: blur(5px); border: 1px solid #333; border-radius: 12px; }
+.tourney-bracket-inner { position: relative; display: inline-flex; gap: 50px; padding: 16px; transform-origin: 0 0; }
+.tourney-bracket-col { display: flex; flex-direction: column; gap: 12px; min-width: 240px; margin-right: 35px; }
+.tourney-bracket-col.current-round { }
+.tourney-bracket-col-title { font-size: 13px; opacity: 0.85; margin-bottom: 6px; }
+.tourney-match {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid #444;
+  border-radius: 10px;
+  padding: 12px;
+  min-width: 240px;
+  margin-bottom: 24px; /* More spacing between matchups */
+}
+.tourney-match.bye { opacity: 0.7; border-style: dashed; }
+.tourney-match.my-match { box-shadow: 0 0 0 2px gold inset; } /* Active/upcoming match */
+.tourney-match.my-completed-match { box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.3) inset; } /* Completed match - subtle gold */
+.tourney-match-row {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: rgba(0,0,0,0.15);
+  margin: 6px 0;
+  font-size: 14px; /* Bigger font for player names */
+}
+.tourney-match-score { text-align: center; font-weight: 700; margin-top: 4px; }
+
+/* Match status display (in-progress and final) */
+.tourney-match-status {
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+/* Player line in final results */
+.tourney-match-player-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+.tourney-match-player-name {
+  flex: 1;
+  padding-right: 12px;
+}
+
+.tourney-match-player-score {
+  font-weight: 600;
+  min-width: 30px;
+  text-align: right;
+  padding-right: 8px; /* Padding from right edge */
+}
+
+/* Winner highlighting */
+.tourney-match-player-line.winner .tourney-match-player-name,
+.tourney-match-player-line.winner .tourney-match-player-score {
+  color: #ffd700;
+  font-weight: 600;
+}
+
+.tourney-match-player-line.loser {
+  opacity: 0.85;
+}
+
+/* Final label */
+.tourney-match-final-label {
+  font-size: 13px;
+  opacity: 0.9;
+  margin-top: 6px;
+  text-align: center;
+}
+.tourney-lobby-actions {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  z-index: 1200;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom)) 16px;
+  box-sizing: border-box;
+  background: linear-gradient(180deg, rgba(0,8,34,0) 0%, rgba(0,8,34,0.75) 40%, #000822 100%);
+}
+.tourney-lobby-actions .skeech-btn-icon { flex: 1; min-width: 0; }
 
 .game-card.forfeited { opacity: 0.6; position: relative; overflow: hidden; }
 .forfeit-stamp { position: absolute; top: 50%; left: 50%; width: 110%; transform: translate(-50%, -50%) rotate(-20deg); background-color: rgba(192, 57, 43, 0.85); color: white; padding: 8px 15px; font-size: 22px; font-weight: 900; border: 4px double white; border-radius: 8px; text-align: center; z-index: 10; pointer-events: none; text-transform: uppercase; font-family: 'Arial Black', Gadget, sans-serif; box-shadow: 0 0 10px rgba(0,0,0,0.5); }
@@ -882,7 +1061,7 @@ button {
   display: flex;
   height: 60px;
 }
-.skeech-lobby-actions { display: grid; grid-template-columns: 1fr 1fr; backdrop-filter: blur(5px); }
+.skeech-lobby-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; backdrop-filter: blur(5px); }
 
 .skeech-btn {
   width:100%; padding:8px 10px; border-radius:12px;
@@ -1046,3 +1225,4 @@ button {
 }
 
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+

@@ -76,6 +76,7 @@ export class PhysicsEngine {
   // Stats tracking for rimming behavior
   hadAnyRimming = false;  // Did this roll rim at all?
   maxOrbitsThisRoll = 0;  // Max orbits achieved before sink/escape
+  popCountThisRoll = 0;   // Number of back-edge pops this roll
   rimmingHoleCenter: { cx: number; cy: number } | null = null;  // Which hole was ball rimming
   finalSinkHoleCenter: { cx: number; cy: number } | null = null;  // Which hole did ball sink into
   didEscape = false;  // Did ball escape after >1 orbit?
@@ -753,6 +754,7 @@ export class PhysicsEngine {
 
       if (shouldPop && (nowMs - this.lastLipMs) > this.lipCooldownMs) {
         // Ball pops up and lands with ~10% energy, with significant random scatter
+        this.popCountThisRoll++;
         const energyRetained = 0.1;
         const randomAngle = (Math.random() - 0.5) * 1.4; // ±0.7 radians (~±40°) scatter
 

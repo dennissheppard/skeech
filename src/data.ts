@@ -32,6 +32,32 @@ export type GameRow = {
   updated_at: string;
   p1_roll_history: number[] | null; // Player 1's individual roll values
   p2_roll_history: number[] | null; // Player 2's individual roll values
+  // Tournament context (optional)
+  tournament_id?: string | null;
+  tournament_round?: number | null;
+  tournament_match?: number | null;
+};
+
+export type TournamentRow = {
+  id: string;
+  name: string;
+  join_code: string;
+  creator_id: string;
+  max_players: number;
+  status: 'registration' | 'in_progress' | 'completed';
+  bracket_data: any | null;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+};
+
+export type TournamentPlayerRow = {
+  tournament_id: string;
+  user_id: string;
+  seed: number | null;
+  placement: number | null;
+  stats: any | null;
+  joined_at: string;
 };
 
 export type UserPreferencesRow = {
@@ -253,6 +279,432 @@ export class SupabaseRepo {
         .single();
     if (error) throw error;
     return data;
+  }
+
+  async getGameById(gameId: string): Promise<any | null> {
+    const { data, error } = await sb.from('games').select('*').eq('id', gameId).maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return data ?? null;
+  }
+
+  async calculateUserPPRForTournament(tournamentId: string, userId: string): Promise<number> {
+    // Fetch all games for this tournament where the user participated
+    const { data, error } = await sb
+      .from('games')
+      .select('p1_user_id,p2_user_id,p1_roll_history,p2_roll_history,status,tournament_id')
+      .eq('tournament_id', tournamentId)
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`);
+    if (error) throw error;
+    const rows = (data as any[]) || [];
+    let totalPoints = 0;
+    let totalRolls = 0;
+    for (const g of rows) {
+      const isP1 = g.p1_user_id === userId;
+      const history: number[] = (isP1 ? g.p1_roll_history : g.p2_roll_history) || [];
+      for (const v of history) {
+        if (typeof v === 'number') {
+          totalPoints += v;
+          totalRolls += 1;
+        }
+      }
+    }
+    if (totalRolls === 0) return 0;
+    return totalPoints / totalRolls;
+  }
+
+  async findLatestGameBetweenUsers(userAId: string, userBId: string): Promise<GameRow | null> {
+    // Find the most recent game between the two users regardless of player order
+    const { data, error } = await sb
+      .from('games')
+      .select('*')
+      .or(
+        `and(p1_user_id.eq.${userAId},p2_user_id.eq.${userBId}),and(p1_user_id.eq.${userBId},p2_user_id.eq.${userAId})`
+      )
+      .in('status', ['active', 'completed'])
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return (data as any) ?? null;
+  }
+
+  // Tournaments
+  async createTournament(params: { name: string; creatorId: string; maxPlayers?: number; joinCode: string }): Promise<TournamentRow> {
+    const { name, creatorId, joinCode } = params;
+    const maxPlayers = params.maxPlayers ?? 16;
+    const { data, error } = await sb
+      .from('tournaments')
+      .insert({ name, creator_id: creatorId, join_code: joinCode, max_players: maxPlayers, status: 'registration' })
+      .select('*')
+      .single();
+    if (error) throw error;
+    // Ensure creator is enrolled as a player (seed 1)
+    try {
+      await sb
+        .from('tournament_players')
+        .insert({ tournament_id: (data as any).id, user_id: creatorId, seed: 1 })
+        .select('*')
+        .single();
+    } catch (e) {
+      // ignore if already exists or any benign error; host can still proceed
+    }
+    return data as TournamentRow;
+  }
+
+  async getTournamentByJoinCode(joinCode: string): Promise<TournamentRow | null> {
+    const { data, error } = await sb
+      .from('tournaments')
+      .select('*')
+      .eq('join_code', joinCode)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return (data as TournamentRow) ?? null;
+  }
+
+  async joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: TournamentRow; player: TournamentPlayerRow }> {
+    const t = await this.getTournamentByJoinCode(joinCode);
+    if (!t) throw new Error('Tournament not found');
+    if (t.status !== 'registration') throw new Error('Tournament is not open');
+
+    // If already a member, return without inserting
+    const { data: existing, error: existErr } = await sb
+      .from('tournament_players')
+      .select('*')
+      .eq('tournament_id', t.id)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (existErr && existErr.code !== 'PGRST116') throw existErr;
+    if (existing) {
+      return { tournament: t, player: existing as unknown as TournamentPlayerRow };
+    }
+
+    // Find next seed (simple strategy; small race risk acceptable for now)
+    const { data: maxRow, error: maxErr } = await sb
+      .from('tournament_players')
+      .select('seed')
+      .eq('tournament_id', t.id)
+      .order('seed', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (maxErr && maxErr.code !== 'PGRST116') throw maxErr;
+    const nextSeed = ((maxRow as any)?.seed ?? 0) + 1;
+
+    // Insert player
+    const { data: player, error: insErr } = await sb
+      .from('tournament_players')
+      .insert({ tournament_id: t.id, user_id: userId, seed: nextSeed })
+      .select('*')
+      .single();
+    if (insErr) throw insErr;
+    return { tournament: t, player: player as unknown as TournamentPlayerRow };
+  }
+
+  async getTournamentById(id: string): Promise<TournamentRow | null> {
+    const { data, error } = await sb.from('tournaments').select('*').eq('id', id).maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return (data as TournamentRow) ?? null;
+  }
+
+  async listTournamentPlayers(tournamentId: string): Promise<Array<{ user_id: string; seed: number | null; stats?: any }>> {
+    const { data, error } = await sb
+      .from('tournament_players')
+      .select('user_id, seed, stats')
+      .eq('tournament_id', tournamentId)
+      .order('seed', { ascending: true });
+    if (error) throw error;
+    return (data as any[]) ?? [];
+  }
+
+  async leaveTournament(tournamentId: string, userId: string): Promise<void> {
+    const { error } = await sb
+      .from('tournament_players')
+      .delete()
+      .eq('tournament_id', tournamentId)
+      .eq('user_id', userId);
+    if (error) throw error;
+  }
+
+  async startTournament(tournamentId: string): Promise<void> {
+    const { error } = await sb
+      .from('tournaments')
+      .update({ status: 'in_progress', started_at: new Date().toISOString() })
+      .eq('id', tournamentId);
+    if (error) throw error;
+  }
+
+  // Bracket generation and tournament start (creator only)
+  async startTournamentWithBracket(tournamentId: string): Promise<any> {
+    // Load players with seeds
+    const players = await this.listTournamentPlayers(tournamentId);
+    // Sort by seed ascending
+    players.sort((a, b) => (a.seed ?? 0) - (b.seed ?? 0));
+    const seeded = players.filter(p => (p.seed ?? 0) > 0);
+    const playerCount = seeded.length;
+    const nextPow2 = (n: number) => {
+      if (n <= 1) return 1;
+      let p = 1;
+      while (p < n) p <<= 1;
+      return p;
+    };
+    const bracketSize = nextPow2(playerCount || 1);
+    const numByes = bracketSize - playerCount;
+    // Build seed to user map (1-based seeds)
+    const seedMap: Record<number, string | null> = {};
+    for (let i = 1; i <= bracketSize; i++) seedMap[i] = null;
+    for (const p of seeded) {
+      if (p.seed && p.seed >= 1 && p.seed <= bracketSize) seedMap[p.seed] = p.user_id;
+    }
+    // First round pairing: standard bracket ordering to separate top seeds into opposite halves.
+    // Build seed order top-to-bottom (e.g., for 8: [1,8,4,5,2,7,3,6])
+    const buildSeedOrder = (n: number): number[] => {
+      if (n <= 1) return [1];
+      let order: number[] = [1, 2];
+      let m = 2;
+      while (m < n) {
+        m *= 2; // expand to next power-of-two stage
+        const next: number[] = [];
+        for (const s of order) {
+          next.push(s);
+          next.push(m + 1 - s);
+        }
+        order = next;
+      }
+      return order.slice(0, n);
+    };
+
+    const seedOrder = buildSeedOrder(bracketSize);
+    const firstRound: any[] = [];
+    const autoAdvances: Array<{ seed: number; user_id: string }> = [];
+    for (let idx = 0; idx < seedOrder.length; idx += 2) {
+      const aSeed = seedOrder[idx];
+      const bSeed = seedOrder[idx + 1];
+      const aUser = seedMap[aSeed];
+      const bUser = seedMap[bSeed];
+      const isBye = (!!aUser && !bUser) || (!aUser && !!bUser);
+      let winnerSeed: number | null = null;
+      if (isBye) {
+        winnerSeed = aUser ? aSeed : bSeed;
+        const advUser = (aUser || bUser)!;
+        autoAdvances.push({ seed: winnerSeed, user_id: advUser });
+      }
+      firstRound.push({
+        matchIndex: idx / 2 + 1,
+        a: { seed: aSeed, user_id: aUser },
+        b: { seed: bSeed, user_id: bUser },
+        isBye,
+        winnerSeed,
+        result: null,
+      });
+    }
+    // Build rounds structure skeleton
+    const totalRounds = Math.log2(bracketSize) | 0;
+    const rounds: any[] = [];
+    rounds.push({ round: 1, matches: firstRound });
+    for (let r = 2; r <= totalRounds; r++) {
+      const matchesInRound = bracketSize / Math.pow(2, r);
+      const matches: any[] = [];
+      for (let m = 1; m <= matchesInRound; m++) {
+        matches.push({ matchIndex: m, aFrom: { round: r - 1, matchIndex: (m - 1) * 2 + 1 }, bFrom: { round: r - 1, matchIndex: (m - 1) * 2 + 2 }, result: null });
+      }
+      rounds.push({ round: r, matches });
+    }
+    const bracketData = {
+      bracketSize,
+      playerCount,
+      numByes,
+      rounds,
+      autoAdvances,
+      generatedAt: new Date().toISOString(),
+    };
+    // Update tournament with bracket_data and status/start time
+    const { data, error } = await sb
+      .from('tournaments')
+      .update({ status: 'in_progress', started_at: new Date().toISOString(), bracket_data: bracketData })
+      .eq('id', tournamentId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async listUserTournaments(userId: string): Promise<TournamentRow[]> {
+    const { data, error } = await sb
+      .from('tournament_players')
+      .select('tournament_id, tournaments!inner(*)')
+      .eq('user_id', userId)
+      .order('joined_at', { ascending: false });
+    if (error) throw error;
+    // data will be array of rows with tournaments object
+    const rows = (data as any[]) ?? [];
+    const fromMembership = rows.map(r => r.tournaments) as TournamentRow[];
+    // Also include tournaments the user created (host), in case they aren't yet added to players
+    const { data: created, error: err2 } = await sb
+      .from('tournaments')
+      .select('*')
+      .eq('creator_id', userId)
+      .order('created_at', { ascending: false });
+    if (err2) throw err2;
+    const combined = [...fromMembership, ...((created as TournamentRow[]) || [])];
+    // De-duplicate by id
+    const seen = new Set<string>();
+    const uniq: TournamentRow[] = [];
+    for (const t of combined) {
+      if (!t || !t.id) continue;
+      if (seen.has(t.id)) continue;
+      seen.add(t.id);
+      uniq.push(t);
+    }
+    return uniq;
+  }
+
+  // Update bracket on match completion and advance winner to next round
+  async recordTournamentMatchResult(params: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }): Promise<any> {
+    const { tournamentId, round, matchIndex, aScore, bScore, winnerUserId } = params;
+    const t = await this.getTournamentById(tournamentId);
+    if (!t || !t.bracket_data) throw new Error('Tournament/bracket not found');
+    const bd: any = t.bracket_data;
+    const rIdx = round - 1;
+    const mIdx = matchIndex - 1;
+    if (!bd.rounds?.[rIdx]?.matches?.[mIdx]) throw new Error('Match not found in bracket');
+
+    const match = bd.rounds[rIdx].matches[mIdx];
+    // Determine which bracket side (A/B) corresponds to the actual winner user id
+    let winnerSide: 'a' | 'b' | null = null;
+    if (match.a?.user_id === winnerUserId) winnerSide = 'a';
+    else if (match.b?.user_id === winnerUserId) winnerSide = 'b';
+
+    // Fallback: if winnerUserId doesn't match either side (shouldn't happen), decide by scores
+    if (!winnerSide) winnerSide = (aScore >= bScore) ? 'a' : 'b';
+
+    // Map scores into bracket A/B order using winner side to place the higher score
+    const hi = Math.max(aScore, bScore);
+    const lo = Math.min(aScore, bScore);
+    match.result = winnerSide === 'a' ? { aScore: hi, bScore: lo } : { aScore: lo, bScore: hi };
+
+    // Winner seed/user from bracket A/B
+    const winner = match[winnerSide];
+    const advUserId = winner?.user_id || null;
+    const winnerSeed = winner?.seed;
+    if (!advUserId || !winnerSeed) throw new Error('Unable to determine winner from match');
+
+    // If there is a next round, place winner
+    const nextRoundNum = round + 1;
+    const nextRIdx = rIdx + 1;
+    if (bd.rounds[nextRIdx]) {
+      const nextMatchIndex = Math.ceil(matchIndex / 2);
+      const nextMIdx = nextMatchIndex - 1;
+      const nextMatch = bd.rounds[nextRIdx].matches[nextMIdx];
+      // Ensure provenance pointers are set for layout (sources are 2k-1 and 2k for next round match k)
+      if (!nextMatch.aFrom) nextMatch.aFrom = { round, matchIndex: nextMatchIndex * 2 - 1 };
+      if (!nextMatch.bFrom) nextMatch.bFrom = { round, matchIndex: nextMatchIndex * 2 };
+      const isAFrom = (matchIndex % 2) === 1; // odd feeds into aFrom by convention
+      const slotKey = isAFrom ? 'a' : 'b';
+      nextMatch[slotKey] = { seed: winnerSeed, user_id: advUserId };
+    } else {
+      // No next round -> tournament completed
+      bd.completedAt = new Date().toISOString();
+    }
+
+    const update: any = { bracket_data: bd };
+    if (!bd.rounds[nextRIdx]) {
+      update.status = 'completed';
+      update.completed_at = new Date().toISOString();
+    }
+
+    const { data, error } = await sb.from('tournaments').update(update).eq('id', tournamentId).select('*').single();
+    if (error) throw error;
+    return data;
+  }
+
+  // Apply auto-advance for bye winners (optional utility)
+  async applyBracketAutoAdvances(tournamentId: string): Promise<any> {
+    const t = await this.getTournamentById(tournamentId);
+    if (!t || !t.bracket_data) throw new Error('Tournament/bracket not found');
+    const bd: any = t.bracket_data;
+    if (!bd.autoAdvances || !Array.isArray(bd.autoAdvances)) return t;
+    const firstRound = bd.rounds?.[0];
+    if (!firstRound) return t;
+
+    // For each auto advance seed, propagate into next round slot
+    bd.autoAdvances.forEach((adv: any) => {
+      // Find match in round 1 containing this seed
+      const mIdx = firstRound.matches.findIndex((m: any) => m.a?.seed === adv.seed || m.b?.seed === adv.seed);
+      if (mIdx === -1) return;
+      const matchIndex = mIdx + 1;
+      const nextRIdx = 1; // round 2 index
+      const nextMatchIndex = Math.ceil(matchIndex / 2);
+      const nextMIdx = nextMatchIndex - 1;
+      const nextMatch = bd.rounds[nextRIdx]?.matches?.[nextMIdx];
+      if (!nextMatch) return;
+      const isAFrom = (matchIndex % 2) === 1;
+      const slotKey = isAFrom ? 'a' : 'b';
+      nextMatch[slotKey] = { seed: adv.seed, user_id: adv.user_id };
+    });
+    // Clear autoAdvances once applied
+    bd.autoAdvances = [];
+    const { data, error } = await sb.from('tournaments').update({ bracket_data: bd }).eq('id', tournamentId).select('*').single();
+    if (error) throw error;
+    return data;
+  }
+
+  // --- Tournament player stats (awards) ---
+  async getTournamentPlayer(tournamentId: string, userId: string) {
+    const { data, error } = await sb
+      .from('tournament_players')
+      .select('*')
+      .eq('tournament_id', tournamentId)
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return data ?? null;
+  }
+
+  async upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any) {
+    // Fetch existing row
+    const row = await this.getTournamentPlayer(tournamentId, userId);
+    if (!row) return null;
+    const current = row.stats || {};
+    const merged = this.mergeTournamentStats(current, delta);
+    const { data, error } = await sb
+      .from('tournament_players')
+      .update({ stats: merged })
+      .eq('tournament_id', tournamentId)
+      .eq('user_id', userId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  private mergeTournamentStats(a: any, b: any) {
+    const out: any = { ...a };
+    const addKeys = ['busts','skeechCount','totalPoints','totalRolls','popUps'];
+    const maxKeys = ['highestTurnScore','longestNoDitchStreak','fastestRoll','orbits'];
+    // Sums
+    for (const k of addKeys) {
+      const av = Number(a?.[k] || 0);
+      const bv = Number(b?.[k] || 0);
+      if (av || bv) out[k] = av + bv;
+    }
+    // Maxes
+    for (const k of maxKeys) {
+      const av = a?.[k];
+      const bv = b?.[k];
+      if (av == null) out[k] = bv;
+      else if (bv == null) out[k] = av;
+      else out[k] = Math.max(av, bv);
+    }
+    // slowestRoll: min positive non-zero
+    const slowA = a?.slowestRoll; const slowB = b?.slowestRoll;
+    const pickMin = (x:any,y:any) => {
+      const vx = (typeof x === 'number' && x>0) ? x : Infinity;
+      const vy = (typeof y === 'number' && y>0) ? y : Infinity;
+      const v = Math.min(vx, vy);
+      return v === Infinity ? undefined : v;
+    };
+    const slow = pickMin(slowA, slowB);
+    if (slow !== undefined) out.slowestRoll = slow;
+    return out;
   }
 }
 
