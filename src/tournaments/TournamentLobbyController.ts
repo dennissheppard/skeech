@@ -16,7 +16,7 @@ export class TournamentLobbyController {
   private bracketData: BracketData | null = null;
   private pollInterval: any = null;
   // Feature flag: show awards on leaderboard even before tournament is completed
-  private showAwardsEarly: boolean = true;
+  private showAwardsEarly: boolean = false;
 
   constructor(private deps: {
     getTournamentById: (id: string) => Promise<any>;
@@ -310,7 +310,8 @@ export class TournamentLobbyController {
             }
           }
         } catch {}
-        this.view.showLeaderboardWithPodium(podium, rows, awards);
+        const dist = this.distributeAwards(awards, players as any[], nameMap, podium.first?.name);
+        this.view.showLeaderboardWithPodium(podium, rows, dist, nameMap.get(this.currentUserId) || undefined, false);
         (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
         return;
       } catch {}
@@ -399,7 +400,8 @@ export class TournamentLobbyController {
         pickMinPos('slowestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
         pickPPR();
 
-        this.view.showLeaderboardWithPodium(podium, rows, awards);
+        const dist = this.distributeAwards(awards, players as any[], nameMap, podium.first?.name);
+        this.view.showLeaderboardWithPodium(podium, rows, dist, nameMap.get(this.currentUserId) || undefined, true);
         (this.view as any).setToggleLabels?.("Bracket", "Results");
         return;
       }
@@ -407,6 +409,58 @@ export class TournamentLobbyController {
     // Default fallback
     this.view.showLeaderboard(rows);
 (this.view as any).setToggleLabels?.("Bracket", "Leaderboard");
+  }
+
+  // Ensure every participant receives at least one award. Filters negative categories and adds fillers.
+  private distributeAwards(
+    awards: Array<{ label: string; winner?: string; value?: string }>,
+    players: Array<{ user_id: string }>,
+    nameMap: Map<string,string>,
+    championName?: string
+  ): Array<{ label: string; winner?: string; value?: string }> {
+    const out: Array<{ label: string; winner?: string; value?: string }> = [];
+    const disallowed = new Set<string>(['busts','slowest roll','slowest']);
+    const norm = (s:string)=> (s||'').toLowerCase();
+
+    // Reverse name lookup
+    const idByName = new Map<string,string>();
+    nameMap.forEach((nm, id) => { idByName.set(nm, id); });
+
+    // Optionally prepend Winner (Champion)
+    if (championName && !awards.some(a => norm(a.label)==='winner')) {
+      out.push({ label: 'Winner', winner: championName, value: '' });
+    }
+
+    // Copy allowed awards
+    for (let i = 0; i < awards.length; i++) {
+      const a = awards[i];
+      const labelNorm = norm(a.label);
+      if (Array.from(disallowed).some(b => labelNorm.includes(b))) continue;
+      out.push(a);
+    }
+
+    // Track assigned userIds from winners
+    const assigned = new Set<string>();
+    for (let i = 0; i < out.length; i++) {
+      const a = out[i];
+      if (!a.winner) continue;
+      const uid = idByName.get(a.winner) || '';
+      if (uid) assigned.add(uid);
+    }
+
+    // Add fillers for anyone unassigned
+    const fillers = ['Best Dressed','Friendliest','Most Spirited','Crowd Favorite','Fan Favorite','Style Points','Clutch Roller','Rising Star','Vibes Champion','Best Nickname'];
+    let fi = 0;
+    for (const p of players) {
+      if (!assigned.has(p.user_id)) {
+        const nm = nameMap.get(p.user_id) || p.user_id;
+        const label = fillers[fi % fillers.length]; fi++;
+        out.push({ label, winner: nm, value: '' });
+        assigned.add(p.user_id);
+      }
+    }
+
+    return out;
   }
 
   private async loadPlayers(): Promise<TournamentPlayerVM[]> {

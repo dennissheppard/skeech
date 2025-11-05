@@ -1226,3 +1226,32 @@ button {
 
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
+/* Tournament awards carousel */
+.tourney-carousel { position: relative; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; backdrop-filter: blur(5px); background: rgba(255,255,255,0.04); width: 100%; max-width: 100%; }
+.tourney-carousel-inner { display: flex; transition: transform 250ms ease; }
+.tourney-carousel-pane { flex: 0 0 100%; min-width: 100%; box-sizing: border-box; padding: 12px; }
+
+.tourney-pane-header { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.tourney-trophy { font-size: 40px; }
+.tourney-pane-title { font-weight: 800; }
+
+.tourney-awards-table { display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; width: 100%; }
+.tourney-awards-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 120px; gap: 12px; padding: 8px 12px; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.tourney-awards-row:last-child { border-bottom: none; }
+.tourney-awards-cat { opacity: 0.85; font-size: 14px; }
+.tourney-awards-winner { font-weight: 600; font-size: 14px; }
+.tourney-awards-value { font-family: monospace; text-align: right; opacity: 0.9; font-size: 14px; }
+
+.tourney-ppr-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.tourney-list-header { display: flex; justify-content: space-between; font-weight: 700; }
+.tourney-list-row { display: flex; justify-content: space-between; font-family: monospace; }
+.tourney-me { color: #ffd700; }
+
+.tourney-dots { display: flex; justify-content: center; gap: 6px; padding: 8px 0; }
+.tourney-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.4); }
+.tourney-dot.active { background: #fff; }
+#tourney-lobby { max-width: 100vw; overflow-x: hidden; }
+.tourney-leaderboard { max-width: 100%; overflow-x: hidden; }
+.tourney-results { width: 100%; max-width: 100%; box-sizing: border-box; }
+.tourney-results .tourney-awards-table, .tourney-results .tourney-ppr-list { width: 100%; }
+.tourney-list-row > div { min-width: 0; }

@@ -270,7 +270,7 @@ export class BracketView {
               const finalLabel = document.createElement('div');
               finalLabel.className = 'tourney-match-final-label';
               // If status indicates sudden death final, show marker next to FINAL
-              finalLabel.textContent = (st2.phase === 'sudden_death') ? 'Final (SD)' : 'Final';
+              finalLabel.textContent = (st2.phase === 'sudden_death') ? 'FINAL (SD)' : 'FINAL';
               statusEl.appendChild(finalLabel);
             } else if (st2.noRecord) {
               statusEl.textContent = `No record found`;

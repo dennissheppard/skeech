@@ -139,23 +139,25 @@ export class SupabaseRepo {
   }
 
   async calculateUserPPR(userId: string): Promise<number> {
-    // Official PPR: multiplayer games only (active + completed), exclude solo
+    // Official PPR: multiplayer games only (active + completed), exclude solo and tournaments
     const games = await this.listGamesByUser(userId);
-    const allRolls: number[] = [];
+    const rolls: number[] = [];
 
     (games as any[]).forEach((g: any) => {
       if (g.is_solo_game) return; // exclude solo
-      if (g.p1_user_id === userId && g.p1_roll_history) {
-        allRolls.push(...g.p1_roll_history);
-      }
-      if (g.p2_user_id === userId && g.p2_roll_history) {
-        allRolls.push(...g.p2_roll_history);
+      if (g.tournament_id) return; // exclude tournament games
+      const h1 = (g.p1_user_id === userId) ? g.p1_roll_history : null;
+      const h2 = (g.p2_user_id === userId) ? g.p2_roll_history : null;
+      const hist = (h1 && Array.isArray(h1)) ? h1 : ((h2 && Array.isArray(h2)) ? h2 : []);
+      for (const v of hist) {
+        const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+        if (Number.isFinite(n)) rolls.push(n);
       }
     });
 
-    if (allRolls.length === 0) return 0;
-    const sum = allRolls.reduce((a, b) => a + b, 0);
-    return +(sum / allRolls.length).toFixed(3);
+    if (rolls.length === 0) return 0;
+    const sum = rolls.reduce((a, b) => a + b, 0);
+    return +(sum / rolls.length).toFixed(3);
   }
 
   async listActiveGamesByUser(userId: string) {
@@ -300,16 +302,14 @@ export class SupabaseRepo {
     let totalRolls = 0;
     for (const g of rows) {
       const isP1 = g.p1_user_id === userId;
-      const history: number[] = (isP1 ? g.p1_roll_history : g.p2_roll_history) || [];
+      const history: any[] = (isP1 ? g.p1_roll_history : g.p2_roll_history) || [];
       for (const v of history) {
-        if (typeof v === 'number') {
-          totalPoints += v;
-          totalRolls += 1;
-        }
+        const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+        if (Number.isFinite(n)) { totalPoints += n; totalRolls += 1; }
       }
     }
     if (totalRolls === 0) return 0;
-    return totalPoints / totalRolls;
+    return +(totalPoints / totalRolls).toFixed(3);
   }
 
   async findLatestGameBetweenUsers(userAId: string, userBId: string): Promise<GameRow | null> {

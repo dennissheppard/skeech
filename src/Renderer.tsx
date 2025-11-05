@@ -1797,6 +1797,18 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         button: "OK"
       });
     }
+
+  public showMatchCancelled(fromUserName: string, onClose?: () => void) {
+    this.hideOverlay(); // Close the match intro dialog
+    this.stopPinballLightShow(); // Stop light show animation
+    this.showModal({
+      title: "Match Cancelled",
+      body: `<strong>${fromUserName}</strong> cancelled the match.`,
+      button: "OK",
+      onClose: onClose
+    });
+  }
+
   public showInviteDeclined(fromUserName: string) {
     this.hideOverlay();
     this.showModal({
@@ -1858,7 +1870,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.modalOpen = false;
   }
 
-  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void, titleText?: string, isTournament?: boolean) {
+  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) {
     // Start pinball light show for multiplayer matches
     this.startPinballLightShow();
 
@@ -1895,6 +1907,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         this.hideOverlay();
         this.modalOpen = false;
         this.stopPinballLightShow();
+        // Call onCancel to notify opponent
+        onCancel();
       };
     }
   }

@@ -406,8 +406,11 @@ class Skeech {
       onMatchFound: (opponent: PresenceMeta, matchId: string) => {
         this.renderer.hideSearchingDialog();        
       },
-      showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, titleText?: string, isTournament?: boolean) => {
-        this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch, titleText, isTournament);
+      showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) => {
+        this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch, onCancel, titleText, isTournament);
+      },
+      showMatchCancelled: (fromName: string, onClose?: () => void) => {
+        this.renderer.showMatchCancelled(fromName, onClose);
       },
       onReadyForNext: (ready: ReadyForNext) => this.handleReadyForNext(ready),
       onUserLeft: (userName: string) => {
@@ -482,10 +485,20 @@ class Skeech {
         () => { this.renderer.hideOverlay() },
         confirmText,
         async () => {
-            await this.repo.forfeitGame(gameId);
-            this.renderer.hideOverlay();
-            // Refresh the active games list
-            await this.lobbyController.refreshGames();
+            try {
+              // Best-effort: persist whatever roll histories we have prior to marking forfeited
+              const payload: any = {};
+              if (this.player1?.current_game_rolls) payload.p1_roll_history = this.player1.current_game_rolls;
+              if (this.player2?.current_game_rolls) payload.p2_roll_history = this.player2.current_game_rolls;
+              if (Object.keys(payload).length > 0) {
+                try { await this.repo.updateGame(gameId, payload); } catch (e) { console.warn('Pre-forfeit history persist failed', e); }
+              }
+              await this.repo.forfeitGame(gameId);
+            } finally {
+              this.renderer.hideOverlay();
+              // Refresh the active games list
+              await this.lobbyController.refreshGames();
+            }
         }
     );
   }
@@ -1922,19 +1935,25 @@ class Skeech {
       if (!isAIGame) {
         // This is a real multiplayer game - count it toward permanent stats
         const u = { ...this.currentUser } as IUser;
-        u.gamesPlayed += 1;
-        u.pointsTotal += this.scores[this.currentPlayer];
+
+        // Determine which player index the current user is
+        const currentUserPlayerIndex = this.currentUser.id === this.player1.id ? 0 : 1;
+        const currentUserPlayer = currentUserPlayerIndex === 0 ? this.player1 : this.player2;
+
+        // Add current user's score and rolls
+        u.pointsTotal += this.scores[currentUserPlayerIndex];
         u.roundsTotal += this.round;
         u.numOfSkeeches += this.skeechesThisGame;
 
-        // rollsTotal is now the sum of all rolls across completed games (stored in game table)
-        u.rollsTotal += (u.current_game_rolls?.length || 0);
+        // rollsTotal: use rolls from the correct player object
+        u.rollsTotal += (currentUserPlayer.current_game_rolls?.length || 0);
 
         // Clear temporary current_game_rolls (already saved to game table)
         u.current_game_rolls = [];
 
-        // Only update W-L records for non-tournament games
+        // Only update W-L records and gamesPlayed for non-tournament games
         if (!this.currentTournamentContext) {
+          u.gamesPlayed += 1;
           const player1Won = this.scores[0] > this.scores[1];
           const player2Won = this.scores[1] > this.scores[0];
 
@@ -1991,7 +2010,13 @@ class Skeech {
                   }
                 }
                 opponentUpdate.updatedAt = Date.now();
-                recalcAverages(opponentUpdate);
+
+                // Calculate avgPPR from permanent stats (rollsTotal / pointsTotal)
+                // Don't use recalcAverages here since current_game_rolls was already cleared
+                if (opponentUpdate.rollsTotal > 0) {
+                  opponentUpdate.avgPPR = +(opponentUpdate.pointsTotal / opponentUpdate.rollsTotal).toFixed(3);
+                }
+
                 await this.repo.upsertUser(opponentUpdate);
               }
             } catch (error) {
@@ -2000,8 +2025,19 @@ class Skeech {
           }
         }
         u.updatedAt = Date.now();
-        recalcAverages(u);
+
+        // Calculate avgPPR from permanent stats (rollsTotal / pointsTotal)
+        // Don't use recalcAverages here since current_game_rolls was already cleared
+        if (u.rollsTotal > 0) {
+          u.avgPPR = +(u.pointsTotal / u.rollsTotal).toFixed(3);
+        }
+
         this.currentUser = await this.repo.upsertUser(u);
+
+        // Refresh presence to broadcast updated stats to lobby
+        if (this.lobbyManager) {
+          this.lobbyManager.refreshPresence();
+        }
       }
     }
     // Achievements persistence (basic): store unlocked list in user preferences
@@ -2270,6 +2306,11 @@ class Skeech {
     if (this.aiPlayer) {
       this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
     } else if (this.isMultiplayer) {
+      // Recalculate isMyTurn for rematch scenarios
+      // Player 0 always goes first, and player 0 is the non-host (guest)
+      this.isMyTurn = !this.isHost;
+      this.renderer.setIsMyTurn(this.isMyTurn);
+
       const startingPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
       const startingPlayerId = this.currentPlayer === 0 ? this.player1?.id : this.player2?.id;
       const isStartingPlayerCurrentUser = startingPlayerId === this.currentUser.id;
@@ -2764,6 +2805,18 @@ class Skeech {
         this.opponent.current_game_rolls = [];
       }
       this.opponent.current_game_rolls.push(rollResult.gameState.lastRollPts);
+
+      // Persist opponent's updated roll history so DB stays consistent even if their client doesn't write
+      try {
+        if (this.isMultiplayer && this.matchControls?.matchId) {
+          const isOppP1 = this.player1 && this.opponent.id === this.player1.id;
+          const payload: Partial<IGame> = isOppP1
+            ? { p1_roll_history: this.player1?.current_game_rolls || [] }
+            : { p2_roll_history: this.player2?.current_game_rolls || [] };
+          // Fire-and-forget to avoid blocking render loop
+          this.repo.updateGame(this.matchControls.matchId, payload).catch((e:any)=>console.warn('Passive persist of opponent history failed', e));
+        }
+      } catch {}
     }
 
     // Don't sync ballsLeft when entering retribution/sudden death or when it becomes my turn as those phases reset ballsLeft to full turn count
@@ -3384,6 +3437,10 @@ private autoRollTestBall() {
       this.wildcardHit = null;
       this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
     } else if (this.phase === 'retribution') {
+      // Cancel any pending turn-transition that was scheduled at end of last ball
+      // to avoid immediately ending retribution before the player rolls.
+      this.pendingTurnTransition = false;
+      if (this.pendingTurnTransitionTimer) { clearTimeout(this.pendingTurnTransitionTimer); this.pendingTurnTransitionTimer = null; }
       this.phase = 'sudden_death';
       // Clear skeech tracker immediately when entering sudden death
       this.isSkeechPossible = false;

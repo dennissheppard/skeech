@@ -270,17 +270,27 @@ export class ProfileManager {
     if (!statsContainer) return;
 
     if (this.currentUser) {
-      if (this.handlers.calculateUserPPR) {
-        statsContainer.innerHTML = RendererTemplates.stats.loading;
-        try {
-          const ppr = await this.handlers.calculateUserPPR(this.currentUser.id);
-          this.currentUser.avgPPR = ppr;
+      statsContainer.innerHTML = RendererTemplates.stats.loading;
+
+      // Fetch fresh user data from DB to ensure stats are up to date
+      try {
+        const freshUserData = await this.handlers.getUserData?.(this.currentUser.id);
+        if (freshUserData) {
+          // Update our cached currentUser with fresh data
+          this.currentUser = { ...this.currentUser, ...freshUserData };
+
+          // Calculate fresh PPR from game history
+          if (this.handlers.calculateUserPPR) {
+            const ppr = await this.handlers.calculateUserPPR(this.currentUser.id);
+            this.currentUser.avgPPR = ppr;
+          }
+
           statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
-        } catch (error) {
-          console.error('Failed to calculate PPR:', error);
+        } else {
           statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
         }
-      } else {
+      } catch (error) {
+        console.error('Failed to fetch fresh user stats:', error);
         statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
       }
     } else {

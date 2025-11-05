@@ -65,6 +65,13 @@ export type PlayerReady = {
   to: { userId: string; userName: string };
 };
 
+export type MatchCancelled = {
+  kind: 'match_cancelled';
+  matchId: string;
+  from: { userId: string; userName: string };
+  to: { userId: string; userName: string };
+};
+
 // Room messages (match:<id>)
 export type RoomHello = {
   kind: 'hello';
