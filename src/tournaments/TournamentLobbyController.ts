@@ -28,6 +28,7 @@ export class TournamentLobbyController {
     getGameById: (gameId: string) => Promise<any | null>;
     resumeGame: (gameId: string) => Promise<void>;
     findLatestGameBetweenUsers: (userAId: string, userBId: string) => Promise<any | null>;
+    findTournamentGame: (userAId: string, userBId: string, tournamentId: string, round: number, matchIndex: number) => Promise<any | null>;
     recordTournamentMatchResult: (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => Promise<any>;
     calculateUserPPRForTournament: (tournamentId: string, userId: string) => Promise<number>;
     showStartMatchModal: (args: { meId: string; opponentId: string; title?: string; matchId?: string; tournamentId: string; round: number; matchIndex: number; startingPlayerId?: string }) => Promise<void>;
@@ -623,11 +624,11 @@ export class TournamentLobbyController {
           try {
             let game = await this.deps.getGameById(matchId);
             if (!game) {
-              // Fallback for legacy games created before deterministic IDs
+              // Fallback: find game by players and tournament context
               const aId = m.a?.user_id || '';
               const bId = m.b?.user_id || '';
               if (aId && bId) {
-                game = await this.deps.findLatestGameBetweenUsers(aId, bId);
+                game = await this.deps.findTournamentGame(aId, bId, this.tournamentId, r.round, m.matchIndex);
               }
             }
             if (game && game.status === 'active' && game.game_state_json) {

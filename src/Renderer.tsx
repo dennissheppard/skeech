@@ -1,4 +1,4 @@
-// Renderer.ts
+﻿// Renderer.ts
 import type { BoardModel } from './BoardModel';
 import { IUser } from './IUser';
 import { PresenceMeta } from './LobbyManager';
@@ -95,6 +95,10 @@ export class Renderer {
   public stats: IUser | null = null;
   private leftWidgetManager?: WidgetManager;
   private rightWidgetManager?: WidgetManager;
+  // When true, we are in a special phase (retribution or sudden death) and
+  // should not show any skeech/target hole lighting. This guards against
+  // late passive path events re-lighting holes after a phase transition.
+  private specialPhaseActive: boolean = false;
 
   public reset() {
     this.opponentHasQuit = false;
@@ -396,7 +400,7 @@ export class Renderer {
   }
 
   /**
-   * 💬 SHOW PINBALL MESSAGE - Display glowing text on the board
+   * ðŸ’¬ SHOW PINBALL MESSAGE - Display glowing text on the board
    *
    * USAGE EXAMPLES:
    * - showPinballMessage("SLOW DOWN", 0.5, 0.3, { color: 'red', effect: 'pulse' })
@@ -418,7 +422,7 @@ export class Renderer {
   }
 
   /**
-   * 🌊 TRIGGER SCORING BEAD RIPPLE EFFECT
+   * ðŸŒŠ TRIGGER SCORING BEAD RIPPLE EFFECT
    */
   public triggerScoringRipple() {
     if (this.player1LEDBar) {
@@ -430,7 +434,7 @@ export class Renderer {
   }
 
   /**
-   * 🌊 TRIGGER GAME START RIPPLE EFFECT - Animates all beads lighting up
+   * ðŸŒŠ TRIGGER GAME START RIPPLE EFFECT - Animates all beads lighting up
    */
   public triggerGameStartRipple() {
     if (this.player1LEDBar) {
@@ -442,14 +446,14 @@ export class Renderer {
   }
 
   /**
-   * 🎯 TURN INDICATOR CONTROL
+   * ðŸŽ¯ TURN INDICATOR CONTROL
    */
   public setTurnIndicator(active: boolean, playerName?: string, isCurrentUser?: boolean) {
     this.boardLighting.setTurnIndicator(active, playerName, isCurrentUser);
   }
 
   /**
-   * 🥊 SHOW MATCH INTRODUCTION ON BOARD
+   * ðŸ¥Š SHOW MATCH INTRODUCTION ON BOARD
    */
   public showMatchIntroOnBoard(player1Name: string, aiName: string, duration: number = 4000) {
     this.isIntroActive = true;
@@ -461,35 +465,35 @@ export class Renderer {
 
 
   /**
-   * ⚔️ SHOW RETRIBUTION MESSAGE ON BOARD
+   * âš”ï¸ SHOW RETRIBUTION MESSAGE ON BOARD
    */
   public showRetributionOnBoard(playerName: string, duration?: number) {
     this.boardLighting.showRetributionMessage(playerName, duration);
   }
 
   /**
-   * ⚡ SHOW SUDDEN DEATH MESSAGE ON BOARD
+   * âš¡ SHOW SUDDEN DEATH MESSAGE ON BOARD
    */
   public showSuddenDeathOnBoard(roundNumber: number, playerName: string, duration?: number) {
     this.boardLighting.showSuddenDeathMessage(roundNumber, playerName, duration);
   }
 
   /**
-   * 💥 SHOW BUST MESSAGE ON BOARD
+   * ðŸ’¥ SHOW BUST MESSAGE ON BOARD
    */
   public showBustOnBoard(playerName: string, bustTo: number, duration?: number) {
     this.boardLighting.showBustMessage(playerName, bustTo, duration);
   }
 
   /**
-   * 🏆 SHOW GAME OVER MESSAGE ON BOARD
+   * ðŸ† SHOW GAME OVER MESSAGE ON BOARD
    */
   public showGameOverOnBoard(isWinner: boolean, winnerName: string, loserName?: string, winnerScore?: number, loserScore?: number, isMultiplayer = false) {
     this.boardLighting.showGameOverMessage(isWinner, winnerName, loserName, winnerScore, loserScore, isMultiplayer);
   }
 
   /**
-   * ⚽ SET BALLS LEFT DISPLAY COUNT
+   * âš½ SET BALLS LEFT DISPLAY COUNT
    */
   public setBallsLeft(count: number) {
     this.boardLighting.setBallsLeft(count);
@@ -501,10 +505,10 @@ export class Renderer {
     this.boardLighting.setBallsLeftVisible(visible);
   }
 
-  // 🚫 LEGACY METHOD REMOVED - Use showPositionedMessage() instead
+  // ðŸš« LEGACY METHOD REMOVED - Use showPositionedMessage() instead
 
   /**
-   * 🎯 SHOW POSITIONED MESSAGE - Public access to positioned message system
+   * ðŸŽ¯ SHOW POSITIONED MESSAGE - Public access to positioned message system
    */
   public showPositionedMessage(text: string, messageData: any) {
     this.boardLighting.showPositionedMessage(text, messageData);
@@ -512,7 +516,7 @@ export class Renderer {
 
 
   /**
-   * 🎯 START BALL ROLLING ANIMATION
+   * ðŸŽ¯ START BALL ROLLING ANIMATION
    */
   public startBallRollingAnimation(targetScreenPos?: { x: number, y: number }) {
     const { frame, moat } = this.board.rects(this.canvas, this.dpr);
@@ -549,6 +553,11 @@ export class Renderer {
 
 
 private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
+    // During retribution or sudden death, never light skeech/target holes.
+    if (this.specialPhaseActive) {
+      this.clearBoardLighting();
+      return;
+    }
     this.clearBoardLighting();
 
     if (!isSkeechPossible || turnHits.length === 0) {
@@ -577,12 +586,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
             let shouldFill = false;
             const hitCount = counts.get(hitValue) || 0;
 
-            // Condition 1: Double hit on first two rolls — triggers fill and full brightness
+            // Condition 1: Double hit on first two rolls â€” triggers fill and full brightness
             if (turnHits.length <= 2 && hitCount >= 2) {
                 shouldFill = true;
                 brightness = 1.0;
             }
-            // Condition 2: Third roll or later — triggers fill and full brightness for all hit holes
+            // Condition 2: Third roll or later â€” triggers fill and full brightness for all hit holes
             if (turnHits.length >= 3) {
                 shouldFill = true;
                 brightness = 1.0;
@@ -966,6 +975,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
   private buildBoard() {
+    // Stop any previous animation loop and listeners before rebuilding to avoid duplicate RAF and flicker
+    if (this.raf) { cancelAnimationFrame(this.raf); this.raf = 0; }
+    if (this.boundResize) { try { window.removeEventListener("resize", this.boundResize); } catch {} this.boundResize = undefined; }
     this.leftWidgetManager?.cleanup();
     this.rightWidgetManager?.cleanup();
 
@@ -1033,7 +1045,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Next Ball button
     const nextBallButton = document.createElement("button");
-    nextBallButton.textContent = "❯❯";
+    nextBallButton.textContent = "⏭️";
     nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
@@ -1086,7 +1098,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Profile modal is now handled by ProfileManager
     // Context + loop
-    const ctx = (this.canvas.getContext("2d", { alpha: false, desynchronized: true } as any) || this.canvas.getContext("2d")) as CanvasRenderingContext2D | null;
+    const ctx = (this.canvas.getContext("2d", { alpha: false } as any) || this.canvas.getContext("2d")) as CanvasRenderingContext2D | null;
     if (!ctx) throw new Error("Canvas 2D not supported or context unavailable");
     this.ctx = ctx;
 
@@ -1190,7 +1202,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.up?.(p, performance.now());
 
-    // 🚫 LEGACY MESSAGE SYSTEM REMOVED - Now using unified message manager in index.tsx
+    // ðŸš« LEGACY MESSAGE SYSTEM REMOVED - Now using unified message manager in index.tsx
     // All messages are handled through getMessageWithPriority() in the main game logic
   }
 
@@ -1338,7 +1350,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   public showTimeoutLostRoll() {
     this.showModal({
-      title: "Time’s up",
+      title: "Timeâ€™s up",
       body: "You ran out of time. That roll counts as 0.",
       button: "Got it"
     });
@@ -1566,6 +1578,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Show dramatic retribution overlay */
   public showRetributionOverlay() {
+    this.specialPhaseActive = true;
     const overlay = document.getElementById('retribution-overlay');
     if (overlay) {
       overlay.classList.add('visible');
@@ -1574,6 +1587,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Hide retribution overlay */
   public hideRetributionOverlay() {
+    this.specialPhaseActive = false;
     const overlay = document.getElementById('retribution-overlay');
     if (overlay) {
       overlay.classList.remove('visible');
@@ -1582,6 +1596,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Show sudden death skull overlay */
   public showSuddenDeathOverlay() {
+    this.specialPhaseActive = true;
     const overlay = document.getElementById('sudden-death-overlay');
     if (overlay) {
       overlay.classList.add('visible');
@@ -1590,6 +1605,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Hide sudden death overlay */
   public hideSuddenDeathOverlay() {
+    this.specialPhaseActive = false;
     const overlay = document.getElementById('sudden-death-overlay');
     if (overlay) {
       overlay.classList.remove('visible');
@@ -1674,8 +1690,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           <div class="skeech-lobby-id">${statsText}</div>
         </div>
         <div class="skeech-lobby-row-actions" style="display: none;">
-          <button class="skeech-lobby-action-btn" data-action="profile">🪪</button>
-          <button class="skeech-lobby-action-btn" data-action="challenge">⚔️</button>
+          <button class="skeech-lobby-action-btn" data-action="profile">ðŸªª</button>
+          <button class="skeech-lobby-action-btn" data-action="challenge">âš”ï¸</button>
         </div>
       `;
 
@@ -1760,12 +1776,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showRestartRequest(fromUserName: string, onAccept: () => void, onDecline: () => void) {
     this.showTwoButtonDialog(
       `${fromUserName} wants to restart the match.`,
-      "❌",
+      "âŒ",
       () => {
         this.hideOverlay();
         onDecline();
       },
-      "✅",
+      "âœ…",
       () => {
         this.hideOverlay();
         onAccept();
@@ -1839,9 +1855,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showOpponentQuit(opponentName: string) {
     this.opponentHasQuit = true;
     this.showModal({
-      title: "🎉 Victory!",
+      title: "ðŸŽ‰ Victory!",
       body: RendererTemplates.forfeitNotification(opponentName),
-      button: "🥇",
+      button: "ðŸ¥‡",
       onClose: () => {
         // Return to lobby
         this.handlers.returnToLobby?.();
@@ -2092,17 +2108,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         joinSection.innerHTML = `
           <label for=\"tourneyName\" class=\"tournament-label\">Tournament Name</label>
           <input id=\"tourneyName\" type=\"text\" class=\"tournament-input\" placeholder=\"2025 SkrollrDerby\" />
-          <div class=\"tournament-create-actions\">
-            <button id=\"tourneyCreateSubmit\" class=\"skeech-btn-icon\" style=\"flex:1;\">
-              <div class=\"icon\">✅</div>
-              <div class=\"text\">Create</div>
-            </button>
-            <button id=\"tourneyCreateCancel\" class=\"skeech-btn-icon tournament-cancel-btn\" style=\"flex:1;\">
-              <div class=\"icon\">✖️</div>
-              <div class=\"text\">Cancel</div>
-            </button>
-          </div>
-        `;
+          <div class=\"tournament-create-actions\">\r\n            <button id=\"tourneyCreateCancel\" class=\"skeech-btn-icon tournament-cancel-btn\" style=\"flex:1;\">\r\n              <div class=\"icon\">❌</div>\r\n              <div class=\"text\">Cancel</div>\r\n            </button>\r\n            <button id=\"tourneyCreateSubmit\" class=\"skeech-btn-icon\" style=\"flex:1;\">\r\n              <div class=\"icon\">✅</div>\r\n              <div class=\"text\">Create</div>\r\n            </button>\r\n          </div>\r\n        `;
 
         const submit = joinSection.querySelector('#tourneyCreateSubmit') as HTMLButtonElement | null;
         const cancel = joinSection.querySelector('#tourneyCreateCancel') as HTMLButtonElement | null;
@@ -2194,3 +2200,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
 }
+
+
+
+
+
+
+
+

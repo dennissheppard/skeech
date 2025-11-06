@@ -328,6 +328,25 @@ export class SupabaseRepo {
     return (data as any) ?? null;
   }
 
+  async findTournamentGame(userAId: string, userBId: string, tournamentId: string, round: number, matchIndex: number): Promise<GameRow | null> {
+    // Find game between two users for specific tournament match
+    const { data, error } = await sb
+      .from('games')
+      .select('*')
+      .or(
+        `and(p1_user_id.eq.${userAId},p2_user_id.eq.${userBId}),and(p1_user_id.eq.${userBId},p2_user_id.eq.${userAId})`
+      )
+      .eq('tournament_id', tournamentId)
+      .eq('tournament_round', round)
+      .eq('tournament_match', matchIndex)
+      .in('status', ['active', 'completed'])
+      .order('updated_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error && error.code !== 'PGRST116') throw error;
+    return (data as any) ?? null;
+  }
+
   // Tournaments
   async createTournament(params: { name: string; creatorId: string; maxPlayers?: number; joinCode: string }): Promise<TournamentRow> {
     const { name, creatorId, joinCode } = params;

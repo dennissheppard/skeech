@@ -1,4 +1,4 @@
-// HTML templates for the Renderer class
+﻿// HTML templates for the Renderer class
 // Extracted from Renderer.tsx for better maintainability
 
 export const RendererTemplates = {
@@ -35,43 +35,10 @@ export const RendererTemplates = {
           <div class="text">Tournament</div>
         </button>
         <button id="lobbyFindMatch" class="skeech-btn skeech-btn-primary">
-          <div class="icon">🔎</div>
+          <div class="icon">🔍</div>
           <div class="text">Find a Match</div>
         </button>
       </div>
-    </div>
-  `,
-
-  
-
-  // Profile modal template
-
-  twoButtonDialog: (msg: string, button1Text: string, button2Text: string) => `
-    <div class="two-button-dialog-container">
-        <div class="dialog-message">${msg}</div>
-        <div class="dialog-buttons">
-            <button id="btn1" class="skeech-btn-icon">
-              <div class="icon"></div>
-              <div class="text">${button1Text}</div>
-            </button>
-            <button id="btn2" class="skeech-btn-icon">
-              <div class="icon"></div>
-              <div class="text">${button2Text}</div>
-            </button>
-        </div>
-    </div>
-  `,
-
-  winOverlay: (title: string, subtitle: string, scoreDisplay: string, isMultiplayer: boolean, isWinner: boolean) => `
-    <div class="win-overlay-container">
-        <div class="win-overlay-title ${isWinner ? 'victory' : 'defeat'}">${title}</div>
-        <div class="win-overlay-subtitle">${subtitle}</div>
-        <div class="win-overlay-score">${scoreDisplay}</div>
-        <div class="win-overlay-buttons">
-            ${isMultiplayer ? '<button id="rematchBtn" class="skeech-btn skeech-btn-icon"><div class="icon">🤝</div><div class="text">Rematch</div></button>' : ''}
-            <button id="playAgainBtn" class="skeech-btn skeech-btn-icon">${isMultiplayer ? '<div class="icon">✨</div><div class="text">New Game</div>' : '<div class="icon">🔄</div><div class="text">Play Again</div>'}</button>
-            ${isMultiplayer ? '<button id="lobbyBtn" class="skeech-btn skeech-btn-icon"><div class="icon">🚪</div><div class="text">Return to Lobby</div></button>' : ''}
-        </div>
     </div>
   `,
 
@@ -123,7 +90,7 @@ export const RendererTemplates = {
         <h3>Profile Image</h3>
         <div class="image-pref-item" style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
           <img id="profileImagePreview" src="" class="profile-image-preview" />
-          <label for="profileImageInput" class="skeech-btn" style="font-size: 32px; padding: 8px 16px; cursor: pointer;">⬆️</label>
+          <label for="profileImageInput" class="skeech-btn" style="font-size: 32px; padding: 8px 16px; cursor: pointer;">📷</label>
           <input type="file" id="profileImageInput" accept="image/*" style="display: none;">
           <div id="uploadStatus"></div>
         </div>
@@ -194,7 +161,7 @@ export const RendererTemplates = {
       <div class="presence-item-inner">
         <span>${userName}</span>
         <span class="presence-status" style="color: ${isOnline ? '#4CAF50' : '#999'};">
-          ${isOnline ? '● Online' : '○ Offline'}
+          ${isOnline ? '🟢 Online' : '⚫ Offline'}
         </span>
       </div>
     </div>
@@ -209,7 +176,7 @@ export const RendererTemplates = {
       </div>
       <div class="quit-confirm-actions">
         <button id="confirmQuit" class="skeech-btn-icon">
-          <div class="icon">🏳️</div>          
+          <div class="icon">✅</div>          
         </button>
         <button id="cancelQuit" class="skeech-btn-icon">
           <div class="icon">❌</div>          
@@ -234,7 +201,7 @@ export const RendererTemplates = {
       <div class="modal-title">${title}</div>
       <div class="modal-body">${body}</div>
       <button id="modalBtn" class="modal-button skeech-btn-icon">
-        <div class="icon">👍</div>        
+        <div class="icon">✅</div>        
       </button>
     </div>
   `,
@@ -263,6 +230,37 @@ export const RendererTemplates = {
     </style>
   `,
 
+  
+  // Two-button dialog template
+  twoButtonDialog: (msg: string, button1Text: string, button2Text: string) => `
+    <div class="two-button-dialog-container">
+        <div class="dialog-message">${msg}</div>
+        <div class="dialog-buttons">
+            <button id="btn1" class="skeech-btn-icon">
+              <div class="icon"></div>
+              <div class="text">${button1Text}</div>
+            </button>
+            <button id="btn2" class="skeech-btn-icon">
+              <div class="icon"></div>
+              <div class="text">${button2Text}</div>
+            </button>
+        </div>
+    </div>
+  `,
+
+  // End-game overlay template
+  winOverlay: (title: string, subtitle: string, scoreDisplay: string, isMultiplayer: boolean, isWinner: boolean) => `
+    <div class="win-overlay-container">
+        <div class="win-overlay-title ${isWinner ? 'victory' : 'defeat'}">${title}</div>
+        <div class="win-overlay-subtitle">${subtitle}</div>
+        <div class="win-overlay-score">${scoreDisplay}</div>
+        <div class="win-overlay-buttons">
+            ${isMultiplayer ? '<button id="rematchBtn" class="skeech-btn skeech-btn-icon"><div class="icon">🔁</div><div class="text">Rematch</div></button>' : ''}
+            <button id="playAgainBtn" class="skeech-btn skeech-btn-icon">${isMultiplayer ? '<div class="icon">🆕</div><div class="text">New Game</div>' : '<div class="icon">🔄</div><div class="text">Play Again</div>'}</button>
+            ${isMultiplayer ? '<button id="lobbyBtn" class="skeech-btn skeech-btn-icon"><div class="icon">🏠</div><div class="text">Return to Lobby</div></button>' : ''}
+        </div>
+    </div>
+  `,
   // Match introduction dialog template
   matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean) => {
     const currentPlayerStats = isTournament
@@ -380,3 +378,5 @@ export const RendererTemplates = {
     </div>
   `
 };
+
+

@@ -1255,3 +1255,17 @@ button {
 .tourney-results { width: 100%; max-width: 100%; box-sizing: border-box; }
 .tourney-results .tourney-awards-table, .tourney-results .tourney-ppr-list { width: 100%; }
 .tourney-list-row > div { min-width: 0; }
+.tourney-podium-title { font-weight: 700; font-size: 16px; opacity: 0.9; letter-spacing: 0.5px; }
+.tourney-podium { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); align-items: end; gap: 12px; padding: 4px 6px; margin-top: 10px; width: 100%; }
+.tourney-podium-block { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; position: relative; backdrop-filter: blur(5px); }
+.tourney-podium-bar { width: 85%; background: rgba(255,255,255,0.06); border: 1px solid #444; border-radius: 8px 8px 0 0; display: flex; align-items: flex-end; justify-content: center; padding: 6px 4px; }
+.place-first .tourney-podium-bar { height: 120px; }
+.place-second .tourney-podium-bar { height: 90px; }
+.place-third .tourney-podium-bar { height: 70px; }
+.tourney-podium-rank { opacity: 0.95; font-size: 13px; font-weight: 700; padding-bottom: 2px; }
+.tourney-podium-name { font-weight: 700; font-size: 14px; text-align: center; padding: 2px 6px; background: transparent; border-radius: 10px; position: absolute; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tourney-podium-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; }
+/* Position name above the podium bar per placement */
+.place-first .tourney-podium-name { bottom: calc(120px + 12px); }
+.place-second .tourney-podium-name { bottom: calc(90px + 12px); }
+.place-third .tourney-podium-name { bottom: calc(70px + 12px); }

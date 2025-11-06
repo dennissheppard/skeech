@@ -1,4 +1,4 @@
-// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
+﻿// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
 import { BracketView, BracketData, NameResolver, MatchLiveStatus } from './BracketView';
 
 export type TournamentPlayerVM = {
@@ -288,72 +288,30 @@ export class TournamentLobbyView {
     const podiumTitle = document.createElement('div');
     if (!hasPodium) podiumTitle.style.display = 'none';
     podiumTitle.textContent = 'Tournament Champion 🏆';
-    podiumTitle.style.fontWeight = '700';
-    podiumTitle.style.fontSize = '16px';
-    podiumTitle.style.opacity = '0.9';
-    podiumTitle.style.letterSpacing = '0.5px';
-
     const podiumWrap = document.createElement('div');
     if (!hasPodium) podiumWrap.style.display = 'none';
-    podiumWrap.style.display = 'grid';
-    podiumWrap.style.gridTemplateColumns = 'repeat(3, minmax(0,1fr))';
-    podiumWrap.style.alignItems = 'end';
-    podiumWrap.style.gap = '12px';
-    podiumWrap.style.padding = '4px 6px';
-    podiumWrap.style.marginTop = '10px';
-    podiumWrap.style.width = '100%';
+    podiumWrap.className = 'tourney-podium';
 
     const makeBlock = (labelOrObj: any, place: 'first'|'second'|'third') => {
       const label = typeof labelOrObj === 'string' ? (labelOrObj || '') : (labelOrObj?.name || '');
       const avatar = typeof labelOrObj === 'object' ? (labelOrObj?.avatar || '') : '';
       const block = document.createElement('div');
-      block.style.display = 'flex';
-      block.style.flexDirection = 'column';
-      block.style.alignItems = 'center';
-      block.style.justifyContent = 'flex-end';
-      block.style.position = 'relative';
+      block.className = `tourney-podium-block place-${place}`;
       const bar = document.createElement('div');
-      const heights: Record<string,string> = { first: '120px', second: '90px', third: '70px' };
-      bar.style.height = heights[place];
-      bar.style.width = '85%';
-      bar.style.background = 'rgba(255,255,255,0.06)';
-      bar.style.border = '1px solid #444';
-      bar.style.borderRadius = '8px 8px 0 0';
-      bar.style.display = 'flex';
-      bar.style.alignItems = 'flex-end';
-      bar.style.justifyContent = 'center';
-      bar.style.padding = '6px 4px';
+      bar.className = 'tourney-podium-bar';
       const placeEl = document.createElement('div');
-      placeEl.style.opacity = '0.95';
-      placeEl.style.fontSize = '13px';
-      placeEl.style.fontWeight = '700';
-      placeEl.style.paddingBottom = '2px';
+      placeEl.className = 'tourney-podium-rank';
       placeEl.textContent = place === 'first' ? '🥇 1st' : place === 'second' ? '🥈 2nd' : '🥉 3rd';
       bar.appendChild(placeEl);
       block.appendChild(bar);
 
       const nameEl = document.createElement('div');
-      nameEl.style.fontWeight = '700';
-      nameEl.style.fontSize = '14px';
-      nameEl.style.textAlign = 'center';
-      nameEl.style.padding = '2px 6px';
-      nameEl.style.background = 'transparent';
-      nameEl.style.borderRadius = '10px';
-      nameEl.style.position = 'absolute';
-      nameEl.style.bottom = `calc(${heights[place]} + 12px)`;
-      nameEl.style.maxWidth = '90%';
-      nameEl.style.whiteSpace = 'nowrap';
-      nameEl.style.overflow = 'hidden';
-      nameEl.style.textOverflow = 'ellipsis';
+      nameEl.className = 'tourney-podium-name';
       if (avatar) {
         const img = document.createElement('img');
         img.src = avatar;
         img.alt = label;
-        img.style.width = '20px';
-        img.style.height = '20px';
-        img.style.borderRadius = '50%';
-        img.style.objectFit = 'cover';
-        img.style.marginRight = '6px';
+        img.className = 'tourney-podium-avatar';
         nameEl.appendChild(img);
       }
       const nameText = document.createElement('span');
@@ -455,6 +413,15 @@ export class TournamentLobbyView {
       carousel.addEventListener('touchstart', (e)=> { if (e.touches.length!==1) return; touching = true; startX = e.touches[0].clientX; dx = 0; }, { passive: true });
       carousel.addEventListener('touchmove', (e)=> { if (!touching) return; dx = e.touches[0].clientX - startX; }, { passive: true });
       carousel.addEventListener('touchend', ()=> { if (!touching) return; touching=false; if (Math.abs(dx) > 40) setIndex(index + (dx<0?1:-1)); dx=0; });
+      // Mouse drag support for non-touch devices
+      let dragging = false; let mouseStartX = 0; let mouseDx = 0;
+      carousel.style.cursor = 'grab';
+      const onMouseDown = (e: MouseEvent) => { dragging = true; mouseStartX = e.clientX; mouseDx = 0; carousel.style.cursor = 'grabbing'; e.preventDefault(); };
+      const onMouseMove = (e: MouseEvent) => { if (!dragging) return; mouseDx = e.clientX - mouseStartX; };
+      const onMouseUp = () => { if (!dragging) return; dragging = false; carousel.style.cursor = 'grab'; if (Math.abs(mouseDx) > 40) setIndex(index + (mouseDx<0?1:-1)); mouseDx = 0; };
+      carousel.addEventListener('mousedown', onMouseDown);
+      window.addEventListener('mousemove', onMouseMove, { passive: true });
+      window.addEventListener('mouseup', onMouseUp, { passive: true });
       window.addEventListener('resize', updateTransform);
 
       // Default to pane 1 (my award)
@@ -608,6 +575,8 @@ export class TournamentLobbyView {
     `;
   }
 }
+
+
 
 
 
