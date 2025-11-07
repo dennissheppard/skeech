@@ -145,7 +145,7 @@ export const RendererTemplates = {
         <div><strong>Losses:</strong> ${stats.losses || 0}</div>
         <div><strong>Skeeches:</strong> ${stats.numOfSkeeches || 0}</div>
         <div><strong>Total Points:</strong> ${stats.pointsTotal || 0}</div>
-        <div><strong>Avg PPR:</strong> ${stats.avgPPR?.toFixed(1) || '0.0'}</div>
+        <div><strong>Avg PPR:</strong> ${stats.avgPPR?.toFixed(2) || '0.00'}</div>
       </div>
     `,
 
@@ -264,14 +264,14 @@ export const RendererTemplates = {
   // Match introduction dialog template
   matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean) => {
     const currentPlayerStats = isTournament
-      ? `<div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>`
+      ? `<div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`
       : `<div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
-         <div>PPR: ${currentPlayer.avgPPR?.toFixed(1) || '0.0'}</div>`;
+         <div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`;
 
     const opponentStats = isTournament
-      ? `<div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>`
+      ? `<div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`
       : `<div>W-L: ${opponent.wins}-${opponent.losses}</div>
-         <div>PPR: ${opponent.avgPPR?.toFixed(1) || '0.0'}</div>`;
+         <div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`;
 
     return `
     <div class="match-intro-container">

@@ -160,6 +160,72 @@ PATH_BATCH_CONFIG = {
 ### Trade-offs
 - **~1 second delay**: Passive player sees ball start ~1 second after active player
 
+## Tournament System
+
+The game includes a multi-player tournament feature with bracket generation, real-time updates, and automatic advancement.
+
+### Database Schema
+
+**Tables** (via `migrations/0004_add_tournaments.sql`):
+- `tournaments`: Stores tournament metadata
+  - `id`, `name`, `join_code` (unique 6-char), `creator_id`
+  - `max_players`, `status` ('registration' | 'in_progress' | 'completed')
+  - `bracket_data` (JSONB) - full bracket tree + results
+  - Timestamps: `created_at`, `started_at`, `completed_at`
+- `tournament_players`: Many-to-many join table
+  - Composite PK (`tournament_id`, `user_id`)
+  - `seed` (seeding order), `placement` (final ranking), `stats` (JSONB)
+- `games`: Extended with tournament tracking fields
+  - `tournament_id`, `tournament_round`, `tournament_match` (all nullable)
+
+### Architecture
+
+**View-Controller Pattern:**
+- `TournamentLobbyView.ts` - DOM-only rendering (registration UI, player list)
+- `TournamentLobbyController.ts` - Business logic, loads data, manages state
+- `BracketView.ts` - Pannable/zoomable bracket visualization
+  - Ctrl+Wheel zoom, drag pan, pinch gestures
+  - Automatic vertical centering between rounds
+  - Highlights current user's match
+  - Shows "Final (SD)" label if championship went to Sudden Death
+
+**Key Repository Methods** (`data.ts`):
+- `createTournament()`, `joinTournamentByCode()`, `leaveTournament()`
+- `startTournamentWithBracket()` - Builds bracket tree, assigns Round 1 pairings (1 vs S, 2 vs S-1, etc.)
+- `applyBracketAutoAdvances()` - Handles byes by auto-advancing winners
+- `recordTournamentMatchResult()` - Records winner, advances bracket, completes tournament if final match
+
+### Tournament Flow
+
+**Registration Phase:**
+1. Creator starts tournament → generates 6-char join code
+2. Players join via code or "Your Tournaments" list
+3. Host clicks "Start" → bracket generated with seeding
+
+**Match Flow:**
+- Deterministic match IDs: `uuidv5(${tournamentId}:${round}:${matchIndex}, uuidv5.URL)`
+- Click-to-start per player (no auto-popup):
+  1. Player clicks bracket match → sees intro modal → clicks ready
+  2. Both players ready → tournament UI hidden, game board shown
+  3. On completion → `recordTournamentMatchResult()` called
+  4. Bracket auto-refreshes to show updated results
+
+**Bracket Generation:**
+- Standard single-elimination seeding (1 vs lowest, 2 vs second-lowest, etc.)
+- Byes marked with `autoAdvances` and propagated to next round
+- Round titles: "Round N" → "Semi-Finals" (2 matches) → "Championship" (1 match)
+
+**Guardrails:**
+- Ignore lobby auto-show while bracket/match active
+- Ignore duplicate `match_found` broadcasts if already in match
+- Modal z-index increased to display above bracket
+
+### Integration Points
+
+- `index.tsx` → `finishGameSave()`: Checks for tournament fields, records results, refreshes bracket
+- `LobbyManager.ts`: Handles tournament match coordination messages
+- Tournament controller hides main lobby underneath, restores on destroy
+
 ## Physics System
 
 ### Overview
@@ -241,4 +307,56 @@ if (inContactWithRim && hasOrbitalVelocity) {
 - 65% average (350-550 px/s) - main range
 - 15% hard (550-630 px/s)
 - 5% very hard (630-880 px/s)
+
+## Future Refactors & Ideas
+
+### Multiplayer Turn Transition Optimization
+
+**Current Implementation (v1):**
+Turn transitions use a special "empty-snapshot" path chunk sent after the 4th ball:
+1. Ball 4 completes → Send path with `ballsLeft: 0, currentPlayer: 0`
+2. Active player waits for passive ready signal
+3. After ready → `handleTurnTransition()` switches turn
+4. Send empty path chunk with `snapshots: []` and `finalGameState` containing `ballsLeft: 4, currentPlayer: 1`
+5. Passive player detects empty snapshots and applies turn transition immediately
+
+**Proposed Improvement (v2):**
+Bundle turn transition state directly with ball 4's final path chunk - eliminating the need for a second message:
+
+```typescript
+// In nextBall(), when left <= 0:
+if (left <= 0) {
+  // Compute the FUTURE state that will exist after turn transition
+  const nextCurrentPlayer = this.currentPlayer === 0 ? 1 : 0;
+
+  const futureState: GameStateSync = {
+    ballsLeft: 4,  // Reset for new turn
+    currentPlayer: nextCurrentPlayer,  // Switched
+    // ... include any phase transitions (retribution/sudden death)
+  };
+
+  // Send ball 4 path WITH the future state
+  this.sendPathBatch();  // finalGameState = futureState
+
+  // Locally, still wait for ready before transitioning (for safety)
+  this.pendingTurnTransition = true;
+}
+```
+
+**Benefits:**
+- ✅ True single-message-per-ball model (no special cases)
+- ✅ Lower network overhead (one message instead of two)
+- ✅ Simpler mental model - passive player always gets complete future state
+- ✅ No need to handle empty-snapshot special case
+- ✅ More predictable timing - state transitions at deterministic points
+
+**Trade-offs:**
+- Active player computes future state slightly earlier (before ready confirmation)
+- Requires computing turn transition logic before the handshake completes
+
+**Implementation Notes:**
+- The active player can still wait for the ready signal before starting their own turn
+- The passive player immediately sees the correct future state when ball 4 completes
+- Timing is safe because the passive player takes ~1 second to play back the path anyway
+- Phase transitions (retribution/sudden death) can be computed immediately after ball 4 scoring logic
 

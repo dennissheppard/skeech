@@ -473,12 +473,23 @@ export class LobbyManager {
     for (const user of currentList) {
       const freshUser = await this.repo.getUserById(user.userId);
       if (freshUser) {
+        // Calculate fresh PPR from game history (excludes tournaments and solo games)
+        // DO NOT use the database avg_ppr field - it's stale and includes tournaments!
+        let freshPPR = freshUser.avgPPR; // fallback
+        if (this.repo.calculateUserPPR) {
+          try {
+            freshPPR = await this.repo.calculateUserPPR(user.userId);
+          } catch (e) {
+            console.error('Failed to calculate PPR for', user.userName, e);
+          }
+        }
+
         updatedList.push({
           ...user,
           userName: freshUser.userName,
           wins: freshUser.wins,
           losses: freshUser.losses,
-          avgPPR: freshUser.avgPPR,
+          avgPPR: freshPPR,
           profile_image_url: freshUser.profile_image_url
         });
       } else {

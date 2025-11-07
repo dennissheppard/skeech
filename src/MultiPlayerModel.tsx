@@ -161,6 +161,7 @@ export type PathChunk = {
   ballIndex: number;
   snapshots: BallSnapshot[];
   isComplete: boolean;  // true if this is the final chunk (ball stopped)
+  finalGameState?: GameStateSync;  // Only present when isComplete=true
 };
 
 // Configurable constants for path batching

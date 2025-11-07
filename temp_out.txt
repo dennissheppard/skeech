@@ -1,2 +1,0 @@
-  public setToggleLabels(leftText: string, rightText: string) {\n    if (this.leftToggleLabel) this.leftToggleLabel.textContent = leftText;\n    if (this.rightToggleLabel) this.rightToggleLabel.textContent = rightText;\n  }\n\n
-

@@ -18,6 +18,7 @@ export interface RepoAsync {
   addGame(g: IGame): Promise<void>;
   updateGame(gameId: string, gameData: Partial<IGame>): Promise<void>;
   listGamesByUser(userId: string): Promise<IGame[]>;
+  listCompletedMultiplayerGamesByUser(userId: string): Promise<any[]>;
   listActiveGamesByUser(userId: string): Promise<any[]>;
   createLobby(name: string, presenceKey: string): Promise<RealtimeChannel>;
   getUserPreferences(userId: string): Promise<any>;
@@ -55,6 +56,10 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     console.warn("LocalRepoAsyncAdapter.updateGame not implemented.");
   }
   async listGamesByUser(userId: string) { return this.inner.listGamesByUser(userId); }
+  async listCompletedMultiplayerGamesByUser(userId: string): Promise<any[]> {
+    console.warn("LocalRepoAsyncAdapter.listCompletedMultiplayerGamesByUser not implemented.");
+    return [];
+  }
   async listActiveGamesByUser(userId: string): Promise<any[]> {
     console.warn("LocalRepoAsyncAdapter.listActiveGamesByUser not implemented.");
     return [];
@@ -233,8 +238,8 @@ export class SupabaseRepoAdapter implements RepoAsync {
   }
 
   async listCompletedMultiplayerGamesByUser(userId: string) {
-    const rows = await this.sb.listCompletedMultiplayerGamesByUser(userId);
-    return (rows || []).map((r: any) => this.toGame(r));
+    // Return enriched rows with p1/p2 user info for UI display (matches listActiveGamesByUser shape)
+    return await this.sb.listCompletedMultiplayerGamesByUser(userId);
   }
 
   async listActiveGamesByUser(userId: string): Promise<any[]> {

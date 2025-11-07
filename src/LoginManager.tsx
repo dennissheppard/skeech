@@ -23,6 +23,8 @@ export class LoginManager {
           // First check for remembered user
         const rememberedUser = await this.checkRememberedUser();
         if (rememberedUser) {
+            // Calculate fresh PPR from games (excludes tournaments)
+            rememberedUser.avgPPR = await this.repo.calculateUserPPR(rememberedUser.id);
             this.currentUser = rememberedUser;
             return rememberedUser;
         }
@@ -79,6 +81,10 @@ export class LoginManager {
 
                 let user = await this.repo.getUserByName(name);
                 if (!user) { user = await this.repo.upsertUser(newUser(name)); }
+
+                // Calculate fresh PPR from games (excludes tournaments)
+                user.avgPPR = await this.repo.calculateUserPPR(user.id);
+
                 // For simplicity, we will always remember the user.
                 rememberUserLocal(user.id, user.userName);
                 return setCurrentUser(user);

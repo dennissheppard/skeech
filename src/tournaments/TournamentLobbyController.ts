@@ -88,6 +88,8 @@ export class TournamentLobbyController {
       // Tournament has started - show bracket view directly (hide player list to avoid flash)
       const players = await this.loadPlayers();
       this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+      // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
+      try { (window as any).suppressLobbyAutoShow = false; } catch {}
       (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
 
       // If BYE auto-advances are present, apply them server-side to propagate winners
@@ -132,6 +134,8 @@ export class TournamentLobbyController {
       // Tournament is in registration - show player list
       const players = await this.loadPlayers();
       this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, status: this.status as any });
+      // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
+      try { (window as any).suppressLobbyAutoShow = false; } catch {}
       (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
     }
 

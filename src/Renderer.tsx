@@ -98,7 +98,7 @@ export class Renderer {
   // When true, we are in a special phase (retribution or sudden death) and
   // should not show any skeech/target hole lighting. This guards against
   // late passive path events re-lighting holes after a phase transition.
-  private specialPhaseActive: boolean = false;
+  private lightingFreezeUntil: number = 0;
 
   public reset() {
     this.opponentHasQuit = false;
@@ -554,7 +554,7 @@ export class Renderer {
 
 private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildcardHit: number | null) {
     // During retribution or sudden death, never light skeech/target holes.
-    if (this.specialPhaseActive) {
+    if (performance.now() < this.lightingFreezeUntil) {
       this.clearBoardLighting();
       return;
     }
@@ -1578,7 +1578,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Show dramatic retribution overlay */
   public showRetributionOverlay() {
-    this.specialPhaseActive = true;
+    this.lightingFreezeUntil = performance.now() + 1000;
     const overlay = document.getElementById('retribution-overlay');
     if (overlay) {
       overlay.classList.add('visible');
@@ -1587,7 +1587,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Hide retribution overlay */
   public hideRetributionOverlay() {
-    this.specialPhaseActive = false;
+    
     const overlay = document.getElementById('retribution-overlay');
     if (overlay) {
       overlay.classList.remove('visible');
@@ -1596,7 +1596,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Show sudden death skull overlay */
   public showSuddenDeathOverlay() {
-    this.specialPhaseActive = true;
+    this.lightingFreezeUntil = performance.now() + 1000;
     const overlay = document.getElementById('sudden-death-overlay');
     if (overlay) {
       overlay.classList.add('visible');
@@ -1605,7 +1605,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Hide sudden death overlay */
   public hideSuddenDeathOverlay() {
-    this.specialPhaseActive = false;
+    
     const overlay = document.getElementById('sudden-death-overlay');
     if (overlay) {
       overlay.classList.remove('visible');
@@ -1690,8 +1690,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           <div class="skeech-lobby-id">${statsText}</div>
         </div>
         <div class="skeech-lobby-row-actions" style="display: none;">
-          <button class="skeech-lobby-action-btn" data-action="profile">ðŸªª</button>
-          <button class="skeech-lobby-action-btn" data-action="challenge">âš”ï¸</button>
+          <button class="skeech-lobby-action-btn" data-action="profile">🪪</button>
+          <button class="skeech-lobby-action-btn" data-action="challenge">⚔️</button>
         </div>
       `;
 
@@ -1776,12 +1776,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showRestartRequest(fromUserName: string, onAccept: () => void, onDecline: () => void) {
     this.showTwoButtonDialog(
       `${fromUserName} wants to restart the match.`,
-      "âŒ",
+      "❌",
       () => {
         this.hideOverlay();
         onDecline();
       },
-      "âœ…",
+      "⚔️",
       () => {
         this.hideOverlay();
         onAccept();
@@ -2200,6 +2200,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
 }
+
 
 
 

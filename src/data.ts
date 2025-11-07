@@ -127,13 +127,19 @@ export class SupabaseRepo {
   }
 
   async listCompletedMultiplayerGamesByUser(userId: string) {
+    // Archived definition: completed, multiplayer (non-solo), non-tournament, with opponent/user info
     const { data, error } = await sb
       .from('games')
-      .select('*')
+      .select(`
+        *,
+        p1:p1_user_id ( user_name, profile_image_url ),
+        p2:p2_user_id ( user_name, profile_image_url )
+      `)
       .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
       .eq('status', 'completed')
-      .eq('is_solo_game', false)
-      .order('time_stamp', { ascending: false });
+      .eq('is_solo_game', 'false')
+      .is('tournament_id', null)
+      .order('updated_at', { ascending: false });
     if (error) throw error;
     return data ?? [];
   }

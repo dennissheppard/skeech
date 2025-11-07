@@ -111,7 +111,12 @@ export class LobbyController {
 
     public async refreshGames() {
         if (!this.currentUser) return;
-        this.allGames = await this.repo.listActiveGamesByUser(this.currentUser.id);
+        // Fetch both active (including forfeited) and archived (completed, non-tournament, non-solo) games
+        const [active, archived] = await Promise.all([
+            this.repo.listActiveGamesByUser(this.currentUser.id),
+            this.repo.listCompletedMultiplayerGamesByUser(this.currentUser.id),
+        ]);
+        this.allGames = [...active, ...archived];
         this.renderGames();
     }
 
