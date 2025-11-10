@@ -67,7 +67,12 @@ class Skeech {
   aiPlayer: AIPlayer | null = null;  // AI opponent for solo games
   // Prevent presence-driven lobby flashes during tournament navigation
   private suppressLobbyAutoShow: boolean = false;
-  
+
+  // Observer mode
+  isObserver = false;              // Am I watching as observer?
+  observers: Array<{ userId: string; userName: string }> = [];  // List of current observers
+  private observerMatchId: string | null = null;  // Match ID being observed
+
   // Path recording for smooth multiplayer ball sync (active player)
   private recordedPath: BallSnapshot[] = [];
   private pathRecordingStartTime = 0;
@@ -313,6 +318,10 @@ class Skeech {
           },
           findLatestGameBetweenUsers: async (a: string, b: string) => await (this.repo as any).sb.findLatestGameBetweenUsers(a, b),
           findTournamentGame: async (a: string, b: string, tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.findTournamentGame(a, b, tid, round, matchIdx),
+          getTournamentMatchGame: async (tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.getTournamentMatchGame(tid, round, matchIdx),
+          initializeAsObserver: async (matchId: string, player1: any, player2: any, opts?: any) => {
+            await this.initializeAsObserver(matchId, player1, player2, opts);
+          },
           showStartMatchModal: async ({ meId, opponentId, title, matchId, tournamentId, round, matchIndex, startingPlayerId }) => {
             try {
               const me = await (this.repo as any).sb.getUserById(meId);
@@ -456,6 +465,14 @@ class Skeech {
           // Persist state so the game list reflects accurate turn/ballsLeft
           this.saveGameStateToDb();
         }
+      },
+      onObserverJoin: (observer: { userId: string; userName: string }) => {
+        console.log('[Observer] Observer joined:', observer);
+        this.observers.push(observer);
+      },
+      onObserverLeave: (observer: { userId: string; userName: string }) => {
+        console.log('[Observer] Observer left:', observer);
+        this.observers = this.observers.filter(o => o.userId !== observer.userId);
       }
     });
 
@@ -946,6 +963,10 @@ class Skeech {
       // Active player or solo - run full physics with callbacks
       this.physics.step(dt, {
       onDitch: () => {
+        // Observers don't process physics callbacks - they just watch path playback
+        if (this.isObserver) {
+          return;
+        }
         this.trackTestRollStats();
         this.physics.logBypassesForCompletedRoll();
         this.consecutiveDitches++;
@@ -969,6 +990,10 @@ class Skeech {
         this.nextBall('ditch');
       },
       onStopped: () => {
+        // Observers don't process physics callbacks - they just watch path playback
+        if (this.isObserver) {
+          return;
+        }
         this.trackTestRollStats();
         this.physics.logBypassesForCompletedRoll();
         this.turnHasFailed = true;
@@ -991,6 +1016,10 @@ class Skeech {
         this.nextBall('stop');
       },
       onSink: (_cx,_cy,_r, pts) => {
+        // Observers don't process physics callbacks - they just watch path playback
+        if (this.isObserver) {
+          return;
+        }
         this.trackTestRollStats();
         this.consecutiveDitches = 0;
         this.myRollResult.result = "hole";
@@ -1746,6 +1775,11 @@ class Skeech {
       setTimeout(() => this.autoRollTestBall(), 100);
       return;
     }
+    // Observers should never process ball completion - they're just watching path playback
+    if (this.isObserver) {
+      console.log('[nextBall] Observer mode - ignoring nextBall call');
+      return;
+    }
     // Early exit if game is over - don't process anything
     if (this.phase === 'over') {
       console.log('[nextBall] Game is over, ignoring nextBall call');
@@ -2230,8 +2264,8 @@ class Skeech {
       this.pendingBallReset = false;
       this.resetBall();
     }
-    // Send ready signal to let opponent know we're ready for next ball
-    if (this.matchControls) {
+    // Send ready signal to let opponent know we're ready for next ball (observers never send signals)
+    if (!this.isObserver && this.matchControls) {
       this.matchControls.sendReadyForNext({
         kind: 'ready_for_next',
         round: this.round,
@@ -2933,6 +2967,239 @@ class Skeech {
     }
   }
 
+  async initializeAsObserver(matchId: string, player1: IUser, player2: IUser, opts?: { tournamentId?: string; round?: number; matchIndex?: number }) {
+    console.log('[Observer Mode] Initializing as observer for match:', matchId);
+
+    // Set observer mode flags
+    this.isObserver = true;
+    this.isMultiplayer = true;
+    this.players = 2;
+    this.observerMatchId = matchId;
+    this.isMyTurn = false; // Observers are always passive
+
+    // Store tournament context if provided
+    if (opts?.tournamentId) {
+      this.currentTournamentContext = {
+        tournamentId: opts.tournamentId,
+        round: opts.round!,
+        matchIndex: opts.matchIndex!
+      };
+    }
+
+    // Hide UI elements
+    this.renderer.hideOverlay();
+    this.renderer.hideLobby();
+    this.lobbyController?.hide();
+
+    // Reset game state
+    await this.resetGame();
+
+    // Set player info
+    this.player1 = player1;
+    this.player2 = player2;
+
+    // Fetch current game state from database
+    try {
+      const game = await this.repo.getUnfinishedGameById(matchId);
+      if (game?.game_state_json) {
+        const state = game.game_state_json as GameStateSync;
+        console.log('[Observer Mode] Loaded game state from database:', state);
+
+        // Apply the game state
+        this.scores = [state.scores[0], state.scores[1]];
+        this.ballsLeft = state.ballsLeft;
+        this.currentPlayer = state.currentPlayer;
+        this.round = state.round;
+        this.turnHits = [...state.turnHits];
+        this.isSkeechPossible = state.isSkeechPossible || false;
+        this.skeechSuccess = state.skeechSuccess || false;
+        this.wildcardHit = state.wildcardHit || null;
+        this.phase = state.phase || 'normal';
+
+        if (state.suddenDeathScores) {
+          this.suddenDeathScores = [state.suddenDeathScores[0], state.suddenDeathScores[1]];
+        }
+        if (state.suddenDeathRound !== undefined) {
+          this.suddenDeathRound = state.suddenDeathRound;
+        }
+
+        // Update PPR from game state
+        if (state.player1PPR !== undefined && this.player1) {
+          this.player1.avgPPR = state.player1PPR;
+        }
+        if (state.player2PPR !== undefined && this.player2) {
+          this.player2.avgPPR = state.player2PPR;
+        }
+      } else {
+        console.warn('[Observer Mode] No game state found in database, using defaults');
+      }
+    } catch (e) {
+      console.error('[Observer Mode] Failed to fetch game state:', e);
+    }
+
+    // Join match channel as observer
+    try {
+      this.matchControls = await this.lobbyManager.joinMatchAsObserver(matchId);
+      console.log('[Observer Mode] Joined match channel as observer');
+    } catch (e) {
+      console.error('[Observer Mode] Failed to join match channel:', e);
+      throw new Error('Failed to join match as observer');
+    }
+
+    // Sync observer flag to renderer
+    this.renderer.isObserver = true;
+    this.renderer.showObserverBadge();
+
+    // Update renderer with player info and current game state
+    this.renderer.updatePlayerCards(player1, player2);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, player1, player2, this.players);
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
+    this.renderer.round = this.round;
+
+    // Set turn indicator based on current player from database
+    const currentPlayerName = this.currentPlayer === 0 ? player1.userName : player2.userName;
+    this.renderer.setTurnIndicator(true, currentPlayerName, false); // Never show "YOUR TURN" for observers
+
+    // Set tournament mode if applicable
+    if (this.currentTournamentContext) {
+      this.renderer.setTournamentMode(true);
+    }
+
+    // Show game board (rendering loop starts via update handler)
+    this.renderer.showBoard();
+
+    console.log('[Observer Mode] Observer mode initialized successfully');
+    console.log('[Observer Mode] Waiting for game state updates from players...');
+  }
+
+  exitObserverMode() {
+    if (!this.isObserver) return;
+
+    console.log('[Observer Mode] Exiting observer mode');
+
+    // Clean up observer state
+    this.isObserver = false;
+    this.observers = [];
+
+    // Leave match channel
+    if (this.matchControls && this.observerMatchId) {
+      this.lobbyManager.leaveMatchAsObserver(this.observerMatchId);
+      this.matchControls = null;
+    }
+    this.observerMatchId = null;
+
+    // Reset renderer observer flag and hide badge
+    this.renderer.isObserver = false;
+    this.renderer.hideObserverBadge();
+
+    // Reset multiplayer state
+    this.isMultiplayer = false;
+    this.players = 1;
+
+    // Return to tournament bracket
+    if (this.currentTournamentContext?.tournamentId) {
+      const tid = this.currentTournamentContext.tournamentId;
+      this.returnToTournamentBracket(tid);
+    } else {
+      // Fallback to lobby if no tournament context
+      this.returnToLobby();
+    }
+
+    console.log('[Observer Mode] Exited observer mode');
+  }
+
+  private returnToTournamentBracket(tournamentId: string) {
+    console.log('[Observer Mode] Returning to tournament bracket:', tournamentId);
+
+    // Recreate the tournament lobby (same logic as goToTournamentLobby handler)
+    this.suppressLobbyAutoShow = true;
+    (window as any).suppressLobbyAutoShow = true;
+
+    try { this.renderer.hideOverlay(); } catch {}
+    try { this.renderer.hideLobby(); } catch {}
+
+    const mainLobby = document.getElementById('skeech-lobby');
+    if (mainLobby) mainLobby.style.display = 'none';
+
+    const boardRoot = document.getElementById('skeech-root');
+    if (boardRoot) boardRoot.style.display = 'none';
+
+    // Clean up any lingering tournament DOM before creating a new controller
+    Array.from(document.querySelectorAll('#tourney-lobby')).forEach((el) => {
+      try { el.parentElement?.removeChild(el); } catch {}
+    });
+
+    if ((this as any).tournamentLobby) {
+      try { (this as any).tournamentLobby.destroy(); } catch {}
+      (this as any).tournamentLobby = undefined;
+    }
+
+    // Navigate to tournament lobby using the same pattern as goToTournamentLobby
+    // This will recreate the tournament controller
+    const tournamentLobbyController = this.createTournamentLobbyController();
+    (this as any).tournamentLobby = tournamentLobbyController;
+    (this as any).lastTournamentId = tournamentId;
+    tournamentLobbyController.open(tournamentId, this.currentUser.id);
+  }
+
+  private createTournamentLobbyController(): any {
+    return new TournamentLobbyController({
+      getTournamentById: async (id: string) => await (this.repo as any).sb.getTournamentById(id),
+      listTournamentPlayers: async (id: string) => await (this.repo as any).sb.listTournamentPlayers(id),
+      getUserById: async (id: string) => await (this.repo as any).sb.getUserById(id),
+      leaveTournament: async (tid: string, uid: string) => await (this.repo as any).sb.leaveTournament(tid, uid),
+      startTournament: async (tid: string) => await (this.repo as any).sb.startTournamentWithBracket(tid),
+      applyBracketAutoAdvances: async (tid: string) => await (this.repo as any).sb.applyBracketAutoAdvances(tid),
+      getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
+      recordTournamentMatchResult: async (args: any) => await (this.repo as any).sb.recordTournamentMatchResult(args),
+      calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+      resumeGame: async (gid: string) => {
+        try {
+          const tl = (this as any).tournamentLobby;
+          if (tl && typeof tl.destroy === 'function') {
+            try { tl.destroy(); } catch {}
+            (this as any).tournamentLobby = undefined;
+          }
+          await this.loadGame(gid);
+        } catch (e) {
+          console.error('Failed to resume game', e);
+        }
+      },
+      findLatestGameBetweenUsers: async (a: string, b: string) => await (this.repo as any).sb.findLatestGameBetweenUsers(a, b),
+      findTournamentGame: async (a: string, b: string, tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.findTournamentGame(a, b, tid, round, matchIdx),
+      getTournamentMatchGame: async (tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.getTournamentMatchGame(tid, round, matchIdx),
+      initializeAsObserver: async (matchId: string, player1: any, player2: any, opts?: any) => {
+        await this.initializeAsObserver(matchId, player1, player2, opts);
+      },
+      showStartMatchModal: async ({ meId, opponentId, title, matchId, tournamentId, round, matchIndex, startingPlayerId }: any) => {
+        try {
+          const me = await (this.repo as any).sb.getUserById(meId);
+          const opp = await (this.repo as any).sb.getUserById(opponentId);
+
+          const myPPR = tournamentId
+            ? await (this.repo as any).sb.calculateUserPPRForTournament(tournamentId, meId)
+            : await this.repo.calculateUserPPR(meId);
+          const oppPPR = tournamentId
+            ? await (this.repo as any).sb.calculateUserPPRForTournament(tournamentId, opponentId)
+            : await this.repo.calculateUserPPR(opponentId);
+
+          const currentMeta = { userName: me?.user_name || 'You', wins: me?.wins || 0, losses: me?.losses || 0, avgPPR: myPPR };
+          const oppMeta = { userName: opp?.user_name || 'Opponent', wins: opp?.wins || 0, losses: opp?.losses || 0, avgPPR: oppPPR };
+          const opponentPresence = { userId: opponentId, userName: oppMeta.userName, wins: oppMeta.wins, losses: oppMeta.losses, avgPPR: oppMeta.avgPPR } as any;
+          (this as any).pendingTournamentContext = { tournamentId, round, matchIndex };
+
+          if (tournamentId) {
+            this.currentUser.avgPPR = myPPR;
+          }
+
+          await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId });
+        } catch (e) {
+          console.error('Failed to show start match modal', e);
+        }
+      },
+    });
+  }
+
   async returnToLobby() {
     // Ensure game loop and animations are stopped to avoid background updates
     try { this.renderer.stopLoop(); } catch {}
@@ -3009,6 +3276,10 @@ class Skeech {
         calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
         findLatestGameBetweenUsers: async (a: string, b: string) => await (this.repo as any).sb.findLatestGameBetweenUsers(a, b),
         findTournamentGame: async (a: string, b: string, tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.findTournamentGame(a, b, tid, round, matchIdx),
+        getTournamentMatchGame: async (tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.getTournamentMatchGame(tid, round, matchIdx),
+        initializeAsObserver: async (matchId: string, player1: any, player2: any, opts?: any) => {
+          await this.initializeAsObserver(matchId, player1, player2, opts);
+        },
         resumeGame: async (gid: string) => { try { await this.loadGame(gid); } catch (e) { console.error('Failed to resume game', e); } },
         showStartMatchModal: async ({ meId, opponentId, title, matchId, tournamentId, round, matchIndex, startingPlayerId }) => {
           try {
@@ -3756,6 +4027,10 @@ if (gameEnded || !this.isMyTurn) {
   }
 
   private handleReadyForNext(ready: ReadyForNext): void {
+    // Observers don't participate in turn coordination
+    if (this.isObserver) {
+      return;
+    }
     if (ready.userId !== this.currentUser.id) {
       this.opponentReady = true;
 
@@ -3956,8 +4231,8 @@ if (gameEnded || !this.isMyTurn) {
         }
       }
 
-      // Send ready signal to active player AFTER everything is done
-      if (this.matchControls) {
+      // Send ready signal to active player AFTER everything is done (observers never send signals)
+      if (!this.isObserver && this.matchControls) {
         console.log('[handlePathPlaybackComplete] Sending ReadyForNext - ballsLeft:', this.ballsLeft, 'round:', this.round);
         this.matchControls.sendReadyForNext({
           kind: 'ready_for_next',
@@ -3970,11 +4245,23 @@ if (gameEnded || !this.isMyTurn) {
   }
 
   private handlePathChunk(chunk: PathChunk): void {
-    if (this.isMultiplayer && !this.isMyTurn) {
+    console.log('[handlePathChunk] Called with:', {
+      isMultiplayer: this.isMultiplayer,
+      isMyTurn: this.isMyTurn,
+      isObserver: this.isObserver,
+      snapshotCount: chunk.snapshots.length
+    });
+
+    // Observers should always process path chunks (they're always passive viewers)
+    // Regular players only process when it's not their turn
+    const shouldProcessPath = this.isMultiplayer && (this.isObserver || !this.isMyTurn);
+
+    if (shouldProcessPath) {
       // Cancel any pending wait timer once path arrives
       if (this.playbackWaitTimer !== null) { clearTimeout(this.playbackWaitTimer as any); this.playbackWaitTimer = null; }
 
-      console.log('[handlePathChunk] PASSIVE PLAYER received chunk:', {
+      const logPrefix = this.isObserver ? '[OBSERVER]' : '[PASSIVE PLAYER]';
+      console.log(`[handlePathChunk] ${logPrefix} received chunk:`, {
         isComplete: chunk.isComplete,
         snapshotCount: chunk.snapshots.length,
         hasFinalState: !!chunk.finalGameState,
@@ -4218,7 +4505,10 @@ if (gameEnded || !this.isMyTurn) {
     // Update UI immediately
     this.renderer.round = this.round;
     const wasMyTurn = this.isMyTurn;
-    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
+    // Observers are always passive - never set isMyTurn to true
+    if (!this.isObserver) {
+      this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
+    }
     this.renderer.setIsMyTurn(this.isMyTurn);
     this.setBallColorForCurrentPlayer();
 
@@ -4302,8 +4592,8 @@ if (gameEnded || !this.isMyTurn) {
         console.log('[setupTurn] No action taken - conditions not met');
       }
 
-      // Send ready signal after ball setup
-      if (this.matchControls) {
+      // Send ready signal after ball setup (observers never send signals)
+      if (!this.isObserver && this.matchControls) {
         this.matchControls.sendReadyForNext({
           kind: 'ready_for_next',
           round: this.round,
