@@ -952,6 +952,7 @@ button {
   margin: 6px 0;
   font-size: 14px; /* Bigger font for player names */
 }
+.tourney-match-avatar { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; margin-right: 8px; vertical-align: -3px; }
 .tourney-match-score { text-align: center; font-weight: 700; margin-top: 4px; }
 
 /* Match status display (in-progress and final) */

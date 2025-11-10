@@ -1,5 +1,6 @@
 // BracketView: DOM-only, pannable/zoomable bracket tree renderer
 // Consumes tournament.bracket_data (rounds, matches) and user resolver
+import { avatarDataUriForName } from '../avatar';
 
 export type BracketData = {
   bracketSize: number;
@@ -136,10 +137,34 @@ export class BracketView {
 
         const rowA = document.createElement('div');
         rowA.className = 'tourney-match-row';
-        rowA.textContent = aName;
+        {
+          if (aName !== '—') { // ""
+            const img = document.createElement('img');
+            img.src = avatarDataUriForName(aName);
+            img.alt = aName;
+            img.className = 'tourney-match-avatar';
+            rowA.appendChild(img);
+          }
+          
+          const span = document.createElement('span');
+          span.textContent = aName;
+          rowA.appendChild(span);
+        }
         const rowB = document.createElement('div');
         rowB.className = 'tourney-match-row';
-        rowB.textContent = bName;
+        {
+          if (bName !== '—') {
+            const img = document.createElement('img');
+            img.src = avatarDataUriForName(bName);
+            img.alt = bName;
+            img.className = 'tourney-match-avatar';
+            rowB.appendChild(img);
+          }
+          
+          const span = document.createElement('span');
+          span.textContent = bName;
+          rowB.appendChild(span);
+        }
 
         const isMyMatch = currentUserId && (m.a?.user_id === currentUserId || m.b?.user_id === currentUserId);
         const isCompleted = !!m.result || !!statuses?.[`${round.round}:${m.matchIndex}`]?.isFinal;
@@ -176,7 +201,14 @@ export class BracketView {
 
             const nameEl = document.createElement('span');
             nameEl.className = 'tourney-match-player-name';
-            nameEl.textContent = name;
+            const img = document.createElement('img');
+            img.src = avatarDataUriForName(name);
+            img.alt = name;
+            img.className = 'tourney-match-avatar';
+            nameEl.appendChild(img);
+            const txt = document.createElement('span');
+            txt.textContent = name;
+            nameEl.appendChild(txt);
 
             const scoreEl = document.createElement('span');
             scoreEl.className = 'tourney-match-player-score';

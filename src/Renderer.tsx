@@ -11,6 +11,7 @@ import { messageManager, GameState } from './messageManager';
 import { LEDScoreBar, LEDScoreBarConfig } from './LEDScoreBar';
 import './Renderer.css';
 import './widgets/Widgets.css';
+import { avatarDataUriForName } from './avatar';
 import { WidgetManager } from './widgets/WidgetManager';
 import { sidePanelConfig } from './widgets/widgetConfig';
 export type BallView = { pos:{x:number;y:number}; r:number };
@@ -149,7 +150,7 @@ export class Renderer {
   public updateLobbyProfileImage() {
     const lobbyProfileImage = document.getElementById('lobbyProfileImage') as HTMLImageElement;
     if (lobbyProfileImage && this.currentUser) {
-      lobbyProfileImage.src = this.currentUser.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+      lobbyProfileImage.src = this.currentUser.profile_image_url || avatarDataUriForName(this.currentUser.userName);
     }
   }
 
@@ -915,12 +916,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 }
             }
             if (imageEl) {
-                imageEl.src = p1.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+                imageEl.src = p1.profile_image_url || avatarDataUriForName(p1.userName);
             }
         } else {
             if (nameEl) nameEl.textContent = "Waiting...";
             if (statsEl) statsEl.innerHTML = "";
-            if (imageEl) imageEl.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+            if (imageEl) imageEl.src = avatarDataUriForName('waiting');
         }
         this.updatePlayerCardInteractivity(leftCard, p1?.userName, p1?.id);
     }
@@ -960,12 +961,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 }
             }
             if (imageEl) {
-                imageEl.src = p2.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+                imageEl.src = p2.profile_image_url || avatarDataUriForName(p2.userName);
             }
         } else {
             if (nameEl) nameEl.textContent = "Waiting...";
             if (statsEl) statsEl.innerHTML = "";
-            if (imageEl) imageEl.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+            if (imageEl) imageEl.src = avatarDataUriForName('waiting');
         }
         this.updatePlayerCardInteractivity(rightCard, p2?.userName, p2?.id);
     }
@@ -1742,8 +1743,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       
       // Build the row's inner HTML
       const displayName = `${u.userName} ${statusText}`;
-      const defaultAvatar = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22gray%22/%3E%3Cpath d=%22M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%22 fill=%22white%22/%3E%3C/svg%3E';
-      const avatarUrl = u.profile_image_url || defaultAvatar;
+      const avatarUrl = u.profile_image_url || avatarDataUriForName(u.userName);
       row.innerHTML = `
         <img src="${avatarUrl}" class="skeech-lobby-avatar" style="width: 40px; height: 40px; border-radius: 50%; object-fit: cover; margin-right: 12px; flex-shrink: 0;" />
         <div class="skeech-lobby-info">

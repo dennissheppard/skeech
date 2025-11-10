@@ -1,6 +1,7 @@
 // ProfileManager.ts - Handles user profile and preferences functionality
 import { RendererTemplates } from './RendererTemplates';
 import { IUser } from './IUser';
+import { avatarDataUriForName } from './avatar';
 
 export interface ProfileHandlers {
   getUserPreferences?: (userId: string) => Promise<any>;
@@ -51,7 +52,7 @@ export class ProfileManager {
 
     const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
     if (profileImagePreview && this.currentUser) {
-      profileImagePreview.src = this.currentUser.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+      profileImagePreview.src = this.currentUser.profile_image_url || avatarDataUriForName(this.currentUser.userName);
     }
 
     await this.updateProfileStats();
@@ -96,7 +97,7 @@ export class ProfileManager {
       const userData = await this.handlers.getUserData?.(userId);
       const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
       if (profileImagePreview && userData) {
-        profileImagePreview.src = userData.profile_image_url || 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="50" fill="gray"/><path d="M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z" fill="white"/></svg>';
+        profileImagePreview.src = userData.profile_image_url || avatarDataUriForName(userData.userName);
       }
     }
 

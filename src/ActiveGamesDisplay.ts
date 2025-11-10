@@ -1,4 +1,5 @@
 import { GameRow } from "./data";
+import { avatarDataUriForName } from "./avatar";
 
 // This type represents the shape of the game data returned by our new listActiveGamesByUser method
 type GameWithPlayerNames = GameRow & {
@@ -38,7 +39,7 @@ export class ActiveGamesDisplay {
             const gamePhase = game.game_state_json?.phase;
             const opponent = isPlayer1 ? game.p2 : game.p1;
             const opponentName = opponent?.user_name || 'Unknown';
-            const opponentAvatar = opponent?.profile_image_url || 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ccircle cx=%2250%22 cy=%2250%22 r=%2250%22 fill=%22gray%22/%3E%3Cpath d=%22M50 58c-11 0-20 9-20 20v2h40v-2c0-11-9-20-20-20zM50 24c-8.3 0-15 6.7-15 15s6.7 15 15 15 15-6.7 15-15-6.7-15-15-15z%22 fill=%22white%22/%3E%3C/svg%3E';
+            const opponentAvatar = opponent?.profile_image_url || avatarDataUriForName(opponentName);
             const isArchived = game.status === 'completed' || game.status === 'forfeited';
 
             // Determine final/visible score, including sudden death finals for archived games

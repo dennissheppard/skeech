@@ -1,5 +1,6 @@
-﻿// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
+// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
 import { BracketView, BracketData, NameResolver, MatchLiveStatus } from './BracketView';
+import { avatarDataUriForName } from '../avatar';
 
 export type TournamentPlayerVM = {
   userId: string;
@@ -287,7 +288,7 @@ export class TournamentLobbyView {
 
     const podiumTitle = document.createElement('div');
     if (!hasPodium) podiumTitle.style.display = 'none';
-    podiumTitle.textContent = 'Tournament Champion 🏆';
+    podiumTitle.textContent = 'Tournament Champion ??';
     const podiumWrap = document.createElement('div');
     if (!hasPodium) podiumWrap.style.display = 'none';
     podiumWrap.className = 'tourney-podium';
@@ -301,15 +302,15 @@ export class TournamentLobbyView {
       bar.className = 'tourney-podium-bar';
       const placeEl = document.createElement('div');
       placeEl.className = 'tourney-podium-rank';
-      placeEl.textContent = place === 'first' ? '🥇 1st' : place === 'second' ? '🥈 2nd' : '🥉 3rd';
+      placeEl.textContent = place === 'first' ? '?? 1st' : place === 'second' ? '?? 2nd' : '?? 3rd';
       bar.appendChild(placeEl);
       block.appendChild(bar);
 
       const nameEl = document.createElement('div');
       nameEl.className = 'tourney-podium-name';
-      if (avatar) {
+      {
         const img = document.createElement('img');
-        img.src = avatar;
+        img.src = avatar || avatarDataUriForName(label);
         img.alt = label;
         img.className = 'tourney-podium-avatar';
         nameEl.appendChild(img);
@@ -349,7 +350,7 @@ export class TournamentLobbyView {
       mineBox.className = 'tourney-my-awards';
       const headerWrap = document.createElement('div');
       headerWrap.className = 'tourney-pane-header';
-      const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '🏆';
+      const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '??';
       const header = document.createElement('div'); header.className = 'tourney-pane-title'; header.textContent = (focusAwardWinnerName || displayAwards[0].winner || '') + "'s Awards";
       headerWrap.appendChild(icon); headerWrap.appendChild(header); mineBox.appendChild(headerWrap);
       const tableMine = document.createElement('div');
@@ -533,8 +534,9 @@ export class TournamentLobbyView {
 
   private playerRow(p: TournamentPlayerVM): string {
     const seed = p.seed ?? '';
-    const img = p.profileImageUrl ? `<img class="tourney-avatar" src="${p.profileImageUrl}" alt="${p.userName}" />` : `<div class="tourney-avatar placeholder"></div>`;
-    const host = p.isHost ? `<span class="tourney-host-badge" title="Host">★</span>` : '';
+    const avatarUrl = p.profileImageUrl || avatarDataUriForName(p.userName);
+    const img = `<img class="tourney-avatar" src="${avatarUrl}" alt="${p.userName}" />`;
+    const host = p.isHost ? `<span class="tourney-host-badge" title="Host">?</span>` : '';
     return `
       <div class="tourney-player-row">
         <div class="tourney-seed">${host}${seed}</div>
@@ -547,13 +549,13 @@ export class TournamentLobbyView {
   private template(tournamentName: string, isCreator: boolean, code?: string) {
     const actions = isCreator
       ? `
-          <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">❌</div><div class="text">Cancel Tournament</div></button>
-          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
-          <button id="tourneyStartBtn" class="skeech-btn-icon"><div class="icon">🏆</div><div class="text">Start Tournament</div></button>
+          <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">?</div><div class="text">Cancel Tournament</div></button>
+          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Back to Lobby</div></button>
+          <button id="tourneyStartBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Start Tournament</div></button>
         `
       : `
-          <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">🚪</div><div class="text">Leave Tournament</div></button>
-          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
+          <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Leave Tournament</div></button>
+          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Back to Lobby</div></button>
         `;
     return `
       <div class="tourney-lobby-wrap">
@@ -564,7 +566,7 @@ export class TournamentLobbyView {
               <div id="tourneyPlayerCount" class="tourney-player-count"></div>
               ${code ? `<div id="tourneyCode" class="tourney-code">Code: <strong>${code}</strong></div>` : '<div id="tourneyCode" class="tourney-code"></div>'}
             </div>
-            <button id="tourneyRefreshBtn" class="skeech-btn-icon" style="padding: 4px 8px; font-size: 18px;" title="Refresh player list">🔄</button>
+            <button id="tourneyRefreshBtn" class="skeech-btn-icon" style="padding: 4px 8px; font-size: 18px;" title="Refresh player list">??</button>
           </div>
         </div>
         <div id="tourneyLobbyList" class="tourney-lobby-list"></div>
@@ -575,6 +577,7 @@ export class TournamentLobbyView {
     `;
   }
 }
+
 
 
 
