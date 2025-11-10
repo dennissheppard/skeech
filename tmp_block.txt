@@ -1,0 +1,12 @@
+    // leftPanel.appendChild(leftSkeechTracker);
+
+    // Next Ball button
+    const nextBallButton = document.createElement("button");
+    nextBallButton.textContent = "??";
+    nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
+    nextBallButton.onclick = () => this.handlers.nextBall?.();
+    leftPanel.appendChild(nextBallButton);
+    
+    const rightPlayerCard = this.createPlayerCard("", 1);
+    rightPanel.appendChild(rightPlayerCard);
+

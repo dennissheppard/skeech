@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import type { IUser } from './IUser';
 
 
 const url = process.env.REACT_APP_SUPA_URL;
@@ -428,6 +429,66 @@ export class SupabaseRepo {
     const { data, error } = await sb.from('tournaments').select('*').eq('id', id).maybeSingle();
     if (error && error.code !== 'PGRST116') throw error;
     return (data as TournamentRow) ?? null;
+  }
+
+  /**
+   * Get active tournament match game details for observer mode
+   * Returns matchId, gameId, and player details if match is in progress
+   */
+  async getTournamentMatchGame(
+    tournamentId: string,
+    round: number,
+    matchIndex: number
+  ): Promise<{ gameId: string; matchId: string; player1: IUser; player2: IUser } | null> {
+    // Query games table for in-progress game matching tournament criteria
+    const { data: games, error: gamesError } = await sb
+      .from('games')
+      .select('id, p1_user_id, p2_user_id, status')
+      .eq('tournament_id', tournamentId)
+      .eq('tournament_round', round)
+      .eq('tournament_match', matchIndex)
+      .eq('status', 'active')
+      .maybeSingle();
+
+    if (gamesError && gamesError.code !== 'PGRST116') throw gamesError;
+    if (!games) return null; // No active game for this match
+
+    // Fetch both players' full user data (raw rows)
+    const p1 = await this.getUserById(games.p1_user_id);
+    const p2 = await this.getUserById(games.p2_user_id);
+
+    if (!p1 || !p2) {
+      console.error('[getTournamentMatchGame] Could not fetch player data');
+      return null;
+    }
+
+    // Map DB rows -> IUser shape used by game/renderer
+    const mapToIUser = (u: any): IUser => ({
+      id: u.id,
+      userName: u.user_name,
+      wins: u.wins ?? 0,
+      losses: u.losses ?? 0,
+      numOfSkeeches: u.num_of_skeeches ?? 0,
+      pointsTotal: u.points_total ?? 0,
+      rollsTotal: u.rolls_total ?? 0,
+      roundsTotal: u.rounds_total ?? 0,
+      gamesPlayed: u.games_played ?? 0,
+      avgPPR: Number(u.avg_ppr ?? 0),
+      createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
+      updatedAt: u.updated_at ? Date.parse(u.updated_at) : Date.now(),
+      profile_image_url: u.profile_image_url ?? undefined,
+      current_game_rolls: []
+    });
+
+    const player1 = mapToIUser(p1);
+    const player2 = mapToIUser(p2);
+
+    return {
+      gameId: games.id,
+      matchId: games.id, // Use game ID as match ID
+      player1,
+      player2,
+    };
   }
 
   async listTournamentPlayers(tournamentId: string): Promise<Array<{ user_id: string; seed: number | null; stats?: any }>> {

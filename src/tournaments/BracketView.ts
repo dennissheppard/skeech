@@ -43,7 +43,7 @@ export class BracketView {
   private pan = { x: 0, y: 0 };
   private lastPan?: { x: number; y: number };
   private pinchDist0 = 0;
-  private onMatchClick?: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null }) => void;
+  private onMatchClick?: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) => void;
 
   public mount(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -112,7 +112,19 @@ export class BracketView {
         if (m.a) box.setAttribute('data-a', String(m.a.user_id||''));
         if (m.b) box.setAttribute('data-b', String(m.b.user_id||''));
         box.addEventListener('click', () => {
-          this.onMatchClick?.({ round: round.round, matchIndex: m.matchIndex, aUserId: m.a?.user_id, bUserId: m.b?.user_id, result: m.result || null });
+          // Determine if user should observe (not a player, match has no result yet)
+          const isPlayer = (m.a?.user_id === currentUserId || m.b?.user_id === currentUserId);
+          const hasResult = !!m.result;
+          const shouldObserve = !isPlayer && !hasResult;
+
+          this.onMatchClick?.({
+            round: round.round,
+            matchIndex: m.matchIndex,
+            aUserId: m.a?.user_id,
+            bUserId: m.b?.user_id,
+            result: m.result || null,
+            shouldObserve
+          });
         });
         box.style.position = 'absolute';
         box.style.top = `${top}px`;
@@ -406,7 +418,7 @@ export class BracketView {
     this.inner.style.transform = `translate(${this.pan.x}px, ${this.pan.y}px) scale(${this.scale})`;
   }
 
-  public setOnMatchClick(cb: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null }) => void) {
+  public setOnMatchClick(cb: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) => void) {
     this.onMatchClick = cb;
   }
 }

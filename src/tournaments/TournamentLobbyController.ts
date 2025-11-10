@@ -32,6 +32,8 @@ export class TournamentLobbyController {
     recordTournamentMatchResult: (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => Promise<any>;
     calculateUserPPRForTournament: (tournamentId: string, userId: string) => Promise<number>;
     showStartMatchModal: (args: { meId: string; opponentId: string; title?: string; matchId?: string; tournamentId: string; round: number; matchIndex: number; startingPlayerId?: string }) => Promise<void>;
+    getTournamentMatchGame?: (tournamentId: string, round: number, matchIndex: number) => Promise<{ gameId: string; matchId: string; player1: any; player2: any } | null>;
+    initializeAsObserver?: (matchId: string, player1: any, player2: any, opts?: { tournamentId?: string; round?: number; matchIndex?: number }) => Promise<void>;
   }) {
     this.view = new TournamentLobbyView({
       onStart: () => this.start(),
@@ -533,9 +535,16 @@ export class TournamentLobbyController {
     return null;
   }
 
-  private async handleMatchClick(info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null }) {
+  private async handleMatchClick(info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) {
     const a = info.aUserId || null;
     const b = info.bUserId || null;
+
+    // Observer mode: user is not a player, match is in progress (no result yet)
+    if (info.shouldObserve) {
+      await this.launchObserverMode(info.round, info.matchIndex);
+      return;
+    }
+
     // Ended? (has result)
     if (info.result) {
       // TODO: In future, show summary/observer. For now, do nothing.
@@ -579,6 +588,38 @@ export class TournamentLobbyController {
       return;
     }
     // Not my match and not started: do nothing for now
+  }
+
+  /**
+   * Launch observer mode for a tournament match
+   */
+  private async launchObserverMode(round: number, matchIndex: number) {
+    console.log(`[Tournament] Launching observer mode for Round ${round}, Match ${matchIndex}`);
+
+    try {
+      // Get match game details from database
+      const matchGame = this.deps.getTournamentMatchGame ? await this.deps.getTournamentMatchGame(this.tournamentId, round, matchIndex) : null;
+
+      if (!matchGame) {
+        console.warn('[Tournament] No active game found for this match - cannot observe');
+        // TODO: Show user-friendly message
+        return;
+      }
+
+      const { matchId, player1, player2 } = matchGame;
+
+      // Hide tournament UI (just hide the DOM element temporarily)
+      const tourneyEl = document.getElementById('tourney-lobby');
+      if (tourneyEl) tourneyEl.style.display = 'none';
+
+      // Launch observer mode via game instance
+      await this.deps.initializeAsObserver?.(matchId, player1, player2, { tournamentId: this.tournamentId, round, matchIndex });
+
+      console.log(`[Tournament] Observer mode launched for match ${matchId}`);
+    } catch (error) {
+      console.error('[Tournament] Failed to launch observer mode:', error);
+      // TODO: Show user-friendly error message
+    }
   }
 
   private makeMatchTitle(roundNumber: number): string {

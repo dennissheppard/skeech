@@ -52,6 +52,8 @@ export type RendererHandlers = {
   goToTournamentLobby?: (tournamentId: string) => void;
   joinTournamentByCode?: (code: string) => Promise<{ tournamentId: string; name: string }>;
   listMyTournaments?: () => Promise<Array<{ id: string; name: string; status: string; bracket_data?: any; creator_id: string }>>;
+  // Observer mode
+  exitObserverMode?: () => void;
   // input is grouped so we don't clutter
   input?: {
     down?: (p: {x:number;y:number}, time: number) => void;
@@ -91,6 +93,7 @@ export class Renderer {
   private isIntroActive = false;
   public isAIGame: boolean = false;
   public isGameOver = false;
+  public isObserver = false;
   public gameState: GameState | null = null;
   public stats: IUser | null = null;
   private leftWidgetManager?: WidgetManager;
@@ -103,6 +106,7 @@ export class Renderer {
   public reset() {
     this.opponentHasQuit = false;
     this.isGameOver = false;
+    this.isObserver = false;
   }
 
   ovHTML: string = RendererTemplates.overlay;
@@ -707,11 +711,15 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     menuDropdown.className = "menu-dropdown";
     menuDropdown.id = "bottom-menu-dropdown";
 
-    const menuItems = [
-      { label: "Back to Lobby", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.returnToLobby?.(); } },
-      { label: "Restart", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestRestart?.(); } },
-      { label: "Quit", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestQuit?.(); } }
-    ];
+    const menuItems: Array<{ label: string; handler: () => void }> = [];
+    if (this.isObserver) {
+      // Observers should not be able to restart/quit; provide exit-only
+      menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
+    } else {
+      menuItems.push({ label: "Back to Lobby", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.returnToLobby?.(); } });
+      menuItems.push({ label: "Restart", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestRestart?.(); } });
+      menuItems.push({ label: "Quit", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestQuit?.(); } });
+    }
 
     menuItems.forEach((item, index) => {
       const menuItem = document.createElement("button");
@@ -818,6 +826,20 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     const menuItems: Array<{ label: string; handler: () => void }> = [];
 
+    // Observer mode has special menu
+    if (this.isObserver) {
+      menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
+      // Render and return early - observers only get the exit option
+      menuItems.forEach((item) => {
+        const menuItem = document.createElement("button");
+        menuItem.className = "menu-item";
+        menuItem.textContent = item.label;
+        menuItem.onclick = item.handler;
+        menuDropdown.appendChild(menuItem);
+      });
+      return;
+    }
+
     // Always provide a way back
     const backLabel = this.isTournamentGame ? "Back to Tournament" : "Back to Lobby";
     menuItems.push({ label: backLabel, handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } });
@@ -850,6 +872,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       menuDropdown.appendChild(menuItem);
     });
   }
+
+  // Public wrapper to refresh game menu items when mode changes (e.g., observer)
+  public refreshMenu() { this.renderGameMenu(); }
 
   public updatePlayerCards(p1?: IUser | null, p2?: IUser | null) {
     const leftCard = document.getElementById("player-card-0");
@@ -1027,6 +1052,20 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     suddenDeathOverlay.appendChild(suddenDeathSkull);
     frame.appendChild(suddenDeathOverlay);
 
+    // Add OBSERVER MODE badge
+    const observerBadge = document.createElement("div");
+    observerBadge.className = "observer-mode-badge";
+    observerBadge.id = "observer-mode-badge";
+    const observerIcon = document.createElement("span");
+    observerIcon.className = "observer-icon";
+    observerIcon.textContent = "👁️";
+    const observerText = document.createElement("span");
+    observerText.className = "observer-text";
+    observerText.textContent = "OBSERVER";
+    observerBadge.appendChild(observerIcon);
+    observerBadge.appendChild(observerText);
+    frame.appendChild(observerBadge);
+
     centerCol.appendChild(frame);
 
     // --- Player cards for side panels ---
@@ -1049,6 +1088,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
     nextBallButton.onclick = () => this.handlers.nextBall?.();
     leftPanel.appendChild(nextBallButton);
+    // Hide Next Ball button for observers
+    if (this.isObserver) {
+      try { (nextBallButton as HTMLButtonElement).disabled = true; } catch {}
+      (nextBallButton as HTMLButtonElement).style.display = 'none';
+      nextBallButton.onclick = null as any;
+    }
     
     const rightPlayerCard = this.createPlayerCard("", 1);
     rightPanel.appendChild(rightPlayerCard);
@@ -1605,10 +1650,26 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Hide sudden death overlay */
   public hideSuddenDeathOverlay() {
-    
+
     const overlay = document.getElementById('sudden-death-overlay');
     if (overlay) {
       overlay.classList.remove('visible');
+    }
+  }
+
+  /** Show observer mode badge */
+  public showObserverBadge() {
+    const badge = document.getElementById('observer-mode-badge');
+    if (badge) {
+      badge.classList.add('visible');
+    }
+  }
+
+  /** Hide observer mode badge */
+  public hideObserverBadge() {
+    const badge = document.getElementById('observer-mode-badge');
+    if (badge) {
+      badge.classList.remove('visible');
     }
   }
 

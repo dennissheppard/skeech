@@ -6,7 +6,8 @@ import { IUser } from './IUser';
 import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
   RestartRequest, RestartResponse, RestartCancel, PlayerForfeit, ReadyForNext,
   RollInput, RollResult, RoomHello, StartRound, StateHash, StateSync,
-  TurnAck, MatchFoundMessage, PlayerReady, PathChunk, MatchCancelled } from './MultiPlayerModel';
+  TurnAck, MatchFoundMessage, PlayerReady, PathChunk, MatchCancelled,
+  ObserverJoin, ObserverLeave, ObserverList, BoardMessage } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
 
 
@@ -39,11 +40,14 @@ export type LobbyHandlers = {
   onReadyForNext?: (ready: ReadyForNext) => void;
   onStateSync?: (sync: StateSync) => void;
   onPathChunk?: (chunk: PathChunk) => void;
+  onBoardMessage?: (message: BoardMessage) => void;
   showMatchSearching?: (cancelSearch: () => void) => void;
   showAIPrompt?: () => void;
   onMatchFound?: (opponent: PresenceMeta, matchId: string) => void;
   showMatchIntroduction?: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) => void;
   showMatchCancelled?: (fromName: string, onClose?: () => void) => void;
+  onObserverJoin?: (observer: { userId: string; userName: string }) => void;
+  onObserverLeave?: (observer: { userId: string; userName: string }) => void;
 };
 
 export class LobbyManager {
@@ -67,7 +71,9 @@ export class LobbyManager {
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
-    this.currentPresenceKey = `observer:${v4()}`;
+    // Use a neutral unique presence key for this client instance.
+    // Avoid observer-specific prefixes so regular matches are unaffected.
+    this.currentPresenceKey = v4();
     this.initialSyncPromise = new Promise(resolve => {
       this.resolveInitialSync = resolve;
     });
@@ -311,7 +317,7 @@ export class LobbyManager {
           this.handlers.onUserLeft?.(leftUser.userName);
         }
       }).on('broadcast', { event: 'room' }, ({ payload }) => {
-        const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync | PathChunk;
+        const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync | PathChunk | BoardMessage | ObserverJoin | ObserverLeave | ObserverList;
         if (m.kind === 'start_round') {
         } else if (m.kind === 'roll_input') {
           this.handlers.onOpponentRoll?.(m);
@@ -324,7 +330,18 @@ export class LobbyManager {
         } else if (m.kind === 'state_sync') {
           this.handlers.onStateSync?.(m);
         } else if (m.kind === 'path_chunk') {
+          try {
+            console.log(`${logPrefix} recv path_chunk: round=${(m as any).round} ballIndex=${(m as any).ballIndex} snapshots=${(m as any).snapshots?.length ?? 0} complete=${(m as any).isComplete}`);
+          } catch {}
           this.handlers.onPathChunk?.(m);
+        } else if (m.kind === 'board_message') {
+          this.handlers.onBoardMessage?.(m);
+        } else if (m.kind === 'observer_join') {
+          console.log(`${logPrefix} Observer joined:`, m.from.userName);
+          this.handlers.onObserverJoin?.(m.from);
+        } else if (m.kind === 'observer_leave') {
+          console.log(`${logPrefix} Observer left:`, m.from.userName);
+          this.handlers.onObserverLeave?.(m.from);
         }
       }).subscribe(async status => {
         if (status === 'SUBSCRIBED') {
@@ -378,6 +395,115 @@ export class LobbyManager {
       matchId: this.matchId
     };
     return this.matchControls;
+  }
+
+  /**
+   * Join a match channel as an observer (spectator)
+   * Observers receive broadcasts but cannot send game-affecting messages
+   * Returns minimal match controls for observers (no game-affecting sends)
+   */
+  async joinMatchAsObserver(matchId: string): Promise<any> {
+    const logPrefix = '[LobbyManager]';
+    console.log(`${logPrefix} joinMatchAsObserver: Joining match ${matchId.substring(0, 8)} as observer`);
+
+    // If we were in a different match, clean it up first
+    if (this.matchChannel) {
+      console.log(`${logPrefix} joinMatchAsObserver: Unsubscribing from old match channel`);
+      await this.matchChannel.unsubscribe();
+    }
+
+    this.matchId = matchId;
+
+    const room = await this.repo.createLobby(`match:${matchId}`, this.currentPresenceKey);
+    this.matchChannel = room;
+
+    room.on('presence',
+      { event: 'leave' },
+      ({ key, leftPresences }: { key: string, leftPresences: PresenceMeta[] }) => {
+        const leftUser = leftPresences?.[0] as PresenceMeta;
+        console.log(`${logPrefix} [Observer] PRESENCE LEAVE EVENT:`, leftUser);
+        if (leftUser && leftUser.userId !== this.currentUser.id) {
+          this.handlers.onUserLeft?.(leftUser.userName);
+        }
+      }).on('broadcast', { event: 'room' }, ({ payload }) => {
+        const m = payload as RoomHello | StartRound | RollInput | RollResult | StateHash | TurnAck | ReadyForNext | StateSync | PathChunk | BoardMessage | ObserverJoin | ObserverLeave | ObserverList;
+
+        // Handle observer-specific messages
+        if (m.kind === 'observer_join') {
+          console.log(`${logPrefix} [Observer] Observer joined:`, m.from.userName);
+          this.handlers.onObserverJoin?.(m.from);
+        } else if (m.kind === 'observer_leave') {
+          console.log(`${logPrefix} [Observer] Observer left:`, m.from.userName);
+          this.handlers.onObserverLeave?.(m.from);
+        } else if (m.kind === 'observer_list') {
+          console.log(`${logPrefix} [Observer] Received observer list:`, m.observers);
+          // Update local observer list (handled by game instance)
+        }
+        // Handle game messages (same as normal player)
+        else if (m.kind === 'roll_input') {
+          this.handlers.onOpponentRoll?.(m);
+        } else if (m.kind === 'turn_ack') {
+          this.handlers.onTurnAck?.(m);
+        } else if (m.kind === 'roll_result') {
+          this.handlers.onOpponentRollResult?.(m);
+        } else if (m.kind === 'ready_for_next') {
+          this.handlers.onReadyForNext?.(m);
+        } else if (m.kind === 'state_sync') {
+          this.handlers.onStateSync?.(m);
+        } else if (m.kind === 'path_chunk') {
+          this.handlers.onPathChunk?.(m);
+        } else if (m.kind === 'board_message') {
+          this.handlers.onBoardMessage?.(m);
+        }
+      }).subscribe(async status => {
+        if (status === 'SUBSCRIBED') {
+          console.log(`${logPrefix} [Observer] SUBSCRIBED to match channel as observer`);
+
+          // Send ObserverJoin message (not tracking presence as player)
+          room.send({
+            type: 'broadcast', event: 'room',
+            payload: <ObserverJoin>{
+              kind: 'observer_join',
+              matchId,
+              from: { userId: this.currentUser.id, userName: this.currentUser.userName }
+            }
+          });
+        }
+      });
+
+    // Store minimal controls for observers (no game-affecting sends)
+    this.matchControls = {
+      sendMatchMessage: (payload: any) => room.send({ type: 'broadcast', event: 'room', payload: payload }),
+      close: async () => {
+        console.log(`${logPrefix} [Observer] Leaving match as observer`);
+
+        // Send ObserverLeave message
+        room.send({
+          type: 'broadcast', event: 'room',
+          payload: <ObserverLeave>{
+            kind: 'observer_leave',
+            matchId: this.matchId,
+            from: { userId: this.currentUser.id, userName: this.currentUser.userName }
+          }
+        });
+
+        await this.matchChannel?.unsubscribe();
+        this.matchChannel = null;
+        this.matchControls = null;
+        this.matchId = '';
+      },
+      matchId: this.matchId
+    };
+    return this.matchControls;
+  }
+
+  /**
+   * Leave match channel as an observer
+   */
+  async leaveMatchAsObserver(matchId: string): Promise<void> {
+    if (this.matchControls && this.matchId === matchId) {
+      await this.matchControls.close();
+    }
   }
 
   async updateMode(mode: PresenceMeta['mode']) {

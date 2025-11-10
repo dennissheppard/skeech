@@ -1,4 +1,4 @@
-﻿import { v4 } from 'uuid';
+import { v4 } from 'uuid';
 import { createRepo, type RepoAsync, rememberUserLocal, forgetUserLocal, getRememberedName } from "./repoToggle";
 import { IUser, IGame, uuid } from "./IUser";
 import { LocalRepo } from "./LocalRepo";
@@ -12,7 +12,7 @@ import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
-import { ReadyForNext, RollInput, RollResult, GameStateSync, BallSnapshot, PathChunk, PATH_BATCH_CONFIG } from './MultiPlayerModel';
+import { ReadyForNext, RollInput, RollResult, GameStateSync, BallSnapshot, PathChunk, PATH_BATCH_CONFIG, BoardMessage } from './MultiPlayerModel';
 import { WorldSpace } from './WorldSpace';
 import { GameStateManager } from './GameStateManager';
 import { sb, SupabaseRepo } from './data';
@@ -80,6 +80,7 @@ class Skeech {
   private lastRecordedPos: { x: number; y: number } | null = null;
   private stationaryFrameCount = 0;
   private needsFinalBatchSend = false;  // Track if we need to send final batch after state updates
+  private pendingPPRUpdate: Promise<void> | null = null;  // Track ongoing PPR calculation
 
   // Path playback for passive player
   private receivedPath: BallSnapshot[] = [];
@@ -90,6 +91,10 @@ class Skeech {
   private playbackWaitTimer: number | null = null;
   private pendingPhaseTransition = false;
   private pendingSuddenDeathTransition = false;
+  private suddenDeathAlreadySetup = false;  // Flag to prevent double setup from setTimeout
+  private suddenDeathTransitionApplied = false;  // Flag to indicate turn state already updated in startSinkHandledByPhysics
+  private pendingBoardMessages: BoardMessage[] = [];  // Queue of messages to display during playback
+  private displayedMessageTimestamps: Set<number> = new Set();  // Track displayed messages to avoid duplicates
   private eventBus = new EventBus();
   private achievementsTracker = new AchievementsTracker(this.eventBus);
 
@@ -112,6 +117,7 @@ class Skeech {
   wildcardHit: number | null = null;
   rollsThisGame = 0;
   lastRollPts = 0; // Points from the last roll (for syncing to opponent)
+  lastRollResult: 'hole' | 'ditch' | 'stop' = 'stop'; // Result of last roll (for passive player animations)
   skeechesThisGame = 0;
   consecutiveDitches = 0;
   // Track last launch speed for awards (fastest/slowest)
@@ -409,6 +415,7 @@ class Skeech {
       onOpponentRoll: (rollInput: RollInput) => this.handleOpponentRoll(rollInput),
       onOpponentRollResult: (rollResult: RollResult) => this.handleOpponentRollResult(rollResult),
       onPathChunk: (chunk: PathChunk) => this.handlePathChunk(chunk),
+      onBoardMessage: (message: BoardMessage) => this.handleBoardMessage(message),
       showMatchSearching: (cancelSearch: () => void) => {
         this.renderer.showMatchSearching(cancelSearch);
       },
@@ -439,6 +446,9 @@ class Skeech {
           this.ball.rolling = false;
           // Do not apply any pending roll result; drop it.
           this.pendingRollResult = null;
+          // Clean up board message queues
+          this.pendingBoardMessages = [];
+          this.displayedMessageTimestamps.clear();
           // Re-establish a clean pre-roll state for the current player
           this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
           this.renderer.setReserveAtLaunch(true);
@@ -489,11 +499,11 @@ class Skeech {
     const body = canForceForfeit
         ? "It has been your opponent's turn for over 48 hours. Force them to forfeit?"
         : "Are you sure you want to forfeit this game? This cannot be undone.";
-    const confirmText = canForceForfeit ? "ðŸ†" : "ðŸ³ï¸";
+    const confirmText = canForceForfeit ? "ÃƒÂ°Ã…Â¸Ã‚ÂÃ¢â‚¬Â " : "ÃƒÂ°Ã…Â¸Ã‚ÂÃ‚Â³ÃƒÂ¯Ã‚Â¸Ã‚Â";
 
     this.renderer.showTwoButtonDialog(
         body,
-        "âŒ",
+        "ÃƒÂ¢Ã‚ÂÃ…â€™",
         () => { this.renderer.hideOverlay() },
         confirmText,
         async () => {
@@ -941,10 +951,16 @@ class Skeech {
         this.consecutiveDitches++;
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
+        this.lastRollResult = 'ditch';
 
         // Stop path recording BEFORE ditch handling
         if (this.isRecordingPath) {
           this.isRecordingPath = false;
+          // Cancel any pending timer to prevent sending stale state
+          if (this.pathBatchTimer !== null) {
+            clearTimeout(this.pathBatchTimer);
+            this.pathBatchTimer = null;
+          }
           // Don't send final batch yet - wait for game state to update in nextBall()
           this.needsFinalBatchSend = true;
           // console.log('[onDitch] Stopped path recording before ditch handling');
@@ -957,10 +973,16 @@ class Skeech {
         this.physics.logBypassesForCompletedRoll();
         this.turnHasFailed = true;
         this.isSkeechPossible = false;
+        this.lastRollResult = 'stop';
 
         // Stop path recording when ball stops rolling
         if (this.isRecordingPath) {
           this.isRecordingPath = false;
+          // Cancel any pending timer to prevent sending stale state
+          if (this.pathBatchTimer !== null) {
+            clearTimeout(this.pathBatchTimer);
+            this.pathBatchTimer = null;
+          }
           // Don't send final batch yet - wait for game state to update in nextBall()
           this.needsFinalBatchSend = true;
           // console.log('[onStopped] Stopped path recording after ball stopped');
@@ -972,6 +994,7 @@ class Skeech {
         this.trackTestRollStats();
         this.consecutiveDitches = 0;
         this.myRollResult.result = "hole";
+        this.lastRollResult = 'hole';
         if(this.myRollResult.result === "hole") {
           this.myRollResult.cx = _cx;
           this.myRollResult.cy = _cy;
@@ -981,6 +1004,11 @@ class Skeech {
         // Stop path recording BEFORE sink animation starts (to avoid recording sink frames)
         if (this.isRecordingPath) {
           this.isRecordingPath = false;
+          // Cancel any pending timer to prevent sending stale state
+          if (this.pathBatchTimer !== null) {
+            clearTimeout(this.pathBatchTimer);
+            this.pathBatchTimer = null;
+          }
           // Don't send final batch yet - wait for game state to update in onScore()
           this.needsFinalBatchSend = true;
           // console.log('[onSink] Stopped path recording before sink animation');
@@ -1067,8 +1095,111 @@ class Skeech {
     this.ball.rolling = false;
 
     const phaseChanged = previousPhase !== this.phase;
-    if (phaseChanged && (this.phase === 'retribution' || this.phase === 'over' || this.phase === 'sudden_death')) return;
-    // Pass the correct result type based on whether it was a hole or ditch
+
+    // For phase transitions (retribution/sudden_death/over), we need to send the final batch
+    // with the correct phase AND turn state, so do the turn transition NOW before sending
+    if (phaseChanged && this.phase === 'retribution') {
+      // Set up retribution turn state immediately (don't wait for setTimeout)
+      this.currentPlayer = this.currentPlayer === 0 ? 1 : 0;
+      this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
+      this.ballsLeft = this.ballsPerTurn;
+      this.turnHits = [];
+      this.turnHasFailed = false;
+
+      // Send final batch with updated phase AND retribution turn state
+      if (this.isMultiplayer && this.needsFinalBatchSend) {
+        this.needsFinalBatchSend = false;
+        // Wait for PPR to finish calculating before sending final batch
+        if (this.pendingPPRUpdate) {
+          this.pendingPPRUpdate.then(() => {
+            this.pendingPPRUpdate = null;
+            this.sendPathBatch();
+          });
+        } else {
+          this.sendPathBatch();
+        }
+      }
+      return; // handleReached21's setTimeout will show overlays and complete setup
+    }
+
+    // For sudden death, set up first player's turn state before sending batch
+    if (phaseChanged && this.phase === 'sudden_death') {
+      // Sudden death always starts with player 0
+      this.currentPlayer = 0;
+      this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
+      this.ballsLeft = this.ballsPerTurn;
+      this.turnHits = [];
+      this.turnHasFailed = false;
+      // Initialize sudden death scores
+      this.suddenDeathScores = [0, 0];
+      this.suddenDeathRound = 1;
+
+      // Set flag to prevent setTimeout in handleReached21 from running startSuddenDeath again
+      this.suddenDeathAlreadySetup = true;
+
+      console.log('[SUDDEN_DEATH] Active player setup:', {
+        currentPlayer: this.currentPlayer,
+        isHost: this.isHost,
+        isMyTurn: this.isMyTurn,
+        ballsLeft: this.ballsLeft,
+        flagSet: this.suddenDeathAlreadySetup
+      });
+
+      // Send final batch with updated phase AND sudden death turn state
+      if (this.isMultiplayer && this.needsFinalBatchSend) {
+        this.needsFinalBatchSend = false;
+        if (this.pendingPPRUpdate) {
+          this.pendingPPRUpdate.then(() => {
+            this.pendingPPRUpdate = null;
+            this.sendPathBatch();
+          });
+        } else {
+          this.sendPathBatch();
+        }
+      }
+      return; // handleReached21's setTimeout will show overlays and complete setup
+    }
+
+    // For game over, send final batch but don't modify game state
+    if (phaseChanged && this.phase === 'over') {
+      if (this.isMultiplayer && this.needsFinalBatchSend) {
+        this.needsFinalBatchSend = false;
+        if (this.pendingPPRUpdate) {
+          this.pendingPPRUpdate.then(() => {
+            this.pendingPPRUpdate = null;
+            this.sendPathBatch();
+          });
+        } else {
+          this.sendPathBatch();
+        }
+      }
+      return;
+    }
+
+    // Handle sudden death turn transitions
+    // IMPORTANT: If skeech happened, onScore() → handleReached21() can trigger:
+    // 1. P0 skeech: handleSuddenDeathTransition() changes P0→P1, ballsLeft=4
+    // 2. P1 skeech (tied): evaluateSuddenDeathRound() → startSuddenDeath() changes P1→P0, ballsLeft=4
+    // We detect this by checking if ballsLeft=4 AND someone has 21 points (skeech just happened)
+    // Don't trigger on fresh rounds where scores are reset to [0,0]
+    const didSuddenDeathTransition = this.phase === 'sudden_death' &&
+      this.ballsLeft === this.ballsPerTurn &&
+      this.suddenDeathScores.some(score => score === this.target);
+
+    if (didSuddenDeathTransition) {
+      // Transition already happened in onScore() via skeech
+      this.suddenDeathTransitionApplied = true; // Flag to prevent nextBall() from decrementing
+
+      console.log('[startSinkHandledByPhysics] Sudden death transition detected (already done in onScore):', {
+        currentPlayer: this.currentPlayer,
+        isHost: this.isHost,
+        isMyTurn: this.isMyTurn,
+        ballsLeft: this.ballsLeft,
+        sdScores: [this.suddenDeathScores[0], this.suddenDeathScores[1]]
+      });
+    }
+
+    // Normal case: proceed with nextBall (which will send the batch with updated state)
     this.nextBall(pts > 0 ? 'hole' : 'ditch');
   }
 
@@ -1108,8 +1239,9 @@ class Skeech {
       // For multiplayer, DON'T use recalcAverages - it calculates from current game only (wrong!)
       // Instead, wait for updatePersistentPPRAfterRoll to calculate from DB (correct)
       if (this.isMultiplayer) {
-        // Update player cards will happen after PPR is calculated
-        this.updatePersistentPPRAfterRoll(playerToUpdate).catch(err => console.error('PPR persist error:', err));
+        // Store the promise so nextBall can await it before sending final batch
+        this.pendingPPRUpdate = this.updatePersistentPPRAfterRoll(playerToUpdate)
+          .catch(err => console.error('PPR persist error:', err));
       } else {
         // Solo games can use recalcAverages since it's just one game
         recalcAverages(playerToUpdate);
@@ -1230,6 +1362,10 @@ class Skeech {
           this.scores[this.currentPlayer] = this.target;
         }
 
+        // Update HUD to show the correct skeech score (21) instead of the sum of individual balls
+        const displayScores = this.getDisplayScores();
+        this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players);
+
         this.handleReached21('skeech');
         return;
     }
@@ -1286,7 +1422,12 @@ class Skeech {
   private startRetributionPhase() {
     // REMOVED: Old guard system
     // this.dropOpponentResultsUntil = performance.now() + 1500;
-    this.currentPlayer = this.currentPlayer === 0 ? 1 : 0;
+
+    // For multiplayer, turn switch already happened in startSinkHandledByPhysics (to send correct state)
+    // Only switch if ballsLeft is not already 4 (indicating setup wasn't done yet)
+    if (this.ballsLeft !== this.ballsPerTurn) {
+      this.currentPlayer = this.currentPlayer === 0 ? 1 : 0;
+    }
     console.log('[PHASE] startRetributionPhase enter', { time: new Date().toISOString(), phase: this.phase, currentPlayer: this.currentPlayer, isHost: this.isHost, isMyTurn: this.isMyTurn, scores: this.scores.slice(), ballsLeft: this.ballsLeft, pendingTurnTransition: this.pendingTurnTransition, hasTimer: !!this.pendingTurnTransitionTimer });
     this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
     this.renderer.setIsMyTurn(this.isMyTurn);
@@ -1365,10 +1506,44 @@ class Skeech {
   private startSuddenDeath() {
     this.renderer.hideRetributionOverlay();
     this.renderer.showSuddenDeathOverlay();
+
+    console.log('[startSuddenDeath] Called with:', {
+      ballsLeft: this.ballsLeft,
+      ballsPerTurn: this.ballsPerTurn,
+      currentPlayer: this.currentPlayer,
+      isHost: this.isHost,
+      isMyTurn: this.isMyTurn,
+      alreadySetup: this.suddenDeathAlreadySetup,
+      round: this.suddenDeathRound
+    });
+
+    // If state was already set up in startSinkHandledByPhysics, skip ONLY the turn state setup
+    // BUT: ALWAYS reset scores to [0, 0] and player to 0 at the start of each sudden death round
     this.suddenDeathScores = [0, 0];
-    this.currentPlayer = 0;
-    this.isMyTurn = !this.isHost;
+
+    if (this.suddenDeathAlreadySetup) {
+      console.log('[startSuddenDeath] State already set up in startSinkHandledByPhysics, skipping turn setup');
+      this.suddenDeathAlreadySetup = false; // Reset flag for next sudden death round
+      // currentPlayer and ballsLeft were already set in startSinkHandledByPhysics
+    } else {
+      // Initialize turn state: start with player 0
+      this.currentPlayer = 0;
+      this.ballsLeft = this.ballsPerTurn;
+      console.log('[startSuddenDeath] Initialized turn state:', {
+        currentPlayer: this.currentPlayer,
+        ballsLeft: this.ballsLeft,
+        suddenDeathScores: this.suddenDeathScores
+      });
+    }
+
+    // ALWAYS update isMyTurn and UI state
+    this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
     this.renderer.setIsMyTurn(this.isMyTurn);
+    console.log('[startSuddenDeath] Updated isMyTurn:', {
+      currentPlayer: this.currentPlayer,
+      isHost: this.isHost,
+      isMyTurn: this.isMyTurn
+    });
     const suddenDeathPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const isSuddenDeathPlayerCurrentUser = this.isMyTurn; // isMyTurn is correctly calculated above
     this.renderer.setTurnIndicator(true, suddenDeathPlayerName, isSuddenDeathPlayerCurrentUser);
@@ -1463,7 +1638,7 @@ class Skeech {
         this.currentPlayer = 0;
         this.evaluateSuddenDeathRound();
       } else {
-        //console.log('ðŸ” CONTINUING TURN: ballsLeft =', this.ballsLeft, 'currentPlayer =', this.currentPlayer);
+        //console.log('ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ‚Â CONTINUING TURN: ballsLeft =', this.ballsLeft, 'currentPlayer =', this.currentPlayer);
       }
       // Otherwise, Player 1 continues their turn (don't reset or evaluate)
     }
@@ -1566,7 +1741,7 @@ class Skeech {
     this.wildcardHit = null;
   }
 
-  nextBall(result: RollResult['result'] = 'timeout') {
+  async nextBall(result: RollResult['result'] = 'timeout') {
     if (this.testMode) {
       setTimeout(() => this.autoRollTestBall(), 100);
       return;
@@ -1577,6 +1752,22 @@ class Skeech {
       return;
     }
 
+    // If called while path recording is active (e.g., nextBall button clicked), stop recording
+    if (this.isRecordingPath) {
+      console.log('[nextBall] Called while path recording active (skip button) - stopping recording and canceling timer');
+      this.isRecordingPath = false;
+      if (this.pathBatchTimer !== null) {
+        clearTimeout(this.pathBatchTimer);
+        this.pathBatchTimer = null;
+      }
+      this.needsFinalBatchSend = true;
+      // Mark as 'stop' result to prevent sink animation on passive player (ball stopped on board, not in hole)
+      this.lastRollResult = 'stop';
+      // Stop the ball from rolling
+      this.ball.rolling = false;
+      this.ball.vel = { x: 0, y: 0 };
+    }
+
     if (result === 'ditch' || result === 'stop') {
       this.turnHasFailed = true;
       this.isSkeechPossible = false;
@@ -1585,7 +1776,13 @@ class Skeech {
       this.eventBus.emit('roll_completed', { points: 0, result, speed: this.lastLaunchSpeed ?? undefined, orbits: this.physics.maxOrbitsThisRoll, popUps: this.physics.popCountThisRoll } as any);
     }
 
-    this.ballsLeft--;
+    // Skip decrement if sudden death transition already applied the new turn state
+    if (!this.suddenDeathTransitionApplied) {
+      this.ballsLeft--;
+    } else {
+      // Clear flag after using it
+      this.suddenDeathTransitionApplied = false;
+    }
     this.rollsThisGame += 1;
 
     // NOTE: We don't increment rollsTotal here anymore - it's calculated from roll_history length
@@ -1627,6 +1824,11 @@ class Skeech {
           // Send final path batch with updated game state (before early return)
           if (this.needsFinalBatchSend) {
             this.needsFinalBatchSend = false;
+            // Wait for PPR to finish calculating before sending final batch
+            if (this.pendingPPRUpdate) {
+              await this.pendingPPRUpdate;
+              this.pendingPPRUpdate = null;
+            }
             this.sendPathBatch();
           }
 
@@ -1714,6 +1916,11 @@ class Skeech {
         // Send final path batch with updated game state (before early return)
         if (this.needsFinalBatchSend) {
           this.needsFinalBatchSend = false;
+          // Wait for PPR to finish calculating before sending final batch
+          if (this.pendingPPRUpdate) {
+            await this.pendingPPRUpdate;
+            this.pendingPPRUpdate = null;
+          }
           this.sendPathBatch();
         }
 
@@ -1763,6 +1970,11 @@ class Skeech {
     // Send final path batch with updated game state (if deferred from recording stop)
     if (this.needsFinalBatchSend) {
       this.needsFinalBatchSend = false;
+      // Wait for PPR to finish calculating before sending final batch
+      if (this.pendingPPRUpdate) {
+        await this.pendingPPRUpdate;
+        this.pendingPPRUpdate = null;
+      }
       this.sendPathBatch();
     }
   }
@@ -1781,6 +1993,9 @@ class Skeech {
       suddenDeathScores: this.suddenDeathScores,
       suddenDeathRound: this.suddenDeathRound,
       lastRollPts: this.lastRollPts,
+      lastRollResult: this.lastRollResult,
+      player1PPR: this.player1?.avgPPR,
+      player2PPR: this.player2?.avgPPR,
     };
     return state;
   }
@@ -2458,7 +2673,7 @@ class Skeech {
     }
 
     // Log roll parameters for test mode reproduction
-  //   console.log(`🎱 ROLL PARAMETERS (copy to test mode):
+  //   console.log(`?? ROLL PARAMETERS (copy to test mode):
   // vx: ${velW.x.toFixed(4)}
   // vy: ${velW.y.toFixed(4)}
   // spin: ${spin.toFixed(6)}
@@ -2530,7 +2745,7 @@ class Skeech {
         this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players);
 
         if (this.testMode) {
-          console.log('ðŸ§ª TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
+          console.log('ÃƒÂ°Ã…Â¸Ã‚Â§Ã‚Âª TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
           // Randomize tilt once when entering test mode
           this.physics.jitterTilt();
           this.testBaseTilt = this.physics.tiltX;  // Store the randomized base tilt
@@ -2674,7 +2889,7 @@ class Skeech {
       });
 
       // Show waiting overlay with rematch-specific messaging
-      this.renderer.showOverlay(`Requesting rematch with ${opponent.userName}...`, "❌", () => {
+      this.renderer.showOverlay(`Requesting rematch with ${opponent.userName}...`, "?", () => {
         // Send cancellation message
         this.lobbyManager.sendInvite({
           kind: 'invite_cancel',
@@ -2696,7 +2911,7 @@ class Skeech {
         return;
       }
 
-      this.renderer.showOverlay(`Requesting restart with ${opponent.userName}...`, "âŒ", () => {
+      this.renderer.showOverlay(`Requesting restart with ${opponent.userName}...`, "ÃƒÂ¢Ã‚ÂÃ…â€™", () => {
         this.lobbyManager.sendRestartCancel(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
         this.renderer.hideOverlay();
       });
@@ -2913,6 +3128,21 @@ class Skeech {
       const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
       if (messageData) {
         this.renderer.showPositionedMessage(messageData.text, messageData.message);
+
+        // Send board message to passive player in multiplayer
+        if (this.isMultiplayer && this.isMyTurn && this.matchControls) {
+          const timestamp = this.isRecordingPath
+            ? (performance.now() - this.pathRecordingStartTime) / 1000
+            : 0;
+          this.matchControls.sendMatchMessage({
+            kind: 'board_message',
+            round: this.round,
+            ballIndex: this.ballsPerTurn - this.ballsLeft,
+            text: messageData.text,
+            messageData: messageData.message,
+            timestamp
+          } as BoardMessage);
+        }
       }
     }
   }
@@ -2926,6 +3156,21 @@ class Skeech {
       const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
       if (messageData) {
         this.renderer.showPositionedMessage(messageData.text, messageData.message);
+
+        // Send board message to passive player in multiplayer
+        if (this.isMultiplayer && this.isMyTurn && this.matchControls) {
+          const timestamp = this.isRecordingPath
+            ? (performance.now() - this.pathRecordingStartTime) / 1000
+            : 0;
+          this.matchControls.sendMatchMessage({
+            kind: 'board_message',
+            round: this.round,
+            ballIndex: this.ballsPerTurn - this.ballsLeft,
+            text: messageData.text,
+            messageData: messageData.message,
+            timestamp
+          } as BoardMessage);
+        }
       }
     }
   }
@@ -2939,6 +3184,21 @@ class Skeech {
       const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
       if (messageData) {
         this.renderer.showPositionedMessage(messageData.text, messageData.message);
+
+        // Send board message to passive player in multiplayer
+        if (this.isMultiplayer && this.isMyTurn && this.matchControls) {
+          const timestamp = this.isRecordingPath
+            ? (performance.now() - this.pathRecordingStartTime) / 1000
+            : 0;
+          this.matchControls.sendMatchMessage({
+            kind: 'board_message',
+            round: this.round,
+            ballIndex: this.ballsPerTurn - this.ballsLeft,
+            text: messageData.text,
+            messageData: messageData.message,
+            timestamp
+          } as BoardMessage);
+        }
       }
     }
   }
@@ -2952,6 +3212,21 @@ class Skeech {
       const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
       if (messageData) {
         this.renderer.showPositionedMessage(messageData.text, messageData.message);
+
+        // Send board message to passive player in multiplayer
+        if (this.isMultiplayer && this.isMyTurn && this.matchControls) {
+          const timestamp = this.isRecordingPath
+            ? (performance.now() - this.pathRecordingStartTime) / 1000
+            : 0;
+          this.matchControls.sendMatchMessage({
+            kind: 'board_message',
+            round: this.round,
+            ballIndex: this.ballsPerTurn - this.ballsLeft,
+            text: messageData.text,
+            messageData: messageData.message,
+            timestamp
+          } as BoardMessage);
+        }
       }
     }
   }
@@ -2964,6 +3239,21 @@ class Skeech {
       const messageData = messageManager.getMessageWithPriority(this.currentUser, gameState);
       if (messageData) {
         this.renderer.showPositionedMessage(messageData.text, messageData.message);
+
+        // Send board message to passive player in multiplayer
+        if (this.isMultiplayer && this.isMyTurn && this.matchControls) {
+          const timestamp = this.isRecordingPath
+            ? (performance.now() - this.pathRecordingStartTime) / 1000
+            : 0;
+          this.matchControls.sendMatchMessage({
+            kind: 'board_message',
+            round: this.round,
+            ballIndex: this.ballsPerTurn - this.ballsLeft,
+            text: messageData.text,
+            messageData: messageData.message,
+            timestamp
+          } as BoardMessage);
+        }
       }
     }
   }
@@ -3043,7 +3333,7 @@ class Skeech {
       to:{ userId: target.userId, userName: target.userName }
     });
 
-    this.renderer.showOverlay(`Waiting for ${target.userName}...`, "❌", () => {
+    this.renderer.showOverlay(`Waiting for ${target.userName}...`, "?", () => {
       this.lobbyManager.sendInvite({
         kind: 'invite_cancel',
         from: from,
@@ -3088,6 +3378,9 @@ class Skeech {
   }
 
   private handleOpponentRollResult(rollResult: RollResult): void {
+    // v2 path sync: ignore legacy roll_result messages entirely.
+    console.log("[handleOpponentRollResult] Ignored (v2 path sync):", rollResult.result, "ballIndex:", rollResult.ballIndex);
+    return;
     // DEPRECATED: This function is kept for backward compatibility only.
     // New system uses finalGameState bundled with path chunks (see applyFinalGameState).
     // If path-based sync is active, ignore old roll result messages.
@@ -3112,7 +3405,7 @@ class Skeech {
         console.log('[handleOpponentRollResult] Ignoring timeout/state-sync message (no phase change) during phase', this.phase);
         return;
       }
-      console.log('[handleOpponentRollResult] Processing timeout message with phase transition:', this.phase, '→', rollResult.gameState.phase);
+      console.log('[handleOpponentRollResult] Processing timeout message with phase transition:', this.phase, '?', rollResult.gameState.phase);
     }
 if (gameEnded || !this.isMyTurn) {
       // Timeout messages (phase transitions) should be processed immediately without waiting for path playback
@@ -3168,7 +3461,7 @@ if (gameEnded || !this.isMyTurn) {
       // This prevents the ball from "disappearing" on the passive client for short rolls (e.g., quick ditches).
       if (!this.isPlayingPath || this.receivedPath.length === 0) {
         const waitMs = Math.floor((PATH_BATCH_CONFIG.INITIAL_DELAY + PATH_BATCH_CONFIG.MIN_BUFFER) * 1000);
-        if (this.playbackWaitTimer !== null) { clearTimeout(this.playbackWaitTimer); this.playbackWaitTimer = null; }
+        if (this.playbackWaitTimer !== null) { clearTimeout(this.playbackWaitTimer as any); this.playbackWaitTimer = null; }
         this.playbackWaitTimer = window.setTimeout(() => {
           // If still no path, proceed to complete now
           if (!this.isPlayingPath || this.receivedPath.length === 0) {
@@ -3525,19 +3818,30 @@ if (gameEnded || !this.isMyTurn) {
 
     const currentIndex = this.recordedPath.length;
     const snapshots = this.recordedPath.slice(this.lastPathBatchIndex, currentIndex);
-
-    if (snapshots.length === 0) return;
-
     const isComplete = !this.isRecordingPath;
+
+    // Don't return early if this is the final batch - we need to send the game state even if no new snapshots
+    if (snapshots.length === 0 && !isComplete) return;
+
+    const gameState = isComplete ? this.getCurrentGameState() : undefined;
+    console.log('[sendPathBatch] ACTIVE PLAYER sending batch:', {
+      isComplete,
+      ballsLeft: this.ballsLeft,
+      stateBallsLeft: gameState?.ballsLeft,
+      lastRollPts: gameState?.lastRollPts,
+      player1PPR: gameState?.player1PPR,
+      player2PPR: gameState?.player2PPR,
+      snapshotCount: snapshots.length
+    });
 
     const chunk: PathChunk = {
       kind: 'path_chunk',
       round: this.round,
-      ballIndex: this.ballsPerTurn - this.ballsLeft - 1,
+      ballIndex: this.ballsPerTurn - this.ballsLeft,
       snapshots,
       isComplete,
       // Include final game state when this is the last chunk
-      ...(isComplete && { finalGameState: this.getCurrentGameState() })
+      ...(isComplete && { finalGameState: gameState })
     };
 
     this.matchControls.sendPathChunk(chunk);
@@ -3551,19 +3855,7 @@ if (gameEnded || !this.isMyTurn) {
       );
       this.scheduleNextPathBatch();
     } else {
-      // Ball stopped, send final batch if there's remaining data
-      if (this.lastPathBatchIndex < this.recordedPath.length) {
-        const finalSnapshots = this.recordedPath.slice(this.lastPathBatchIndex);
-        const finalChunk: PathChunk = {
-          kind: 'path_chunk',
-          round: this.round,
-          ballIndex: this.ballsPerTurn - this.ballsLeft - 1,
-          snapshots: finalSnapshots,
-          isComplete: true,
-          finalGameState: this.getCurrentGameState()
-        };
-        this.matchControls.sendPathChunk(finalChunk);
-      }
+      // Recording stopped - clear timer
       this.pathBatchTimer = null;
     }
   }
@@ -3680,11 +3972,31 @@ if (gameEnded || !this.isMyTurn) {
   private handlePathChunk(chunk: PathChunk): void {
     if (this.isMultiplayer && !this.isMyTurn) {
       // Cancel any pending wait timer once path arrives
-      if (this.playbackWaitTimer !== null) { clearTimeout(this.playbackWaitTimer); this.playbackWaitTimer = null; }
+      if (this.playbackWaitTimer !== null) { clearTimeout(this.playbackWaitTimer as any); this.playbackWaitTimer = null; }
+
+      console.log('[handlePathChunk] PASSIVE PLAYER received chunk:', {
+        isComplete: chunk.isComplete,
+        snapshotCount: chunk.snapshots.length,
+        hasFinalState: !!chunk.finalGameState,
+        stateBallsLeft: chunk.finalGameState?.ballsLeft,
+        lastRollPts: chunk.finalGameState?.lastRollPts,
+        player1PPR: chunk.finalGameState?.player1PPR,
+        player2PPR: chunk.finalGameState?.player2PPR
+      });
 
       // Handle special case: empty snapshots = turn transition (no ball movement)
       if (chunk.snapshots.length === 0 && chunk.isComplete && chunk.finalGameState) {
         console.log('[handlePathChunk] Turn transition received (no snapshots):', chunk.finalGameState);
+
+        // If path playback is still active, we need to wait for it to complete first
+        if (this.isPlayingPath && this.receivedPath.length > 0) {
+          console.log('[handlePathChunk] Path playback still active - storing as pending and will apply after playback completes');
+          this.pendingFinalState = chunk.finalGameState;
+          return;
+        }
+
+        // Clear any stale pending state before applying new state
+        this.pendingFinalState = null;
         // Apply immediately - no path playback needed
         this.applyFinalGameState(chunk.finalGameState);
         return;
@@ -3708,11 +4020,35 @@ if (gameEnded || !this.isMyTurn) {
     }
   }
 
+  private handleBoardMessage(message: BoardMessage): void {
+    // Passive player receives board messages from active player
+    if (this.isMultiplayer && !this.isMyTurn) {
+      console.log('[handleBoardMessage] Received board message:', message.text, 'timestamp:', message.timestamp);
+
+      // Add to queue for timed display during path playback
+      this.pendingBoardMessages.push(message);
+
+      // Sort by timestamp to ensure correct display order
+      this.pendingBoardMessages.sort((a, b) => a.timestamp - b.timestamp);
+    }
+  }
+
   private updatePathPlayback(): void {
     if (!this.isPlayingPath || this.receivedPath.length === 0) return;
 
     const now = performance.now();
     const elapsedSec = (now - this.pathPlaybackStartTime) / 1000;
+
+    // Display board messages at their scheduled timestamps
+    for (let i = this.pendingBoardMessages.length - 1; i >= 0; i--) {
+      const msg = this.pendingBoardMessages[i];
+      if (elapsedSec >= msg.timestamp && !this.displayedMessageTimestamps.has(msg.timestamp)) {
+        console.log('[updatePathPlayback] Displaying board message at', elapsedSec, 'sec:', msg.text);
+        this.renderer.showPositionedMessage(msg.text, msg.messageData);
+        this.displayedMessageTimestamps.add(msg.timestamp);
+        this.pendingBoardMessages.splice(i, 1);
+      }
+    }
 
     // Check if we've reached or passed the final snapshot
     const lastSnapshot = this.receivedPath[this.receivedPath.length - 1];
@@ -3730,10 +4066,50 @@ if (gameEnded || !this.isMyTurn) {
       this.isPlayingPath = false;
       this.receivedPath = [];
 
+      // Clean up board message queues
+      this.pendingBoardMessages = [];
+      this.displayedMessageTimestamps.clear();
+
       // Apply final game state if available (new path-based sync)
       if (this.pendingFinalState) {
-        this.applyFinalGameState(this.pendingFinalState);
+        const fs = this.pendingFinalState;
         this.pendingFinalState = null;
+
+        // Show sink animation for holes (scoring or moat), score floater only for scoring balls
+        let delayMs = 0;
+        const isHole = fs.lastRollResult === 'hole' || fs.lastRollResult === 'ditch';
+
+        if (isHole) {
+          console.log('[updatePathPlayback] Ball went into hole - starting sink animation, result:', fs.lastRollResult, 'pts:', fs.lastRollPts);
+
+          // Show score floater only for scoring balls
+          if (fs.lastRollPts !== undefined && fs.lastRollPts > 0) {
+            try {
+              const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
+              const { play: playW } = this.world.worldRects();
+              const screenPos = this.world.worldToScreen({ x: lastSnapshot.x, y: lastSnapshot.y }, playPx, playW);
+              this.renderer.notifyScored(screenPos.x, screenPos.y, fs.lastRollPts);
+            } catch {}
+          }
+
+          // Start sink animation for all holes (scoring or moat)
+          this.physics.sink = {
+            active: true,
+            cx: lastSnapshot.x,
+            cy: lastSnapshot.y,
+            r: this.ball.r,
+            t: 0,
+            dur: 0.35,
+            pts: fs.lastRollPts || 0
+          };
+          delayMs = 350;
+        } else {
+          console.log('[updatePathPlayback] Ball stopped on board - no sink animation, result:', fs.lastRollResult);
+        }
+
+        // Apply game state immediately to update UI (scores, ball count, etc.)
+        // but pass flag to delay ball reset if sink animation is playing
+        this.applyFinalGameState(fs, delayMs);
       }
       // Fall back to old roll result handling for backward compatibility
       else if (this.pendingRollResult) {
@@ -3767,30 +4143,6 @@ if (gameEnded || !this.isMyTurn) {
       if (nextSnapshot.r !== undefined) {
         this.ball.r = nextSnapshot.r;
       }
-    } else if (prevSnapshot && !nextSnapshot) {
-      // Past last snapshot - ball has stopped, immediately trigger completion
-      this.ball.pos.x = prevSnapshot.x;
-      this.ball.pos.y = prevSnapshot.y;
-      this.ball.vel.x = prevSnapshot.vx;
-      this.ball.vel.y = prevSnapshot.vy;
-      this.ball.spin = prevSnapshot.spin;
-      if (prevSnapshot.r !== undefined) {
-        this.ball.r = prevSnapshot.r;
-      }
-      this.ball.rolling = false;
-      this.isPlayingPath = false;
-      this.receivedPath = [];
-
-      // Apply final game state if available (new path-based sync)
-      if (this.pendingFinalState) {
-        this.applyFinalGameState(this.pendingFinalState);
-        this.pendingFinalState = null;
-      }
-      // Fall back to old roll result handling for backward compatibility
-      else if (this.pendingRollResult) {
-        this.handlePathPlaybackComplete(this.pendingRollResult);
-        this.pendingRollResult = null;
-      }
     } else if (prevSnapshot && nextSnapshot) {
       // Interpolate between two snapshots
       const t = (elapsedSec - prevSnapshot.t) / (nextSnapshot.t - prevSnapshot.t);
@@ -3814,12 +4166,19 @@ if (gameEnded || !this.isMyTurn) {
     }
   }
 
-  private applyFinalGameState(state: GameStateSync): void {
-    console.log('[applyFinalGameState] Applying state from path chunk:', state);
+  private applyFinalGameState(state: GameStateSync, delayBallResetMs: number = 0): void {
+    const beforeBallsLeft = this.ballsLeft;
+    console.log('[applyFinalGameState] PASSIVE PLAYER applying state:', {
+      beforeBallsLeft,
+      afterBallsLeft: state.ballsLeft,
+      scores: state.scores,
+      lastRollPts: state.lastRollPts,
+      delayBallReset: delayBallResetMs
+    });
 
     const previousPhase = this.phase;
 
-    // Update all game state
+    // Update all game state immediately
     this.scores = [state.scores[0], state.scores[1]];
     this.ballsLeft = state.ballsLeft;
     this.currentPlayer = state.currentPlayer;
@@ -3837,11 +4196,48 @@ if (gameEnded || !this.isMyTurn) {
       this.suddenDeathRound = state.suddenDeathRound;
     }
 
-    // Update UI
+    // Update PPR from received game state (sync both players' PPR across clients)
+    if (state.player1PPR !== undefined && this.player1) {
+      console.log('[applyFinalGameState] Updating player1 PPR:', state.player1PPR);
+      this.player1.avgPPR = state.player1PPR;
+      if (this.currentUser.id === this.player1.id) {
+        this.currentUser.avgPPR = state.player1PPR;
+      }
+    }
+    if (state.player2PPR !== undefined && this.player2) {
+      console.log('[applyFinalGameState] Updating player2 PPR:', state.player2PPR);
+      this.player2.avgPPR = state.player2PPR;
+      if (this.currentUser.id === this.player2.id) {
+        this.currentUser.avgPPR = state.player2PPR;
+      }
+    }
+
+    // Update player cards with new PPR values
+    this.renderer.updatePlayerCards(this.player1, this.player2);
+
+    // Update UI immediately
     this.renderer.round = this.round;
+    const wasMyTurn = this.isMyTurn;
     this.isMyTurn = this.isHost ? (this.currentPlayer === 1) : (this.currentPlayer === 0);
     this.renderer.setIsMyTurn(this.isMyTurn);
     this.setBallColorForCurrentPlayer();
+
+    console.log('[applyFinalGameState] Passive player turn setup:', {
+      currentPlayer: this.currentPlayer,
+      isHost: this.isHost,
+      isMyTurn: this.isMyTurn,
+      wasMyTurn,
+      phase: this.phase
+    });
+
+    // CRITICAL: If turn switched to ME, clear any lingering sink animation from opponent's roll
+    // IMMEDIATELY (before next physics.step() runs) to prevent physics callbacks
+    // from firing onSink/nextBall with opponent's pts
+    if (!wasMyTurn && this.isMyTurn && this.physics.sink.active) {
+      console.log('[applyFinalGameState] IMMEDIATE: Clearing opponent sink animation (pts:', this.physics.sink.pts, ') on turn switch');
+      this.physics.sink.active = false;
+      this.physics.sink.pts = 0;
+    }
 
     const activePlayerName = this.currentPlayer === 0
       ? this.player1?.userName || 'Player 1'
@@ -3849,22 +4245,11 @@ if (gameEnded || !this.isMyTurn) {
     const isActivePlayerMe = this.isMyTurn;
     this.renderer.setTurnIndicator(true, activePlayerName, isActivePlayerMe);
 
-    // Handle phase transitions
-    if (previousPhase !== this.phase) {
-      this.handlePhaseTransition(previousPhase, this.phase);
-    }
+    // Always update ball count display immediately to keep UI in sync
+    this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
+    console.log('[applyFinalGameState] Called renderer.setBallsLeft with:', this.ballsLeft);
 
-    // Handle turn setup
-    if (this.isMyTurn && this.ballsLeft === this.ballsPerTurn) {
-      // It's now my turn (first ball of my turn)
-      this.setupMyTurn();
-    } else if (!this.isMyTurn && this.ballsLeft > 0) {
-      // Still opponent's turn, more balls to watch - reset ball for next roll
-      this.resetBall();
-      this.renderer.setBallsLeft(this.ballsLeft);
-    }
-
-    // Update HUD
+    // Update HUD immediately
     this.renderer.updateHUD(
       this.currentPlayer,
       this.getDisplayScores(),
@@ -3877,14 +4262,63 @@ if (gameEnded || !this.isMyTurn) {
       this.players
     );
 
-    // Send ready signal
-    if (this.matchControls) {
-      this.matchControls.sendReadyForNext({
-        kind: 'ready_for_next',
-        round: this.round,
-        ballIndex: 4 - this.ballsLeft,
-        userId: this.currentUser.id
+    // Handle phase transitions
+    if (previousPhase !== this.phase) {
+      this.handlePhaseTransition(previousPhase, this.phase);
+    }
+
+    // Handle turn setup - delay if sink animation is playing
+    const setupTurn = () => {
+      console.log('[setupTurn] Called with:', {
+        isMyTurn: this.isMyTurn,
+        ballsLeft: this.ballsLeft,
+        ballsPerTurn: this.ballsPerTurn,
+        phase: this.phase
       });
+
+      if (this.isMyTurn && this.ballsLeft === this.ballsPerTurn) {
+        // It's now my turn (first ball of my turn)
+        console.log('[setupTurn] Setting up MY turn');
+
+        // CRITICAL: Clear any lingering sink animation from opponent's roll
+        // to prevent physics.step() from firing onSink with opponent's pts
+        if (this.physics.sink.active) {
+          console.log('[setupTurn] Clearing opponent sink animation (pts:', this.physics.sink.pts, ')');
+          this.physics.sink.active = false;
+          this.physics.sink.pts = 0;
+        }
+
+        this.setupMyTurn();
+      } else if (this.isMyTurn && this.phase === 'sudden_death') {
+        // Edge case: in sudden death, if we get out-of-order state (ballsLeft !== 4),
+        // still reset the ball so it's not stuck in a hole
+        console.log('[setupTurn] Sudden death - resetting ball despite wrong ballsLeft');
+        this.resetBall();
+      } else if (!this.isMyTurn && this.ballsLeft > 0) {
+        // Still opponent's turn, more balls to watch - reset ball for next roll
+        console.log('[setupTurn] Resetting ball for next opponent roll');
+        this.resetBall();
+      } else {
+        console.log('[setupTurn] No action taken - conditions not met');
+      }
+
+      // Send ready signal after ball setup
+      if (this.matchControls) {
+        this.matchControls.sendReadyForNext({
+          kind: 'ready_for_next',
+          round: this.round,
+          ballIndex: 4 - this.ballsLeft,
+          userId: this.currentUser.id
+        });
+      }
+    };
+
+    if (delayBallResetMs > 0) {
+      // Delay ball reset until after sink animation completes
+      window.setTimeout(setupTurn, delayBallResetMs);
+    } else {
+      // No delay needed - setup turn immediately
+      setupTurn();
     }
   }
 
@@ -3916,7 +4350,53 @@ if (gameEnded || !this.isMyTurn) {
       this.renderer.setBallsLeft(this.ballsLeft);
 
     } else if (to === 'over') {
-      // Game ended - will be handled by existing logic
+      // Game ended - determine winner and display game over screen
+      console.log('[handlePhaseTransition] Game over - determining winner', {
+        suddenDeathScores: this.suddenDeathScores,
+        scores: this.scores,
+        phase: this.phase
+      });
+
+      // In sudden death, use suddenDeathScores to determine winner
+      // In normal/retribution phases, use regular scores
+      const finalScores = from === 'sudden_death' ? this.suddenDeathScores : this.scores;
+      const player0Score = finalScores[0];
+      const player1Score = finalScores[1];
+
+      let winner: IUser | null = null;
+      let loser: IUser | null = null;
+      let winnerScore = 0;
+      let loserScore = 0;
+
+      if (player1Score > player0Score) {
+        winner = this.player2;
+        loser = this.player1;
+        winnerScore = player1Score;
+        loserScore = player0Score;
+      } else if (player0Score > player1Score) {
+        winner = this.player1;
+        loser = this.player2;
+        winnerScore = player0Score;
+        loserScore = player1Score;
+      } else {
+        // Tie - shouldn't happen in normal flow, but handle gracefully
+        console.warn('[handlePhaseTransition] Game ended in a tie - this should not happen');
+        winner = this.player1;
+        loser = this.player2;
+        winnerScore = player0Score;
+        loserScore = player1Score;
+      }
+
+      // Hide overlays
+      this.renderer.hideRetributionOverlay();
+      this.renderer.hideSuddenDeathOverlay();
+
+      // Display game over screen
+      if (winner && loser) {
+        setTimeout(() => {
+          this.renderer.endGame(winner!, loser, winnerScore, loserScore, this.currentUser);
+        }, 100);
+      }
     }
   }
 

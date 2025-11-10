@@ -72,6 +72,25 @@ export type MatchCancelled = {
   to: { userId: string; userName: string };
 };
 
+// Observer messages
+export type ObserverJoin = {
+  kind: 'observer_join';
+  matchId: string;
+  from: { userId: string; userName: string };
+};
+
+export type ObserverLeave = {
+  kind: 'observer_leave';
+  matchId: string;
+  from: { userId: string; userName: string };
+};
+
+export type ObserverList = {
+  kind: 'observer_list';
+  matchId: string;
+  observers: Array<{ userId: string; userName: string }>;
+};
+
 // Room messages (match:<id>)
 export type RoomHello = {
   kind: 'hello';
@@ -124,6 +143,9 @@ export type GameStateSync = {
   suddenDeathScores?: [number, number];  // sudden death round scores
   suddenDeathRound?: number;     // sudden death round number
   lastRollPts?: number;          // points from the last roll (for tracking opponent rolls)
+  lastRollResult?: 'hole' | 'ditch' | 'stop';  // result of the last roll (for passive player animations)
+  player1PPR?: number;           // player 1's current PPR (updated after each roll)
+  player2PPR?: number;           // player 2's current PPR (updated after each roll)
 };
 
 export type ReadyForNext = {
@@ -162,6 +184,16 @@ export type PathChunk = {
   snapshots: BallSnapshot[];
   isComplete: boolean;  // true if this is the final chunk (ball stopped)
   finalGameState?: GameStateSync;  // Only present when isComplete=true
+};
+
+// Board message synchronization for passive player
+export type BoardMessage = {
+  kind: 'board_message';
+  round: number;
+  ballIndex: number;
+  text: string;              // The message text to display
+  messageData: any;          // Full message data (positioning, colors, effects, etc.)
+  timestamp: number;         // Relative timestamp (seconds from roll start)
 };
 
 // Configurable constants for path batching

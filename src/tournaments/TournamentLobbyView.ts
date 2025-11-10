@@ -549,7 +549,7 @@ export class TournamentLobbyView {
       ? `
           <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">❌</div><div class="text">Cancel Tournament</div></button>
           <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
-          <button id="tourneyStartBtn" class="skeech-btn-icon skeech-btn-primary"><div class="icon">▶️</div><div class="text">Start Tournament</div></button>
+          <button id="tourneyStartBtn" class="skeech-btn-icon"><div class="icon">🏆</div><div class="text">Start Tournament</div></button>
         `
       : `
           <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">🚪</div><div class="text">Leave Tournament</div></button>
