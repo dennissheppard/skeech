@@ -1,4 +1,4 @@
-// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
+﻿// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
 import { BracketView, BracketData, NameResolver, MatchLiveStatus } from './BracketView';
 import { avatarDataUriForName } from '../avatar';
 
@@ -549,13 +549,13 @@ export class TournamentLobbyView {
   private template(tournamentName: string, isCreator: boolean, code?: string) {
     const actions = isCreator
       ? `
-          <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">?</div><div class="text">Cancel Tournament</div></button>
-          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Back to Lobby</div></button>
-          <button id="tourneyStartBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Start Tournament</div></button>
+          <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">❌</div><div class="text">Cancel Tournament</div></button>
+          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
+          <button id="tourneyStartBtn" class="skeech-btn-icon"><div class="icon">🏆</div><div class="text">Start Tournament</div></button>
         `
       : `
-          <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Leave Tournament</div></button>
-          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">??</div><div class="text">Back to Lobby</div></button>
+          <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">👋</div><div class="text">Leave Tournament</div></button>
+          <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
         `;
     return `
       <div class="tourney-lobby-wrap">
@@ -566,7 +566,7 @@ export class TournamentLobbyView {
               <div id="tourneyPlayerCount" class="tourney-player-count"></div>
               ${code ? `<div id="tourneyCode" class="tourney-code">Code: <strong>${code}</strong></div>` : '<div id="tourneyCode" class="tourney-code"></div>'}
             </div>
-            <button id="tourneyRefreshBtn" class="skeech-btn-icon" style="padding: 4px 8px; font-size: 18px;" title="Refresh player list">??</button>
+            <button id="tourneyRefreshBtn" class="skeech-btn-icon" style="padding: 4px 8px; font-size: 18px;" title="Refresh player list">🔄️</button>
           </div>
         </div>
         <div id="tourneyLobbyList" class="tourney-lobby-list"></div>

@@ -955,7 +955,8 @@ class Skeech {
     // In multiplayer, only run physics callbacks for the active player's rolls
     // The waiting player uses path playback instead of physics simulation
     // Exception: AI games need physics callbacks for both players since AI is local
-    if (!this.isMultiplayer || this.isMyTurn || this.aiPlayer) {
+    // Observers always use path playback regardless of other flags
+    if ((!this.isMultiplayer || this.isMyTurn || this.aiPlayer) && !this.isObserver) {
       if (this.currentUser) {
         this.renderer.setStats(this.currentUser);
       }
@@ -2883,7 +2884,10 @@ class Skeech {
     } else if (this.isMultiplayer) {
       // Recalculate isMyTurn for rematch scenarios
       // Player 0 always goes first, and player 0 is the non-host (guest)
-      this.isMyTurn = !this.isHost;
+      // But observers always remain passive
+      if (!this.isObserver) {
+        this.isMyTurn = !this.isHost;
+      }
       this.renderer.setIsMyTurn(this.isMyTurn);
 
       const startingPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
