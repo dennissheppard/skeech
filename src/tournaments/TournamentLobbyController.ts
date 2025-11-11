@@ -111,6 +111,7 @@ export class TournamentLobbyController {
       const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
       const currentRound = this.estimateCurrentRound(bracket);
       const resolver = await this.buildNameResolver(bracket);
+      try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
       const statuses = await this.buildLiveStatuses(bracket);
       const updated = await this.persistFinalsIfMissing(bracket, statuses);
       if (updated) {
@@ -185,6 +186,7 @@ export class TournamentLobbyController {
     if (!bracket) return;
     this.bracketData = bracket;
     const resolver = await this.buildNameResolver(bracket);
+    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
     const updated = await this.persistFinalsIfMissing(bracket, statuses);
@@ -211,6 +213,7 @@ export class TournamentLobbyController {
     const t2 = await this.deps.getTournamentById(this.tournamentId);
     const bracket = (t2?.bracket_data || t.bracket_data) as BracketData;
     const resolver = await this.buildNameResolver(bracket);
+    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
     const displayBracket = this.applyFinalsToBracket(bracket, statuses);
@@ -504,6 +507,7 @@ export class TournamentLobbyController {
     this.bracketData = bracket;
     const currentRound = this.estimateCurrentRound(bracket);
     const resolver = await this.buildNameResolver(bracket);
+    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
     this.view.showBracket(bracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined);
   }
 
@@ -653,6 +657,29 @@ export class TournamentLobbyController {
     return (userId?: string | null) => {
       if (!userId) return '—';
       return cache.get(userId) || userId;
+    };
+  }
+
+  private async buildAvatarResolver(data: BracketData) {
+    const ids = new Set<string>();
+    for (const r of data.rounds) {
+      for (const m of r.matches) {
+        if (m.a?.user_id) ids.add(m.a.user_id);
+        if (m.b?.user_id) ids.add(m.b.user_id);
+      }
+    }
+    const cache = new Map<string, string | undefined>();
+    await Promise.all(Array.from(ids).map(async (id) => {
+      try {
+        const u = await this.deps.getUserById(id);
+        cache.set(id, u?.profile_image_url || undefined);
+      } catch {
+        cache.set(id, undefined);
+      }
+    }));
+    return (userId?: string | null) => {
+      if (!userId) return undefined;
+      return cache.get(userId);
     };
   }
 

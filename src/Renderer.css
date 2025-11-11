@@ -628,7 +628,7 @@ button {
 /* Observer Mode Badge */
 .observer-mode-badge {
   position: absolute;
-  top: 12px;
+  top: 3px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -637,7 +637,7 @@ button {
   background: rgba(0, 0, 0, 0.75);
   border: 2px solid rgba(100, 200, 255, 0.6);
   border-radius: 20px;
-  padding: 8px 16px;
+  padding: 2px 10px;
   font-family: 'Orbitron', 'Arial Black', sans-serif;
   font-size: 14px;
   font-weight: 700;

@@ -1,7 +1,6 @@
 // src/widgets/widgetConfig.ts
 
 import { SpecialMessageWidget } from "./SpecialMessageWidget";
-import { JokeWidget } from "./JokeWidget";
 import { UserStatsWidget } from "./UserStatsWidget";
 import { SpeedGunWidget } from "./SpeedGunWidget";
 import { TestControlsWidget } from "./TestControlsWidget";
@@ -65,10 +64,6 @@ export interface PanelConfig {
 // --- Widget Registry ---
 // All available widgets must be registered here.
 export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
-    jokes: {
-        component: JokeWidget,
-        title: "Random Joke",
-    },
     userStats: {
         component: UserStatsWidget,
         title: "User Stats",

@@ -157,7 +157,7 @@ export class TournamentLobbyView {
     }
   }
 
-  public showBracket(bracket: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, focus?: { round: number; matchIndex?: number }, statuses?: Record<string, MatchLiveStatus | undefined>, isCompleted?: boolean) {
+  public showBracket(bracket: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, focus?: { round: number; matchIndex?: number }, statuses?: Record<string, MatchLiveStatus | undefined>, isCompleted?: boolean, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
     if (!this.bracketHost) return;
     if (this.listEl) this.listEl.style.display = 'none';
     this.bracketHost.style.display = 'block';
@@ -190,7 +190,7 @@ export class TournamentLobbyView {
     this.bracketView = view;
     view.mount(this.bracketHost);
     if (this.handlers.onMatchClick) view.setOnMatchClick(this.handlers.onMatchClick);
-    view.render(bracket, currentRound, currentUserId, resolveName, statuses);
+    view.render(bracket, currentRound, currentUserId, resolveName, statuses, resolveAvatar);
     if (focus?.round && focus.matchIndex) {
       (view as any).focusMatch?.(focus.round, focus.matchIndex);
     } else {

@@ -1,7 +1,5 @@
-// BracketView: DOM-only, pannable/zoomable bracket tree renderer
-// Consumes tournament.bracket_data (rounds, matches) and user resolver
 import { avatarDataUriForName } from '../avatar';
-
+declare global { interface Window { __T_AV_RES?: (id?: string|null) => string | undefined } }
 export type BracketData = {
   bracketSize: number;
   playerCount: number;
@@ -56,7 +54,7 @@ export class BracketView {
     this.attachInteractions();
   }
 
-  public render(data: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, statuses?: Record<string, MatchLiveStatus | undefined>) {
+  public render(data: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, statuses?: Record<string, MatchLiveStatus | undefined>, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
     if (!this.inner) return;
     const nameOf: NameResolver = resolveName || ((id) => (!id ? '—' : id));
     this.inner.innerHTML = '';
@@ -140,7 +138,7 @@ export class BracketView {
         {
           if (aName !== '—') { // ""
             const img = document.createElement('img');
-            img.src = avatarDataUriForName(aName);
+            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(m.a?.user_id)) || avatarDataUriForName(aName));
             img.alt = aName;
             img.className = 'tourney-match-avatar';
             rowA.appendChild(img);
@@ -155,7 +153,7 @@ export class BracketView {
         {
           if (bName !== '—') {
             const img = document.createElement('img');
-            img.src = avatarDataUriForName(bName);
+            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(m.b?.user_id)) || avatarDataUriForName(bName));
             img.alt = bName;
             img.className = 'tourney-match-avatar';
             rowB.appendChild(img);
@@ -202,7 +200,7 @@ export class BracketView {
             const nameEl = document.createElement('span');
             nameEl.className = 'tourney-match-player-name';
             const img = document.createElement('img');
-            img.src = avatarDataUriForName(name);
+            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
             img.alt = name;
             img.className = 'tourney-match-avatar';
             nameEl.appendChild(img);
@@ -252,7 +250,16 @@ export class BracketView {
 
             const nameEl = document.createElement('span');
             nameEl.className = 'tourney-match-player-name';
-            nameEl.textContent = name;
+            {
+              const img = document.createElement('img');
+              img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
+              img.alt = name;
+              img.className = 'tourney-match-avatar';
+              nameEl.appendChild(img);
+              const txt = document.createElement('span');
+              txt.textContent = name;
+              nameEl.appendChild(txt);
+            }
 
             const scoreEl = document.createElement('span');
             scoreEl.className = 'tourney-match-player-score';
@@ -297,7 +304,16 @@ export class BracketView {
 
                 const nameEl = document.createElement('span');
                 nameEl.className = 'tourney-match-player-name';
-                nameEl.textContent = name;
+                {
+                  const img = document.createElement('img');
+                  img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
+                  img.alt = name;
+                  img.className = 'tourney-match-avatar';
+                  nameEl.appendChild(img);
+                  const txt = document.createElement('span');
+                  txt.textContent = name;
+                  nameEl.appendChild(txt);
+                }
 
                 const scoreEl = document.createElement('span');
                 scoreEl.className = 'tourney-match-player-score';
@@ -454,4 +470,12 @@ export class BracketView {
     this.onMatchClick = cb;
   }
 }
+
+
+
+
+
+
+
+
 

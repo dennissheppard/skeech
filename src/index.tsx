@@ -371,6 +371,7 @@ class Skeech {
           creator_id: t.creator_id,
         }));
       },
+      exitObserverMode: () => this.exitObserverMode(),
       input: {
         down: (p, t) => this.onDownFromRenderer(p, t),
         move: (p, t) => this.onMoveFromRenderer(p, t),
