@@ -302,7 +302,7 @@ export class TournamentLobbyView {
       bar.className = 'tourney-podium-bar';
       const placeEl = document.createElement('div');
       placeEl.className = 'tourney-podium-rank';
-      placeEl.textContent = place === 'first' ? '?? 1st' : place === 'second' ? '?? 2nd' : '?? 3rd';
+      placeEl.textContent = place === 'first' ? '🥇 1st' : place === 'second' ? '🥈 2nd' : '🥉 3rd';
       bar.appendChild(placeEl);
       block.appendChild(bar);
 
@@ -350,7 +350,7 @@ export class TournamentLobbyView {
       mineBox.className = 'tourney-my-awards';
       const headerWrap = document.createElement('div');
       headerWrap.className = 'tourney-pane-header';
-      const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '??';
+      const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '🏆';
       const header = document.createElement('div'); header.className = 'tourney-pane-title'; header.textContent = (focusAwardWinnerName || displayAwards[0].winner || '') + "'s Awards";
       headerWrap.appendChild(icon); headerWrap.appendChild(header); mineBox.appendChild(headerWrap);
       const tableMine = document.createElement('div');

@@ -197,6 +197,7 @@ export class TournamentLobbyController {
     } catch {}
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
+    console.log('[Tournament Refresh] Live statuses fetched:', Object.keys(statuses).length, 'matches', statuses);
     const updated = await this.persistFinalsIfMissing(bracket, statuses);
     if (updated) {
       const t2 = await this.deps.getTournamentById(this.tournamentId);
@@ -206,7 +207,30 @@ export class TournamentLobbyController {
     }
     const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
     const isCompleted = this.status === 'completed';
+    console.log('[Tournament Refresh] Calling view.showBracket with statuses:', statuses);
     this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver);
+  }
+
+  private async refreshBracketDataOnly() {
+    // Update bracket data without switching views (for background polling while on leaderboard)
+    const t = await this.deps.getTournamentById(this.tournamentId);
+    if (!t) return;
+    this.status = t.status || this.status;
+    // Apply any pending BYE auto-advances
+    try {
+      const bd = t.bracket_data as BracketData;
+      if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+        await this.deps.applyBracketAutoAdvances(this.tournamentId);
+      }
+    } catch {}
+    const latest = await this.deps.getTournamentById(this.tournamentId);
+    const bracket = (latest?.bracket_data || t.bracket_data) as BracketData;
+    if (!bracket) return;
+    this.bracketData = bracket;
+    // Fetch live statuses to keep data fresh
+    const statuses = await this.buildLiveStatuses(bracket);
+    // Persist any completed matches
+    await this.persistFinalsIfMissing(bracket, statuses);
   }
 
   private async showCurrentBracket() {
@@ -722,6 +746,7 @@ export class TournamentLobbyController {
         tasks.push((async () => {
           try {
             let game = await this.deps.getGameById(matchId);
+            console.log(`[buildLiveStatuses] Round ${r.round} Match ${m.matchIndex} - matchId: ${matchId}, game found:`, !!game, game?.status, 'has game_state_json:', !!game?.game_state_json);
             if (!game) {
               // Fallback: find game by players and tournament context
               const aId = m.a?.user_id || '';
@@ -863,9 +888,9 @@ export class TournamentLobbyController {
   }
 
   private startPolling() {
-    // Poll immediately, then every 15 seconds
+    // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 15000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 10000);
   }
 
   private async pollForUpdates() {
@@ -890,18 +915,52 @@ export class TournamentLobbyController {
             try { (window as any).__T_AV_RES = avatarResolver; } catch {}
           } catch {}
           const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
+          const statuses = await this.buildLiveStatuses(bracket);
+          const displayBracket = this.applyFinalsToBracket(bracket, statuses);
           this.view.showBracket(
-            bracket,
+            displayBracket,
             currentRound,
             this.currentUserId,
             resolver,
             myFocus || undefined,
-            undefined,
+            statuses,
             undefined,
             avatarResolver
           );
         }
-        return; // Bracket view shown, stop polling player list
+        return; // Bracket view shown, continue polling for live updates
+      }
+
+      // If tournament is completed, stop polling
+      if (newStatus === 'completed') {
+        this.status = newStatus;
+        if (this.pollInterval) {
+          console.log('[Tournament Poll] Tournament completed, stopping polling');
+          clearInterval(this.pollInterval);
+          this.pollInterval = null;
+        }
+        return;
+      }
+
+      // If tournament is in progress, continuously update bracket with live game data
+      if (newStatus === 'in_progress') {
+        this.status = newStatus;
+        // Check if tournament lobby view is visible (regardless of bracket/leaderboard toggle)
+        const tourneyLobby = document.getElementById('tourney-lobby');
+        if (tourneyLobby && tourneyLobby.style.display !== 'none') {
+          // Check if we're on the leaderboard view - don't switch away from it
+          const leaderboardVisible = document.querySelector('.leaderboard-container');
+          if (leaderboardVisible && leaderboardVisible.parentElement?.style.display !== 'none') {
+            // Update bracket data in background without changing view
+            console.log('[Tournament Poll] Updating data in background (leaderboard visible)...');
+            await this.refreshBracketDataOnly();
+          } else {
+            // We're on bracket view, safe to refresh and re-render
+            console.log('[Tournament Poll] Refreshing bracket with live data...');
+            await this.refresh();
+          }
+        }
+        return;
       }
 
       // If still in registration, update player list
