@@ -209,6 +209,8 @@ export class SupabaseRepoAdapter implements RepoAsync {
       points: g.points,
       skeeches: g.skeeches,
       status: g.status,
+      // Ensure initial game_state_json is established at creation
+      game_state_json: (anyGame as any).game_state_json ?? undefined,
     };
     // Include tournament fields when available
     if (anyGame.tournament_id) payload.tournament_id = anyGame.tournament_id;

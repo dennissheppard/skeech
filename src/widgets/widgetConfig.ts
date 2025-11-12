@@ -4,6 +4,8 @@ import { SpecialMessageWidget } from "./SpecialMessageWidget";
 import { UserStatsWidget } from "./UserStatsWidget";
 import { SpeedGunWidget } from "./SpeedGunWidget";
 import { TestControlsWidget } from "./TestControlsWidget";
+import { ScoreByRoundWidget } from "./ScoreByRoundWidget";
+import { TurnScore } from "../index";
 
 /**
  * Represents the current state of the game, passed to widget predicates.
@@ -14,7 +16,13 @@ export interface WidgetGameState {
     turnHits: number[]; // Points scored in the current turn
     scores: number[];
     currentPlayerId: string;
+    currentPlayer?: number; // Current player index (0 or 1)
     testMode?: boolean; // Add test mode flag
+    turnScoreHistory?: TurnScore[]; // Score history for score-by-round widget
+    player1Name?: string;
+    player2Name?: string;
+    phase?: 'normal' | 'over' | 'retribution' | 'sudden_death';
+    bustHistory?: Array<{ player: 0 | 1; round: number }>;
     // Add other relevant game state properties here
 }
 
@@ -103,6 +111,21 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
             };
         },
     },
+    scoreByRound: {
+        component: ScoreByRoundWidget,
+        title: "",
+    fetchData: async (gameState) => {
+        return {
+            turnScoreHistory: gameState?.turnScoreHistory || [],
+            player1Name: gameState?.player1Name || 'P1',
+            player2Name: gameState?.player2Name || 'P2',
+            currentScores: (gameState?.scores as [number, number]) || [0, 0],
+            phase: gameState?.phase || 'normal',
+            currentRound: gameState?.round || 1,
+            bustHistory: gameState?.bustHistory || [],
+        };
+    },
+    },
 };
 
 
@@ -111,19 +134,26 @@ export const WIDGET_REGISTRY: { [id: string]: Omit<WidgetConfig, 'id'> } = {
 
 export const sidePanelConfig = {
     leftPanel: {
+        timedWidgets: ['scoreByRound'],
+        timedDuration: 9999999, // Show each widget for 8 seconds
+        defaultWidget: 'scoreByRound',
+        triggeredWidgets: [],
+        // Show score widget in normal gameplay, speed gun in test mode
+        panelPredicate: (gameState) => {
+            // Show in test mode OR when round >= 1 (game is active)
+            return gameState.testMode === true;// || gameState.round >= 1;
+        },
+    } as PanelConfig,
+    rightPanel: {
         timedWidgets: ['speedGun'],
         timedDuration: 99999999,
         defaultWidget: 'speedGun',
         triggeredWidgets: [],
         // Only show this panel in test mode
-        panelPredicate: (gameState) => gameState.testMode === true,
-    } as PanelConfig,
-    rightPanel: {
-        timedWidgets: ['testControls'],
-        timedDuration: 99999999,
-        defaultWidget: 'testControls',
-        triggeredWidgets: [],
-        // Only show this panel in test mode
-        panelPredicate: (gameState) => gameState.testMode === true,
+        // panelPredicate: (gameState) => gameState.testMode === true,
+        panelPredicate: (gameState) => {
+            // Show in test mode OR when round >= 1 (game is active)
+            return gameState.testMode === true;// || gameState.round >= 1;
+        },
     } as PanelConfig,
 };

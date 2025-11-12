@@ -14,6 +14,7 @@ import './widgets/Widgets.css';
 import { avatarDataUriForName } from './avatar';
 import { WidgetManager } from './widgets/WidgetManager';
 import { sidePanelConfig } from './widgets/widgetConfig';
+import { TurnScore, deriveTurnScoreHistory } from './index';
 export type BallView = { pos:{x:number;y:number}; r:number };
 // Cap devicePixelRatio to reduce overdraw on high-DPI 4K displays (Chrome on Windows)
 const MAX_DPR = 1.5;
@@ -1282,7 +1283,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.rightWidgetManager?.updateSpeed(speed);
   }
 
-  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1?: IUser | null, p2?: IUser | null, playerCount?: number) {
+  updateHUD(currentPlayer: number, scores: number[], turnHits: number[], isSkeechPossible: boolean, isSkeechSuccess: boolean, wildcardHit: number | null, p1?: IUser | null, p2?: IUser | null, playerCount?: number, phase?: 'normal' | 'over' | 'retribution' | 'sudden_death', bustHistory?: Array<{ player: 0 | 1; round: number }>) {
     // Update board lighting based on skeech status
     this.updateBoardLighting(isSkeechPossible, turnHits, wildcardHit);
 
@@ -1312,17 +1313,41 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         rightCard.classList.toggle('active-turn', currentPlayer === 1);
     }
 
-    
+
 
     // --- Update Widgets ---
     if (this.currentUser) {
+        // Derive turn score history from roll history
+        const p1Rolls = p1?.current_game_rolls || [];
+        const p2Rolls = p2?.current_game_rolls || [];
+
+        // Debug logging for roll data
+        if (p1Rolls.length > 0 || p2Rolls.length > 0) {
+          console.log('[Renderer.updateHUD] Roll data for widget:', {
+            currentUser: this.currentUser.userName,
+            p1Name: p1?.userName,
+            p1Rolls,
+            p2Name: p2?.userName,
+            p2Rolls,
+            currentPlayer
+          });
+        }
+
+        const turnScoreHistory = deriveTurnScoreHistory(p1Rolls, p2Rolls);
+
         const widgetGameState = {
             round: this.round,
             roll: 3 - this.ballsLeft, // Assuming 3 balls per turn
             turnHits: turnHits,
             scores: scores,
             currentPlayerId: this.currentUser.id,
+            currentPlayer: currentPlayer,
             testMode: (this as any).testMode || false, // Pass test mode flag to widgets
+            turnScoreHistory: turnScoreHistory,
+            player1Name: p1?.userName || 'Player 1',
+            player2Name: p2?.userName || 'Player 2',
+            phase: phase || 'normal',
+            bustHistory: bustHistory || [],
         };
         this.leftWidgetManager?.updateState(widgetGameState);
         this.rightWidgetManager?.updateState(widgetGameState);

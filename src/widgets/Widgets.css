@@ -2,7 +2,7 @@
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid #333;
     border-radius: 8px;
-    padding: 12px;
+    padding: 1px;
     margin-top: 8px;
     opacity: 0;
     transition: opacity 0.5s ease-in-out;
@@ -67,3 +67,110 @@
 .segment-5 { bottom: 4px; left: 0; width: 4px; height: 16px; } /* Bottom-left */
 .segment-6 { top: 4px; left: 0; width: 4px; height: 16px; } /* Top-left */
 .segment-7 { top: 50%; left: 4px; width: 16px; height: 4px; transform: translateY(-50%); } /* Middle */
+
+/* Score By Round Widget */
+.score-by-round-widget {
+    font-size: 11px;
+    max-height: 300px;
+    overflow-y: clip;
+    overflow-x: scroll;
+    scrollbar-width: none;
+}
+
+.score-by-round-widget .no-data {
+    text-align: center;
+    color: #888;
+    padding: 20px;
+}
+
+.score-by-round-widget .score-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'Courier New', monospace;
+}
+
+.score-by-round-widget .score-table th {
+    padding: 4px 4px;
+    text-align: center;
+    font-weight: bold;
+    color: #ccc;
+    border-bottom: 1px solid #444;
+    font-size: 10px;
+    text-transform: uppercase;
+}
+
+.score-by-round-widget .score-table td {
+    padding: 3px 1px;
+    text-align: center;
+    border-bottom: 1px solid #2a2a2a;
+}
+
+.score-by-round-widget .round-label {
+    text-align: left;
+    font-weight: bold;
+    color: #aaa;
+    font-size: 10px;
+}
+
+.score-by-round-widget .score-cell {
+    font-weight: normal;
+    color: #fff;
+}
+
+.score-by-round-widget .totals-row {
+    border-top: 2px solid #555;
+    font-weight: bold;
+}
+
+.score-by-round-widget .totals-row .round-label {
+    color: #fff;
+}
+
+.score-by-round-widget .totals-row .score-cell.total {
+    font-weight: bold;
+    color: #ffcc00;
+}
+
+.score-by-round-widget .crossed-out {
+    text-decoration: line-through;
+    opacity: 0.5;
+    margin-right: 4px;
+}
+
+.score-by-round-widget tr.in-progress {
+    background-color: rgba(255, 204, 0, 0.15);
+}
+
+.score-by-round-widget tr.in-progress .round-label,
+.score-by-round-widget tr.in-progress .score-cell {
+    color: #ffcc00;
+    font-weight: bold;
+}
+
+.score-by-round-widget .score-cell.bust {
+    position: relative;
+    color: red;
+}
+
+.score-by-round-widget .bust-indicator {
+    font-size: 0.7em;
+    color: #ff6b35;
+}
+
+.score-by-round-widget .bust-total {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.1;
+}
+
+.score-by-round-widget .bust-total .crossed-out {
+    text-decoration: line-through;
+    color: #ff6b35;
+    font-weight: 700;
+}
+
+.score-by-round-widget .bust-total .bust-to {
+    font-weight: 700;
+    color: #ffd166;
+}

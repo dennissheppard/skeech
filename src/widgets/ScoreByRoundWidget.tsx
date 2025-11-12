@@ -14,7 +14,6 @@ interface ScoreByRoundData {
   phase: 'normal' | 'over' | 'retribution' | 'sudden_death';
   currentRound: number;
   bustHistory?: BustEntry[];
-  phaseHistory?: Array<{ phase: 'retribution' | 'sudden_death'; round: number; suddenDeathRound?: number }>;
 }
 
 /**
@@ -31,7 +30,7 @@ export function ScoreByRoundWidget(data?: ScoreByRoundData): HTMLElement {
     return content;
   }
 
-  const { turnScoreHistory, player1Name, player2Name, currentScores, phase, currentRound, bustHistory = [], phaseHistory = [] } = data;
+  const { turnScoreHistory, player1Name, player2Name, currentScores, phase, currentRound, bustHistory = [] } = data;
 
   // Build round-by-round data structure
   // Each round has both player 0 and player 1's scores
@@ -54,8 +53,7 @@ export function ScoreByRoundWidget(data?: ScoreByRoundData): HTMLElement {
   });
 
   // Add completed turns from history
-  const normalTurns = turnScoreHistory.filter(turn => turn.suddenDeathRound === undefined);
-  normalTurns.forEach(turn => {
+  turnScoreHistory.forEach(turn => {
     const key = turn.suddenDeathRound !== undefined
       ? `SD${turn.suddenDeathRound}`
       : `R${turn.round}`;
@@ -152,55 +150,6 @@ export function ScoreByRoundWidget(data?: ScoreByRoundData): HTMLElement {
         <td class="round-label">${label}</td>
         <td class="${p0CellClass}">${p0Score}${p0Indicator}</td>
         <td class="${p1CellClass}">${p1Score}${p1Indicator}</td>
-      </tr>
-    `;
-  });
-
-  interface PhaseRow {
-    key: string;
-    label: string;
-    player0Score: number | string;
-    player1Score: number | string;
-    isPhase?: boolean;
-  }
-
-  const specialPhaseRows: PhaseRow[] = [];
-  const retributionEntry = phaseHistory.find(entry => entry.phase === 'retribution');
-  if (retributionEntry) {
-    specialPhaseRows.push({
-      key: 'Retr',
-      label: 'Retr',
-      player0Score: '-',
-      player1Score: '-',
-      isPhase: true
-    });
-  }
-  const sdEntries = phaseHistory
-    .filter(entry => entry.phase === 'sudden_death')
-    .sort((a, b) => (a.suddenDeathRound ?? 0) - (b.suddenDeathRound ?? 0));
-  sdEntries.forEach(entry => {
-    const playerTotals: Record<0 | 1, number> = { 0: 0, 1: 0 };
-    turnScoreHistory
-      .filter(t => t.suddenDeathRound === entry.suddenDeathRound)
-      .forEach(t => {
-        playerTotals[t.player] += t.points;
-      });
-    const label = `SD${entry.suddenDeathRound ?? 1}`;
-    specialPhaseRows.push({
-      key: label,
-      label,
-      player0Score: playerTotals[0],
-      player1Score: playerTotals[1],
-      isPhase: true
-    });
-  });
-
-  specialPhaseRows.forEach(row => {
-    tableHTML += `
-      <tr class="phase-row">
-        <td class="round-label">${row.label}</td>
-        <td class="score-cell phase">${row.player0Score}</td>
-        <td class="score-cell phase">${row.player1Score}</td>
       </tr>
     `;
   });

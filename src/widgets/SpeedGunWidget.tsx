@@ -49,11 +49,6 @@ export function SpeedGunWidget(): HTMLElement {
     const widget = document.createElement('div');
     widget.className = 'widget-content speed-gun-widget';
 
-    const title = document.createElement('div');
-    title.className = 'widget-title';
-    title.textContent = 'Ball Speed';
-    widget.appendChild(title);
-
     const display = document.createElement('div');
     display.className = 'speed-display';
     widget.appendChild(display);

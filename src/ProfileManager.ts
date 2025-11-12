@@ -36,19 +36,32 @@ export class ProfileManager {
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
     const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
+    const profileImageLabel = this.profileRoot.querySelector('label[for="profileImageInput"]') as HTMLElement;
+    const uploadStatus = this.profileRoot.querySelector('#uploadStatus') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
     const logoutSection = this.profileRoot.querySelector('#logoutSection') as HTMLElement;
+    const saveBackgroundColorBtn = this.profileRoot.querySelector('#saveBackgroundColor') as HTMLElement;
+    const saveBallColorBtn = this.profileRoot.querySelector('#saveBallColor') as HTMLElement;
+    const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
+    const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
 
     if (usernameSection) usernameSection.style.display = 'block';
     if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
     if (profileImageSection) profileImageSection.style.display = 'block';
+    if (profileImageLabel) profileImageLabel.style.display = 'inline-block';
+    if (uploadStatus) uploadStatus.style.display = 'block';
     if (prefsSection) prefsSection.style.display = 'block';
     if (logoutSection) logoutSection.style.display = 'block';
+    if (saveBackgroundColorBtn) saveBackgroundColorBtn.style.display = 'inline-block';
+    if (saveBallColorBtn) saveBallColorBtn.style.display = 'inline-block';
+    if (bgColorPicker) bgColorPicker.disabled = false;
+    if (ballColorPicker) ballColorPicker.disabled = false;
 
-    const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
-    if (profileHeader) {
-      profileHeader.textContent = 'Your Profile';
-    }
+    // Restore labels to include "Change" since we can edit
+    const bgColorLabel = this.profileRoot.querySelector('label[for="backgroundColorPicker"]') as HTMLElement;
+    const ballColorLabel = this.profileRoot.querySelector('label[for="ballColorPicker"]') as HTMLElement;
+    if (bgColorLabel) bgColorLabel.textContent = 'Change background color:';
+    if (ballColorLabel) ballColorLabel.textContent = 'Change ball color:';
 
     const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
     if (profileImagePreview && this.currentUser) {
@@ -63,11 +76,6 @@ export class ProfileManager {
     this.ensureProfileModalExists();
     this.profileRoot.style.display = 'block';
 
-    const profileHeader = this.profileRoot.querySelector('.skeech-profile-title');
-    if (profileHeader) {
-      profileHeader.textContent = `${userName}'s Profile`;
-    }
-
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
     const profileImageSection = this.profileRoot.querySelector('#profileImageSection') as HTMLElement;
@@ -75,8 +83,13 @@ export class ProfileManager {
     const uploadStatus = this.profileRoot.querySelector('#uploadStatus') as HTMLElement;
     const prefsSection = this.profileRoot.querySelector('.skeech-profile-prefs') as HTMLElement;
     const logoutSection = this.profileRoot.querySelector('#logoutSection') as HTMLElement;
+    const saveBackgroundColorBtn = this.profileRoot.querySelector('#saveBackgroundColor') as HTMLElement;
+    const saveBallColorBtn = this.profileRoot.querySelector('#saveBallColor') as HTMLElement;
+    const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
+    const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
 
     if (this.currentUser && userId === this.currentUser.id) {
+      // Viewing own profile - show everything
       if (usernameSection) usernameSection.style.display = 'block';
       if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
       if (profileImageSection) profileImageSection.style.display = 'block';
@@ -84,21 +97,60 @@ export class ProfileManager {
       if (uploadStatus) uploadStatus.style.display = 'block';
       if (prefsSection) prefsSection.style.display = 'block';
       if (logoutSection) logoutSection.style.display = 'block';
+      if (saveBackgroundColorBtn) saveBackgroundColorBtn.style.display = 'inline-block';
+      if (saveBallColorBtn) saveBallColorBtn.style.display = 'inline-block';
+      if (bgColorPicker) bgColorPicker.disabled = false;
+      if (ballColorPicker) ballColorPicker.disabled = false;
+
+      // Restore labels to include "Change" since we can edit
+      const bgColorLabel = this.profileRoot.querySelector('label[for="backgroundColorPicker"]') as HTMLElement;
+      const ballColorLabel = this.profileRoot.querySelector('label[for="ballColorPicker"]') as HTMLElement;
+      if (bgColorLabel) bgColorLabel.textContent = 'Change background color:';
+      if (ballColorLabel) ballColorLabel.textContent = 'Change ball color:';
+
       await this.loadUserPreferences();
     } else {
-      if (usernameSection) usernameSection.style.display = 'none';
+      // Viewing another player's profile - show all info but hide edit buttons
+      const userData = await this.handlers.getUserData?.(userId);
+
+      // Show username section but hide edit button
+      if (usernameSection) usernameSection.style.display = 'block';
       if (editUsernameBtn) editUsernameBtn.style.display = 'none';
+
+      // Update username display with the other user's name
+      const currentUsernameSpan = this.profileRoot.querySelector('#currentUsername') as HTMLElement;
+      if (currentUsernameSpan) {
+        currentUsernameSpan.textContent = userName;
+      }
+
+      // Show profile image section but hide upload controls
       if (profileImageSection) profileImageSection.style.display = 'block';
       if (profileImageLabel) profileImageLabel.style.display = 'none';
       if (uploadStatus) uploadStatus.style.display = 'none';
-      if (prefsSection) prefsSection.style.display = 'none';
-      if (logoutSection) logoutSection.style.display = 'none';
 
-      const userData = await this.handlers.getUserData?.(userId);
       const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
       if (profileImagePreview && userData) {
         profileImagePreview.src = userData.profile_image_url || avatarDataUriForName(userData.userName);
       }
+
+      // Show preferences section but disable color pickers and hide save buttons
+      if (prefsSection) prefsSection.style.display = 'block';
+      if (saveBackgroundColorBtn) saveBackgroundColorBtn.style.display = 'none';
+      if (saveBallColorBtn) saveBallColorBtn.style.display = 'none';
+      if (bgColorPicker) bgColorPicker.disabled = true;
+      if (ballColorPicker) ballColorPicker.disabled = true;
+
+      // Update labels to remove "Change" since we're viewing only
+      const bgColorLabel = this.profileRoot.querySelector('label[for="backgroundColorPicker"]') as HTMLElement;
+      const ballColorLabel = this.profileRoot.querySelector('label[for="ballColorPicker"]') as HTMLElement;
+      if (bgColorLabel) bgColorLabel.textContent = 'Background color:';
+      if (ballColorLabel) ballColorLabel.textContent = 'Ball color:';
+
+      // Load and display the other user's color preferences
+      await this.loadOtherUserPreferences(userId);
+
+      // Hide logout section
+      if (logoutSection) logoutSection.style.display = 'none';
     }
 
     await this.updateUserProfileStats(userId, userName);
@@ -198,7 +250,7 @@ export class ProfileManager {
     const editDiv = this.profileRoot.querySelector('#usernameEdit') as HTMLElement;
     const usernameInput = this.profileRoot.querySelector('#usernameInput') as HTMLInputElement;
     if (displayDiv) displayDiv.style.display = 'none';
-    if (editDiv) editDiv.style.display = 'block';
+    if (editDiv) editDiv.style.display = 'flex';
     if (usernameInput && this.currentUser) {
       usernameInput.value = this.currentUser.userName;
       usernameInput.focus();
@@ -367,14 +419,33 @@ export class ProfileManager {
       const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
       const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
 
-      if (prefs && bgColorPicker) {
-        bgColorPicker.value = prefs.board_background_color || '#2a4a2a';
+      if (bgColorPicker) {
+        bgColorPicker.value = (prefs && prefs.board_background_color) ? prefs.board_background_color : '#2a4a2a';
       }
-      if (prefs && ballColorPicker) {
-        ballColorPicker.value = prefs.ball_color || '#ff6b35';
+      if (ballColorPicker) {
+        ballColorPicker.value = (prefs && prefs.ball_color) ? prefs.ball_color : '#ff6b35';
       }
     } catch (error) {
       console.error('Failed to load user preferences:', error);
+    }
+  }
+
+  private async loadOtherUserPreferences(userId: string) {
+    if (!this.handlers.getUserPreferences) return;
+
+    try {
+      const prefs = await this.handlers.getUserPreferences(userId);
+      const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
+      const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
+
+      if (bgColorPicker) {
+        bgColorPicker.value = (prefs && prefs.board_background_color) ? prefs.board_background_color : '#2a4a2a';
+      }
+      if (ballColorPicker) {
+        ballColorPicker.value = (prefs && prefs.ball_color) ? prefs.ball_color : '#ff6b35';
+      }
+    } catch (error) {
+      console.error('Failed to load other user preferences:', error);
     }
   }
 

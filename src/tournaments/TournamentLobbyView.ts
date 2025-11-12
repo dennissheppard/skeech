@@ -536,7 +536,7 @@ export class TournamentLobbyView {
     const seed = p.seed ?? '';
     const avatarUrl = p.profileImageUrl || avatarDataUriForName(p.userName);
     const img = `<img class="tourney-avatar" src="${avatarUrl}" alt="${p.userName}" />`;
-    const host = p.isHost ? `<span class="tourney-host-badge" title="Host">?</span>` : '';
+    const host = p.isHost ? `<span class="tourney-host-badge" title="Host">*</span>` : '';
     return `
       <div class="tourney-player-row">
         <div class="tourney-seed">${host}${seed}</div>

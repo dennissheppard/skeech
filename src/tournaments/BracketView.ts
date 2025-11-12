@@ -57,6 +57,12 @@ export class BracketView {
   public render(data: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, statuses?: Record<string, MatchLiveStatus | undefined>, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
     if (!this.inner) return;
     const nameOf: NameResolver = resolveName || ((id) => (!id ? '—' : id));
+    const inlineAvatarResolver = resolveAvatar ?? ((window as any).__T_AV_RES as ((id?: string | null) => string | undefined) | undefined);
+    const avatarSrcFor = (userId: string | null | undefined, fallbackName: string) => {
+      const resolved = inlineAvatarResolver?.(userId);
+      const safeName = fallbackName || 'player';
+      return resolved || avatarDataUriForName(safeName);
+    };
     this.inner.innerHTML = '';
 
     // Layout constants
@@ -136,9 +142,9 @@ export class BracketView {
         const rowA = document.createElement('div');
         rowA.className = 'tourney-match-row';
         {
-          if (aName !== '—') { // ""
+        if (aName !== '—') { // ""
             const img = document.createElement('img');
-            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(m.a?.user_id)) || avatarDataUriForName(aName));
+            img.src = avatarSrcFor(m.a?.user_id, aName);
             img.alt = aName;
             img.className = 'tourney-match-avatar';
             rowA.appendChild(img);
@@ -151,9 +157,9 @@ export class BracketView {
         const rowB = document.createElement('div');
         rowB.className = 'tourney-match-row';
         {
-          if (bName !== '—') {
+        if (bName !== '—') {
             const img = document.createElement('img');
-            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(m.b?.user_id)) || avatarDataUriForName(bName));
+            img.src = avatarSrcFor(m.b?.user_id, bName);
             img.alt = bName;
             img.className = 'tourney-match-avatar';
             rowB.appendChild(img);
@@ -200,7 +206,7 @@ export class BracketView {
             const nameEl = document.createElement('span');
             nameEl.className = 'tourney-match-player-name';
             const img = document.createElement('img');
-            img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
+            img.src = avatarSrcFor(name === aName ? m.a?.user_id : m.b?.user_id, name);
             img.alt = name;
             img.className = 'tourney-match-avatar';
             nameEl.appendChild(img);
@@ -252,7 +258,7 @@ export class BracketView {
             nameEl.className = 'tourney-match-player-name';
             {
               const img = document.createElement('img');
-              img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
+              img.src = avatarSrcFor(name === aName ? m.a?.user_id : m.b?.user_id, name);
               img.alt = name;
               img.className = 'tourney-match-avatar';
               nameEl.appendChild(img);
@@ -306,7 +312,7 @@ export class BracketView {
                 nameEl.className = 'tourney-match-player-name';
                 {
                   const img = document.createElement('img');
-                  img.src = (((window as any).__T_AV_RES && (window as any).__T_AV_RES(name === aName ? m.a?.user_id : m.b?.user_id)) || avatarDataUriForName(name));
+                  img.src = avatarSrcFor(name === aName ? m.a?.user_id : m.b?.user_id, name);
                   img.alt = name;
                   img.className = 'tourney-match-avatar';
                   nameEl.appendChild(img);

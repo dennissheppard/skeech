@@ -331,7 +331,7 @@ export class LobbyManager {
           this.handlers.onStateSync?.(m);
         } else if (m.kind === 'path_chunk') {
           try {
-            console.log(`${logPrefix} recv path_chunk: round=${(m as any).round} ballIndex=${(m as any).ballIndex} snapshots=${(m as any).snapshots?.length ?? 0} complete=${(m as any).isComplete}`);
+            // console.log(`${logPrefix} recv path_chunk: round=${(m as any).round} ballIndex=${(m as any).ballIndex} snapshots=${(m as any).snapshots?.length ?? 0} complete=${(m as any).isComplete}`);
           } catch {}
           this.handlers.onPathChunk?.(m);
         } else if (m.kind === 'board_message') {

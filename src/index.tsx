@@ -557,7 +557,7 @@ class Skeech {
     this.lobbyController.enterLobby(this.currentUser);
     localStorage.setItem('lastSeenTime', new Date().toISOString());
     this.renderer.updatePlayerCards(this.currentUser);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
 
     // Expose app instance globally for widgets
     (window as any).skeechApp = this;    
@@ -748,7 +748,7 @@ class Skeech {
     const tournamentLobbyOpen = !!(this as any).tournamentLobby;
     this.renderer.setTournamentMode(!!this.currentTournamentContext || tournamentLobbyOpen);
     this.renderer.updatePlayerCards(this.player1, this.player2);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const initialPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const initialPlayerId = this.currentPlayer === 0 ? this.player1?.id : this.player2?.id;
     const isInitialPlayerCurrentUser = initialPlayerId === this.currentUser.id;
@@ -903,7 +903,7 @@ class Skeech {
     const isPlayer1 = gameToLoad.p1_user_id === this.currentUser.id;
     this.isHost = !isPlayer1;  // If you're player1, you're the guest (NOT host)
     this.renderer.updatePlayerCards(this.player1, this.player2);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const loadedGamePlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const loadedGamePlayerId = this.currentPlayer === 0 ? this.player1?.id : this.player2?.id;
     const isLoadedGamePlayerCurrentUser = loadedGamePlayerId === this.currentUser.id;
@@ -1160,7 +1160,7 @@ class Skeech {
         if (sec !== this.lastRemainSec) {
           this.lastRemainSec = sec;
           if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
           }
         }
         if (remain <= 0) {           
@@ -1178,7 +1178,7 @@ class Skeech {
       this.onScore(pts);
     } else {
       this.trackRoll(pts); // Track ditch (0 pts) for PPR calculation
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       this.turnHasFailed = true;
     }
     this.ball.rolling = false;
@@ -1423,7 +1423,7 @@ class Skeech {
     }
     this.turnHits.push(pts);
     const displayScores = this.getDisplayScores();
-    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
     let playerToUpdate: IUser | null = null;
     if (this.isMultiplayer) {
@@ -1468,7 +1468,7 @@ class Skeech {
 
         // Update HUD to show the correct skeech score (21) instead of the sum of individual balls
         const displayScores = this.getDisplayScores();
-        this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+        this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
         this.handleReached21('skeech');
         return;
@@ -1519,7 +1519,7 @@ class Skeech {
       this.handleReached21('traditional');
     }
 
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
     // NOTE: Don't send path batch here - nextBall() will be called after this and will send it
   }
@@ -1560,7 +1560,7 @@ class Skeech {
       this.physics.jitterTilt();
     }
     this.resetBall();
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     this.renderer.showRetributionOverlay();
     this.renderer.showRetributionOnBoard(retributionPlayerName ?? '', 2000);    
     this.renderer.startPinballLightShow();
@@ -1677,7 +1677,7 @@ class Skeech {
       this.physics.jitterTilt();
     }
     this.resetBall();
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const activePlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
     this.renderer.showSuddenDeathOnBoard(this.suddenDeathRound, activePlayerName ?? '', 4000);    
     this.renderer.startPinballLightShow();
@@ -1715,7 +1715,7 @@ class Skeech {
         this.physics.jitterTilt();
       }
       this.resetBall();
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       
       const suddenDeathPlayerName = this.player2?.userName || 'Player 2';
       const isSuddenDeathPlayerCurrentUser = this.isMyTurn; // isMyTurn already calculated correctly above
@@ -1885,7 +1885,7 @@ class Skeech {
       this.isSkeechPossible = false;
       this.trackRoll(0); // Track ditch/stop as 0 points for PPR
       // Update HUD immediately so widgets reflect the ditch/timeout
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       // Emit roll_completed for ditch/stop so awards (e.g., slowest/fastest, streaks) can track
       this.eventBus.emit('roll_completed', { points: 0, result, speed: this.lastLaunchSpeed ?? undefined, orbits: this.physics.maxOrbitsThisRoll, popUps: this.physics.popCountThisRoll } as any);
     }
@@ -1948,7 +1948,7 @@ class Skeech {
 
           // Persist state so reloads reflect the completed retribution
           this.saveGameStateToDb();
-          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
           return;
         }
         console.log('[nextBall] 4th ball completed - setting pendingTurnTransition, waiting for opponent ReadyForNext');
@@ -2025,7 +2025,7 @@ class Skeech {
         //   this.matchControls.sendRollResult(this.myRollResult);
         // }
 
-        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
         // Send final path batch with updated game state (before early return)
         if (this.needsFinalBatchSend) {
@@ -2079,7 +2079,7 @@ class Skeech {
     }
     this.saveGameStateToDb();
 
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
     // Send final path batch with updated game state (if deferred from recording stop)
     if (this.needsFinalBatchSend) {
@@ -2284,7 +2284,7 @@ class Skeech {
     
     // Initialize balls-left indicator before animating
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     // Persist latest turn owner/ballsLeft so game list reflects correct state
     this.saveGameStateToDb();
     this.resetBall();
@@ -2852,7 +2852,7 @@ class Skeech {
     this.currentPlayer = 0;
     this.isMyTurn = true;  // Human starts first (guest when currentPlayer === 0)    
     await this.renderer.loadGamePreferences(this.currentUser.id);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     (window as any).game = this;    
     this.renderer.startPinballLightShow();
     this.renderer.showMatchIntroOnBoard(this.currentUser.userName, this.aiPlayer.userName, 5000);
@@ -2873,7 +2873,7 @@ class Skeech {
         (this.renderer as any).testMode = this.testMode; // Pass to renderer for widgets
 
         // Force HUD update to refresh widget visibility immediately
-        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
 
         if (this.testMode) {
           console.log('ÃƒÂ°Ã…Â¸Ã‚Â§Ã‚Âª TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
@@ -2976,7 +2976,7 @@ class Skeech {
     this.setRollDeadline();
     this.renderer.round = 1;
     // balls-left already set prior to resetBall
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     if (this.aiPlayer) {
       this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
     } else if (this.isMultiplayer) {
@@ -3154,7 +3154,7 @@ class Skeech {
 
     // Update renderer with player info and current game state
     this.renderer.updatePlayerCards(player1, player2);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, player1, player2, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, player1, player2, this.players, this.phase, this.bustHistory);
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.renderer.round = this.round;
 
@@ -3803,7 +3803,7 @@ if (gameEnded || !this.isMyTurn) {
             }, 2000);
           }
 
-          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
         } else if (rollResult.gameState.phase === 'sudden_death' && this.phase === 'sudden_death') {
           // Full sudden death setup (mirror startSuddenDeath for passive player)
           this.ballsLeft = this.ballsPerTurn;
@@ -3814,7 +3814,7 @@ if (gameEnded || !this.isMyTurn) {
 
           const activePlayerName = this.isMyTurn ? this.currentUser.userName : this.opponent?.userName;
           this.renderer.showSuddenDeathOnBoard(this.suddenDeathRound, activePlayerName ?? '', 4000);
-          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+          this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
           if (this.isMyTurn) {
             setTimeout(() => {
@@ -4041,7 +4041,7 @@ if (gameEnded || !this.isMyTurn) {
       }
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     const displayScores = this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
-    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const hostPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const isHostPlayerCurrentUser = this.isMyTurn;
     this.renderer.setTurnIndicator(true, hostPlayerName, isHostPlayerCurrentUser);
@@ -4074,7 +4074,7 @@ if (gameEnded || !this.isMyTurn) {
       // Set rack to full count and reserve one light for ball at launch
       this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
       this.renderer.setReserveAtLaunch(true);
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       this.renderer.setTurnIndicator(true, this.currentUser.userName, true);
 
       // Update tilt direction for the new active player
@@ -4304,7 +4304,7 @@ if (gameEnded || !this.isMyTurn) {
           }, 2000);
         }
 
-        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+        this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
         this.pendingPhaseTransition = false;
       } else if (this.pendingSuddenDeathTransition) {
         this.ballsLeft = this.ballsPerTurn;
@@ -4979,7 +4979,7 @@ private autoRollTestBall() {
       this.isSkeechPossible = false;
       this.skeechSuccess = false;
       this.wildcardHit = null;
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     } else if (this.phase === 'retribution') {
       // Cancel any pending turn-transition that was scheduled at end of last ball
       // to avoid immediately ending retribution before the player rolls.
@@ -4992,7 +4992,7 @@ private autoRollTestBall() {
       this.isSkeechPossible = false;
       this.skeechSuccess = false;
       this.wildcardHit = null;
-      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory, this.phaseHistory);
+      this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     } else if (this.phase === 'sudden_death') {
       if (this.currentPlayer === 0) {
         this.handleTurnTransition();

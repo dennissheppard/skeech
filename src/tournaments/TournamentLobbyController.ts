@@ -111,7 +111,11 @@ export class TournamentLobbyController {
       const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
       const currentRound = this.estimateCurrentRound(bracket);
       const resolver = await this.buildNameResolver(bracket);
-      try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
+      let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+      try {
+        avatarResolver = await this.buildAvatarResolver(bracket);
+        try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+      } catch {}
       const statuses = await this.buildLiveStatuses(bracket);
       const updated = await this.persistFinalsIfMissing(bracket, statuses);
       if (updated) {
@@ -131,7 +135,7 @@ export class TournamentLobbyController {
         (this.view as any).setToggleLabels?.('Bracket', 'Results');
       } else {
         (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
-        this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted);
+        this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted, avatarResolver);
       }
     } else {
       // Tournament is in registration - show player list
@@ -186,7 +190,11 @@ export class TournamentLobbyController {
     if (!bracket) return;
     this.bracketData = bracket;
     const resolver = await this.buildNameResolver(bracket);
-    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
+    let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+    try {
+      avatarResolver = await this.buildAvatarResolver(bracket);
+      try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+    } catch {}
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
     const updated = await this.persistFinalsIfMissing(bracket, statuses);
@@ -197,7 +205,8 @@ export class TournamentLobbyController {
       }
     }
     const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
-    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses);
+    const isCompleted = this.status === 'completed';
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver);
   }
 
   private async showCurrentBracket() {
@@ -213,11 +222,16 @@ export class TournamentLobbyController {
     const t2 = await this.deps.getTournamentById(this.tournamentId);
     const bracket = (t2?.bracket_data || t.bracket_data) as BracketData;
     const resolver = await this.buildNameResolver(bracket);
-    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
+    let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+    try {
+      avatarResolver = await this.buildAvatarResolver(bracket);
+      try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+    } catch {}
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
     const displayBracket = this.applyFinalsToBracket(bracket, statuses);
-    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses);
+    const isCompleted = (t2?.status === 'completed') || (t?.status === 'completed');
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver);
   }
 
   private async showLeaderboard() {
@@ -507,8 +521,21 @@ export class TournamentLobbyController {
     this.bracketData = bracket;
     const currentRound = this.estimateCurrentRound(bracket);
     const resolver = await this.buildNameResolver(bracket);
-    try { (window as any).__T_AV_RES = await this.buildAvatarResolver(bracket); } catch {}
-    this.view.showBracket(bracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined);
+    let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+    try {
+      avatarResolver = await this.buildAvatarResolver(bracket);
+      try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+    } catch {}
+    this.view.showBracket(
+      bracket,
+      currentRound,
+      this.currentUserId,
+      resolver,
+      this.findMyMatchFocus(bracket, this.currentUserId) || undefined,
+      undefined,
+      undefined,
+      avatarResolver
+    );
   }
 
   private estimateCurrentRound(data: BracketData): number {
@@ -857,8 +884,22 @@ export class TournamentLobbyController {
           this.bracketData = bracket;
           const currentRound = this.estimateCurrentRound(bracket);
           const resolver = await this.buildNameResolver(bracket);
+          let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+          try {
+            avatarResolver = await this.buildAvatarResolver(bracket);
+            try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+          } catch {}
           const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
-          this.view.showBracket(bracket, currentRound, this.currentUserId, resolver, myFocus || undefined);
+          this.view.showBracket(
+            bracket,
+            currentRound,
+            this.currentUserId,
+            resolver,
+            myFocus || undefined,
+            undefined,
+            undefined,
+            avatarResolver
+          );
         }
         return; // Bracket view shown, stop polling player list
       }

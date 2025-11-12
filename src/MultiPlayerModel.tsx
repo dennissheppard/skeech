@@ -133,7 +133,7 @@ export type RollResult =
 export type GameStateSync = {
   scores: [number, number];      // both players' scores
   ballsLeft: number;             // balls remaining in current turn
-  currentPlayer: number;         // whose turn it is (0 or 1)
+  currentPlayer: 0 | 1;          // whose turn it is (0 or 1)
   round: number;                 // current round
   turnHits: number[];           // points scored this turn
   isSkeechPossible?: boolean;    // whether a skeech is possible this turn
@@ -144,8 +144,12 @@ export type GameStateSync = {
   suddenDeathRound?: number;     // sudden death round number
   lastRollPts?: number;          // points from the last roll (for tracking opponent rolls)
   lastRollResult?: 'hole' | 'ditch' | 'stop';  // result of the last roll (for passive player animations)
+  lastRollPlayer?: 0 | 1;        // which player took the last roll
   player1PPR?: number;           // player 1's current PPR (updated after each roll)
   player2PPR?: number;           // player 2's current PPR (updated after each roll)
+  completedTurnRolls?: number[]; // All rolls from the just-completed turn (for passive player history)
+  bustHistory?: Array<{ player: 0 | 1; round: number }>;
+  phaseHistory?: Array<{ phase: 'retribution' | 'sudden_death'; round: number; suddenDeathRound?: number }>;
 };
 
 export type ReadyForNext = {

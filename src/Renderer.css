@@ -221,13 +221,7 @@ button {
   object-fit: cover;
 }
 
-.profile-image-preview {
-  width: 75px;
-  height: 75px;
-  border-radius: 50%;
-  object-fit: cover;
-  margin-bottom: 10px;
-}
+.profile-image-preview { width: 140px; height: 140px; border-radius: 50%; object-fit: cover; margin-bottom: 4px; }
 
 .player-card-name {
   writing-mode: vertical-lr;
@@ -609,12 +603,45 @@ button {
 
 /* Profile Styles */
 #skeech-profile { position: fixed; inset: 0; display: none; background: var(--dark-blue, #00001C); color: #eee; padding: 20px; box-sizing: border-box; z-index: 2000; }
-.skeech-profile-wrap { height: 100%; max-width: 800px; margin: 0 auto; display: grid; grid-template-rows: auto auto 1fr; gap: 20px; }
-.skeech-profile-header { display: flex; align-items: center; justify-content: space-between; }
-.skeech-profile-title { font-weight: 700; font-size: 24px; }
+.skeech-profile-wrap { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; height: 100%; gap: 8px; }
 .skeech-profile-section { background: rgba(255,255,255,0.06); border: 1px solid #333; border-radius: 12px; padding: 16px; }
 .skeech-profile-section h3 { margin: 0 0 12px 0; font-size: 18px; font-weight: 600; color: #fff; }
 .skeech-profile-content { overflow-y: auto; }
+
+/* Feature profile photo at top of modal */
+#profileImageSection { grid-row: 2; display: flex; flex-direction: column; align-items: center; text-align: center; }
+#profileImageSection .image-pref-item { gap: 4px !important; }
+#usernameSection { grid-row: 3; display: flex; flex-direction: column; align-items: center; text-align: center; }
+
+/* Logout button bar anchored to bottom */
+#logoutSection {
+  margin-top: auto;
+  align-self: stretch;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.02);
+  border: none;
+  border-radius: 0;
+}
+#logoutSection .skeech-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  height: 60px;
+  border-radius: 0;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+/* Smaller camera icon button under the photo */
+#profileImageSection label[for="profileImageInput"] {
+  font-size: 14px !important;
+  padding: 4px 8px !important;
+  line-height: 1;
+  display: inline-block;
+  text-align: center;
+}
 
 .next-ball-btn { margin-top: auto; /* Push to bottom of flex container */ }
 .menu-btn { margin-top: auto; /* Push to bottom of flex container */ }
@@ -748,9 +775,11 @@ button {
 
 /* Profile Modal */
 .username-display { display: flex; align-items: center; gap: 12px; margin-bottom: 0; }
-.current-username { font-size: 16px; font-weight: 500; color: #fff; min-width: 120px; }
+.username-display { justify-content: center; text-align: center; }
+.current-username { font-size: 42px; font-weight: 500; color: #fff; min-width: 120px; }
 .edit-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
 .username-edit { display: none; gap: 12px; margin-bottom: 16px; }
+.username-edit { justify-content: center; }
 .username-input { flex: 1; padding: 8px; border: 1px solid #444; border-radius: 4px; background: #2a2a2a; color: #fff; font-size: 14px; }
 .save-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
 .cancel-username-btn { width: auto; padding: 6px 12px; font-size: 12px; }
@@ -930,6 +959,7 @@ button {
 
 /* Bracket view */
 .tourney-bracket-viewport { position: relative; width: 100%; height: auto; overflow: auto; scrollbar-width: none; backdrop-filter: blur(5px); border: 1px solid #333; border-radius: 12px; }
+#tourneyBracket { border: none; backdrop-filter: none;}
 .tourney-bracket-inner { position: relative; display: inline-flex; gap: 50px; padding: 16px; transform-origin: 0 0; }
 .tourney-bracket-col { display: flex; flex-direction: column; gap: 12px; min-width: 240px; margin-right: 35px; }
 .tourney-bracket-col.current-round { }
@@ -1345,3 +1375,7 @@ button {
 .place-first .tourney-podium-name { bottom: calc(120px + 12px); }
 .place-second .tourney-podium-name { bottom: calc(90px + 12px); }
 .place-third .tourney-podium-name { bottom: calc(70px + 12px); }
+/* Keep header compact; only an X button now */
+.skeech-profile-header { display: flex; align-items: center; justify-content: flex-end; padding: 0; margin: 0; }
+.skeech-profile-header .profile-close-btn { width: auto; padding: 4px 6px; }
+.skeech-profile-header .skeech-btn-icon .icon { font-size: 18px; line-height: 1; }

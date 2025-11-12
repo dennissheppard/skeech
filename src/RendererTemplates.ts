@@ -61,14 +61,21 @@ export const RendererTemplates = {
   profile: (userName: string) => `
     <div class="skeech-profile-wrap">
       <div class="skeech-profile-header">
-        <div class="skeech-profile-title">Player Profile</div>
         <button id="profileClose" class="skeech-btn profile-close-btn skeech-btn-icon">
           <div class="icon">❌</div>          
         </button>
       </div>
 
-      <div class="skeech-profile-section" id="usernameSection">
-        <h3>Username</h3>
+      <div class="" id="profileImageSection">        
+        <div class="image-pref-item" style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
+          <img id="profileImagePreview" src="" class="profile-image-preview" />
+          <label for="profileImageInput" class="skeech-btn" style="font-size: 32px; padding: 8px 16px; cursor: pointer;">📷</label>
+          <input type="file" id="profileImageInput" accept="image/*" style="display: none;">
+          <div id="uploadStatus"></div>
+        </div>
+      </div>
+
+      <div class="" id="usernameSection">        
         <div id="usernameDisplay" class="username-display">
           <span id="currentUsername" class="current-username">${userName}</span>
           <button id="editUsernameBtn" class="edit-username-btn skeech-btn-icon">
@@ -86,15 +93,7 @@ export const RendererTemplates = {
         </div>
       </div>
 
-      <div class="skeech-profile-section" id="profileImageSection">
-        <h3>Profile Image</h3>
-        <div class="image-pref-item" style="display: flex; flex-direction: column; align-items: center; gap: 12px;">
-          <img id="profileImagePreview" src="" class="profile-image-preview" />
-          <label for="profileImageInput" class="skeech-btn" style="font-size: 32px; padding: 8px 16px; cursor: pointer;">📷</label>
-          <input type="file" id="profileImageInput" accept="image/*" style="display: none;">
-          <div id="uploadStatus"></div>
-        </div>
-      </div>
+      
 
       <div class="skeech-profile-section skeech-profile-prefs">
         <h3>Preferences</h3>
@@ -122,7 +121,7 @@ export const RendererTemplates = {
         </div>
       </div>
 
-      <div class="skeech-profile-section" id="logoutSection" style="display: none;">
+      <div id="logoutSection" style="display: none;">
         <button id="profileLogout" class="skeech-btn skeech-btn-danger" style="width: 100%;">
           <div class="icon">🚪</div>
           <div class="text">Logout</div>
@@ -176,7 +175,7 @@ export const RendererTemplates = {
       </div>
       <div class="quit-confirm-actions">
         <button id="confirmQuit" class="skeech-btn-icon">
-          <div class="icon">✅</div>          
+          <div class="icon">🏳️</div>          
         </button>
         <button id="cancelQuit" class="skeech-btn-icon">
           <div class="icon">❌</div>          

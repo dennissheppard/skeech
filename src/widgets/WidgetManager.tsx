@@ -6,11 +6,13 @@ export class WidgetManager {
     private panelConfig: PanelConfig;
     private rootElement: HTMLElement;
     private widgetContainer: WidgetContainer;
-    
+
     private timedWidgetIndex = 0;
     private timedIntervalId?: number;
     private activeTriggerTimeoutId?: number;
     private isPanelVisible = true; // Track panel visibility state
+    private currentWidgetId: string | null = null; // Track current widget
+    private readonly liveUpdateWidgets = ['scoreByRound']; // Widgets that need real-time updates
 
     constructor(panelConfig: PanelConfig, rootElement: HTMLElement) {
         this.panelConfig = panelConfig;
@@ -21,7 +23,7 @@ export class WidgetManager {
 
         // Check initial visibility
         this.updatePanelVisibility({ testMode: false } as WidgetGameState);
-        
+
         this.showDefaultWidget();
         this.startTimerRotation();
     }
@@ -29,9 +31,20 @@ export class WidgetManager {
     private async showWidget(widgetId: string, gameState?: WidgetGameState) {
         const widgetConfig = WIDGET_REGISTRY[widgetId];
         if (widgetConfig) {
+            this.currentWidgetId = widgetId;
             await this.widgetContainer.hide();
             await this.widgetContainer.setWidget({ id: widgetId, ...widgetConfig }, gameState);
             this.widgetContainer.show();
+        }
+    }
+
+    private async refreshCurrentWidget(gameState: WidgetGameState) {
+        // Refresh current widget without hiding/showing (for live updates)
+        if (this.currentWidgetId) {
+            const widgetConfig = WIDGET_REGISTRY[this.currentWidgetId];
+            if (widgetConfig) {
+                await this.widgetContainer.setWidget({ id: this.currentWidgetId, ...widgetConfig }, gameState);
+            }
         }
     }
 
@@ -84,9 +97,14 @@ export class WidgetManager {
     public updateState(gameState: WidgetGameState) {
         // Update panel visibility first
         this.updatePanelVisibility(gameState);
-        
+
         if (!this.isPanelVisible) return;
-        
+
+        // Refresh current widget if it needs live updates
+        if (this.currentWidgetId && this.liveUpdateWidgets.includes(this.currentWidgetId)) {
+            this.refreshCurrentWidget(gameState);
+        }
+
         if (!this.panelConfig.triggeredWidgets) return;
 
         const sortedTriggers = [...this.panelConfig.triggeredWidgets].sort((a, b) => b.priority - a.priority);
