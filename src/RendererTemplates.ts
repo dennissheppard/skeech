@@ -121,6 +121,13 @@ export const RendererTemplates = {
         </div>
       </div>
 
+      <div id="profileAchievements" class="skeech-profile-section" style="display: none;">
+        <h3 class="achievements-title">🏆 Achievements</h3>
+        <div id="achievementsGrid" class="achievements-grid">
+          <!-- Achievements will be populated here -->
+        </div>
+      </div>
+
       <div id="logoutSection" style="display: none;">
         <button id="profileLogout" class="skeech-btn skeech-btn-danger" style="width: 100%;">
           <div class="icon">🚪</div>

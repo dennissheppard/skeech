@@ -278,17 +278,18 @@ export class TournamentLobbyController {
     if (this.showAwardsEarly && (!t?.status || t.status !== 'completed')) {
       try {
         const awards: Array<{ label: string; winner?: string; value?: string }> = [];
-        const pickMax = (key: string, fmt?: (v:any)=>string) => {
+        const pickMax = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
           let bestId: string | null = null; let bestVal: number | undefined = undefined;
           for (const p of players as any[]) {
             const v = Number(p?.stats?.[key] ?? 0);
             if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
           }
-          if (bestId !== null && bestVal !== undefined) {
-            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          if (bestId !== null && bestVal !== undefined && bestVal > 0) {
+            const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+            awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
           }
         };
-        const pickMinPos = (key: string, fmt?: (v:any)=>string) => {
+        const pickMinPos = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
           let bestId: string | null = null; let bestVal: number | undefined = undefined;
           for (const p of players as any[]) {
             const raw = p?.stats?.[key];
@@ -297,7 +298,8 @@ export class TournamentLobbyController {
             if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
           }
           if (bestId !== null && bestVal !== undefined) {
-            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+            const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+            awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
           }
         };
         const pickPPR = () => {
@@ -307,12 +309,12 @@ export class TournamentLobbyController {
             awards.push({ label: 'Efficiency (PPR)', winner: best.userName, value: best.ppr.toFixed(2) });
           }
         };
-        pickMax('skeechCount');
+        pickMax('skeechCount', undefined, 'Most Skrollrs');
         pickMax('busts');
         pickMax('highestTurnScore');
         pickMax('longestNoDitchStreak');
-        pickMax('popUps');
-        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`);
+        pickMax('popUps', undefined, 'Most Pop Ups');
+        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`, 'Longest Orbit');
         pickMax('fastestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
         pickMinPos('slowestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
         pickPPR();
@@ -408,17 +410,18 @@ export class TournamentLobbyController {
         }
         // Compute awards from tournament_players.stats (best-effort)
         const awards: Array<{ label: string; winner?: string; value?: string }> = [];
-        const pickMax = (key: string, fmt?: (v:any)=>string) => {
+        const pickMax = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
           let bestId: string | null = null; let bestVal: number | undefined = undefined;
           for (const p of players as any[]) {
             const v = Number(p?.stats?.[key] ?? 0);
             if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
           }
-          if (bestId !== null && bestVal !== undefined) {
-            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+          if (bestId !== null && bestVal !== undefined && bestVal > 0) {
+            const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+            awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
           }
         };
-        const pickMinPos = (key: string, fmt?: (v:any)=>string) => {
+        const pickMinPos = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
           let bestId: string | null = null; let bestVal: number | undefined = undefined;
           for (const p of players as any[]) {
             const raw = p?.stats?.[key];
@@ -427,7 +430,8 @@ export class TournamentLobbyController {
             if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
           }
           if (bestId !== null && bestVal !== undefined) {
-            awards.push({ label: key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase()), winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+            const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+            awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
           }
         };
         // Derived PPR: totalPoints/totalRolls with threshold
@@ -438,12 +442,12 @@ export class TournamentLobbyController {
             awards.push({ label: 'Efficiency (PPR)', winner: best.userName, value: best.ppr.toFixed(2) });
           }
         };
-        pickMax('skeechCount');
+        pickMax('skeechCount', undefined, 'Most Skrollrs');
         pickMax('busts');
         pickMax('highestTurnScore');
         pickMax('longestNoDitchStreak');
-        pickMax('popUps');
-        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`);
+        pickMax('popUps', undefined, 'Most Pop Ups');
+        pickMax('orbits', v => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`, 'Longest Orbit');
         pickMax('fastestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
         pickMinPos('slowestRoll', v => `${v.toFixed ? v.toFixed(2) : v} m/s`);
         pickPPR();

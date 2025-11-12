@@ -295,6 +295,12 @@ class Skeech {
       calculateUserPPR: async (userId: string) => {
         return await this.repo.calculateUserPPR(userId);
       },
+      getUserTournamentParticipations: async (userId: string) => {
+        return await this.repo.getUserTournamentParticipations(userId);
+      },
+      getTournamentPlayersWithStats: async (tournamentId: string) => {
+        return await this.repo.getTournamentPlayersWithStats(tournamentId);
+      },
       onUsernameChanged: (newUsername: string) => this.handleUsernameChanged(newUsername),
       onCurrentUserUpdated: (userData: Partial<IUser>) => this.handleCurrentUserUpdated(userData),
       lobbyInvite: (target) => this.handleLobbyInvite(target),

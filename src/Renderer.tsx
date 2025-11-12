@@ -34,6 +34,8 @@ export type RendererHandlers = {
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   calculateUserPPR?: (userId: string) => Promise<number>;
+  getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
+  getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
   onUsernameChanged?: (newUsername: string) => void;
   onCurrentUserUpdated?: (userData: Partial<IUser>) => void;
   showUserProfile?: (userId: string, userName: string) => Promise<void>;
@@ -125,6 +127,8 @@ export class Renderer {
       uploadProfileImage: this.handlers.uploadProfileImage,
       forgetUserLocal: this.handlers.forgetUserLocal,
       calculateUserPPR: this.handlers.calculateUserPPR,
+      getUserTournamentParticipations: this.handlers.getUserTournamentParticipations,
+      getTournamentPlayersWithStats: this.handlers.getTournamentPlayersWithStats,
       updateCurrentUser: async (userData: Partial<IUser>) => {
         if (this.currentUser && this.handlers.updateUserData) {
           await this.handlers.updateUserData(this.currentUser.id, userData);

@@ -33,8 +33,8 @@ export interface RepoAsync {
   recordTournamentMatchResult(params: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }): Promise<any>;
   applyBracketAutoAdvances(tournamentId: string): Promise<any>;
   upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any): Promise<any>;
-  getUserPreferences(userId: string): Promise<any>;
-  upsertUserPreferences(userId: string, prefs: any): Promise<any>;
+  getUserTournamentParticipations(userId: string): Promise<any[]>;
+  getTournamentPlayersWithStats(tournamentId: string): Promise<any[]>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -98,6 +98,8 @@ class LocalRepoAsyncAdapter implements RepoAsync {
   async recordTournamentMatchResult(): Promise<any> { throw new Error('Tournaments not available in Local mode'); }
   async applyBracketAutoAdvances(): Promise<any> { return null; }
   async upsertTournamentPlayerStats(): Promise<any> { return null; }
+  async getUserTournamentParticipations(userId: string): Promise<any[]> { return []; }
+  async getTournamentPlayersWithStats(tournamentId: string): Promise<any[]> { return []; }
 }
 
 export class SupabaseRepoAdapter implements RepoAsync {
@@ -291,6 +293,12 @@ export class SupabaseRepoAdapter implements RepoAsync {
   }
   async upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any): Promise<any> {
     return await this.sb.upsertTournamentPlayerStats(tournamentId, userId, delta);
+  }
+  async getUserTournamentParticipations(userId: string): Promise<any[]> {
+    return await this.sb.getUserTournamentParticipations(userId);
+  }
+  async getTournamentPlayersWithStats(tournamentId: string): Promise<any[]> {
+    return await this.sb.getTournamentPlayersWithStats(tournamentId);
   }
 }
 

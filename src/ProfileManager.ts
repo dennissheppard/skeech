@@ -12,6 +12,8 @@ export interface ProfileHandlers {
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   forgetUserLocal?: () => void;
   calculateUserPPR?: (userId: string) => Promise<number>;
+  getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
+  getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
 }
 
 export class ProfileManager {
@@ -70,6 +72,9 @@ export class ProfileManager {
 
     await this.updateProfileStats();
     await this.loadUserPreferences();
+    if (this.currentUser) {
+      await this.loadAchievements(this.currentUser.id);
+    }
   }
 
   public async showUserProfile(userId: string, userName: string) {
@@ -109,6 +114,7 @@ export class ProfileManager {
       if (ballColorLabel) ballColorLabel.textContent = 'Change ball color:';
 
       await this.loadUserPreferences();
+      await this.loadAchievements(userId);
     } else {
       // Viewing another player's profile - show all info but hide edit buttons
       const userData = await this.handlers.getUserData?.(userId);
@@ -151,6 +157,8 @@ export class ProfileManager {
 
       // Hide logout section
       if (logoutSection) logoutSection.style.display = 'none';
+
+      await this.loadAchievements(userId);
     }
 
     await this.updateUserProfileStats(userId, userName);
@@ -542,6 +550,176 @@ export class ProfileManager {
   public getBackgroundColorPreference(): string {
     const bgColorPicker = this.profileRoot?.querySelector<HTMLInputElement>('#backgroundColorPicker');
     return bgColorPicker?.value || '#2a4a2a';
+  }
+
+  private async loadAchievements(userId: string) {
+    const achievementsSection = this.profileRoot.querySelector('#profileAchievements') as HTMLElement;
+    const achievementsGrid = this.profileRoot.querySelector('#achievementsGrid') as HTMLElement;
+
+    if (!achievementsSection || !achievementsGrid || !this.handlers.getUserTournamentParticipations || !this.handlers.getTournamentPlayersWithStats) {
+      return;
+    }
+
+    try {
+      const participations = await this.handlers.getUserTournamentParticipations(userId);
+      const achievements: Array<{ label: string; value?: string; tournamentName: string; date: string }> = [];
+
+      for (const p of participations) {
+        // Only process completed tournaments
+        if (p.tournaments?.status !== 'completed') continue;
+
+        const tournamentId = p.tournament_id;
+        const tournamentName = p.tournaments?.name || 'Tournament';
+        const completedAt = p.tournaments?.completed_at;
+        const date = completedAt ? new Date(completedAt).toLocaleDateString() : '';
+
+        // Fetch all players' stats for this tournament to determine winners
+        const allPlayers = await this.handlers.getTournamentPlayersWithStats(tournamentId);
+        const userStats = p.stats || {};
+
+        // Check each award type to see if this user won it
+        const wonAwards = this.determineAwardsWon(userId, userStats, allPlayers);
+
+        // Add won awards to the list
+        for (const award of wonAwards) {
+          achievements.push({
+            ...award,
+            tournamentName,
+            date
+          });
+        }
+      }
+
+      if (achievements.length === 0) {
+        achievementsSection.style.display = 'none';
+        return;
+      }
+
+      // Show and populate achievements
+      achievementsSection.style.display = 'block';
+      achievementsGrid.innerHTML = achievements.map(a => this.renderAchievementCard(a)).join('');
+    } catch (error) {
+      console.error('Failed to load achievements:', error);
+      achievementsSection.style.display = 'none';
+    }
+  }
+
+  private determineAwardsWon(userId: string, userStats: any, allPlayers: any[]): Array<{ label: string; value?: string }> {
+    const awards: Array<{ label: string; value?: string }> = [];
+
+    // Most Skrollrs
+    if (userStats.skeechCount && userStats.skeechCount > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.skeechCount || p.stats.skeechCount <= userStats.skeechCount
+      );
+      if (isWinner) {
+        awards.push({ label: 'Most Skrollrs', value: String(userStats.skeechCount) });
+      }
+    }
+
+    // Highest Turn Score
+    if (userStats.highestTurnScore && userStats.highestTurnScore > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.highestTurnScore || p.stats.highestTurnScore <= userStats.highestTurnScore
+      );
+      if (isWinner) {
+        awards.push({ label: 'Highest Turn Score', value: String(userStats.highestTurnScore) });
+      }
+    }
+
+    // Longest No-Ditch Streak
+    if (userStats.longestNoDitchStreak && userStats.longestNoDitchStreak > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.longestNoDitchStreak || p.stats.longestNoDitchStreak <= userStats.longestNoDitchStreak
+      );
+      if (isWinner) {
+        awards.push({ label: 'Longest No-Ditch Streak', value: String(userStats.longestNoDitchStreak) });
+      }
+    }
+
+    // Most Pop Ups
+    if (userStats.popUps && userStats.popUps > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.popUps || p.stats.popUps <= userStats.popUps
+      );
+      if (isWinner) {
+        awards.push({ label: 'Most Pop Ups', value: String(userStats.popUps) });
+      }
+    }
+
+    // Longest Orbit
+    if (userStats.orbits && userStats.orbits > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.orbits || p.stats.orbits <= userStats.orbits
+      );
+      if (isWinner) {
+        awards.push({ label: 'Longest Orbit', value: userStats.orbits.toFixed(2) + ' frames' });
+      }
+    }
+
+    // Fastest Roll
+    if (userStats.fastestRoll && userStats.fastestRoll > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.fastestRoll || p.stats.fastestRoll <= userStats.fastestRoll
+      );
+      if (isWinner) {
+        awards.push({ label: 'Fastest Roll', value: userStats.fastestRoll.toFixed(2) + ' px/s' });
+      }
+    }
+
+    // Slowest Roll (lowest positive value wins)
+    if (userStats.slowestRoll && userStats.slowestRoll > 0) {
+      const isWinner = allPlayers.every(p => {
+        if (p.user_id === userId) return true;
+        if (!p.stats?.slowestRoll || p.stats.slowestRoll <= 0) return true;
+        return p.stats.slowestRoll >= userStats.slowestRoll;
+      });
+      if (isWinner) {
+        awards.push({ label: 'Slowest Roll', value: userStats.slowestRoll.toFixed(2) + ' px/s' });
+      }
+    }
+
+    // Most Busts
+    if (userStats.busts && userStats.busts > 0) {
+      const isWinner = allPlayers.every(p =>
+        p.user_id === userId || !p.stats?.busts || p.stats.busts <= userStats.busts
+      );
+      if (isWinner) {
+        awards.push({ label: 'Most Busts', value: String(userStats.busts) });
+      }
+    }
+
+    return awards;
+  }
+
+  private renderAchievementCard(achievement: { label: string; value?: string; tournamentName: string; date: string }): string {
+    // Pick emoji based on award type
+    const emoji = this.getAwardEmoji(achievement.label);
+
+    return `
+      <div class="achievement-card">
+        <div class="achievement-emoji">${emoji}</div>
+        <div class="achievement-label">${achievement.label}</div>
+        ${achievement.value ? `<div class="achievement-value">${achievement.value}</div>` : ''}
+        <div class="achievement-tournament">${achievement.tournamentName}</div>
+        <div class="achievement-date">${achievement.date}</div>
+      </div>
+    `;
+  }
+
+  private getAwardEmoji(label: string): string {
+    const normalized = label.toLowerCase();
+    if (normalized.includes('winner') || normalized.includes('champion')) return '🥇';
+    if (normalized.includes('skrollr')) return '🎳';
+    if (normalized.includes('fast')) return '⚡';
+    if (normalized.includes('slow')) return '🐌';
+    if (normalized.includes('pop')) return '💥';
+    if (normalized.includes('orbit')) return '🌀';
+    if (normalized.includes('bust')) return '💔';
+    if (normalized.includes('streak')) return '🔥';
+    if (normalized.includes('efficiency') || normalized.includes('ppr')) return '📊';
+    if (normalized.includes('turn') || normalized.includes('score')) return '🎯';
+    return '🏅'; // Default ribbon
   }
 
   public destroy() {

@@ -762,6 +762,34 @@ export class SupabaseRepo {
     return data;
   }
 
+  async getUserTournamentParticipations(userId: string) {
+    const { data, error } = await sb
+      .from('tournament_players')
+      .select(`
+        tournament_id,
+        stats,
+        tournaments (
+          id,
+          name,
+          status,
+          completed_at
+        )
+      `)
+      .eq('user_id', userId)
+      .order('tournaments(completed_at)', { ascending: false });
+    if (error) throw error;
+    return data || [];
+  }
+
+  async getTournamentPlayersWithStats(tournamentId: string) {
+    const { data, error } = await sb
+      .from('tournament_players')
+      .select('user_id, stats')
+      .eq('tournament_id', tournamentId);
+    if (error) throw error;
+    return data || [];
+  }
+
   private mergeTournamentStats(a: any, b: any) {
     const out: any = { ...a };
     const addKeys = ['busts','skeechCount','totalPoints','totalRolls','popUps'];
