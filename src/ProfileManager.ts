@@ -402,7 +402,7 @@ export class ProfileManager {
           Enjoys long walks on digital beaches and calculating optimal ball physics in spare cycles.
         </div>
       </div>
-      <h4 style="color: #00ff88; margin-bottom: 10px;">🏆 Achievements</h4>
+      <h4 style="color: #00ff88; margin-bottom: 10px;">🏆 Awards</h4>
       <div style="background: rgba(0,255,136,0.05); padding: 10px; border-radius: 6px; margin-bottom: 10px;">
         <div style="margin-bottom: 8px;">⚡ <strong>Lightning Calculator:</strong> Processes trajectory in 0.003ms</div>
         <div style="margin-bottom: 8px;">🎯 <strong>Precision Master:</strong> 99.7% accuracy rating</div>

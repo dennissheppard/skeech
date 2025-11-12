@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+This file provides guidance when working with code in this repository.
 
 ## Development Commands
 
@@ -9,9 +9,6 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Run tests**: `npm test` (interactive watch mode)
 - **Type checking**: Uses TypeScript with strict mode enabled
 
-**If tests fail:** 🚨 DO NOT COMMIT - fix the regression first!
-
-See `MULTIPLAYER_WORKFLOW.md` for detailed debugging checklists and common regression patterns.
 
 ## Project Architecture
 

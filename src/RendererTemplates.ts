@@ -96,36 +96,54 @@ export const RendererTemplates = {
       
 
       <div class="skeech-profile-section skeech-profile-prefs">
-        <h3>Preferences</h3>
-        <div id="profilePreferences">
-          <div class="pref-item">
-            <label for="backgroundColorPicker" class="pref-label">Change background color:</label>
-            <input type="color" id="backgroundColorPicker" value="#1a1a1a" class="color-picker">
-            <button id="saveBackgroundColor" class="save-pref-btn skeech-btn-icon">
-              <div class="icon">💾</div>              
-            </button>
+        <details class="profile-accordion">
+          <summary>
+            <span class="profile-accordion-label">🎛️ Preferences</span>
+            <span class="accordion-icon" aria-hidden="true">▾</span>
+          </summary>
+          <div id="profilePreferences" class="profile-accordion-content">
+            <div class="pref-item">
+              <label for="backgroundColorPicker" class="pref-label">Change background color:</label>
+              <input type="color" id="backgroundColorPicker" value="#1a1a1a" class="color-picker">
+              <button id="saveBackgroundColor" class="save-pref-btn skeech-btn-icon">
+                <div class="icon">💾</div>              
+              </button>
+            </div>
+            <div class="pref-item">
+              <label for="ballColorPicker" class="pref-label">Change ball color:</label>
+              <input type="color" id="ballColorPicker" value="#1a1a1a" class="color-picker">
+              <button id="saveBallColor" class="skeech-btn save-pref-btn skeech-btn-icon">
+                <div class="icon">💾</div>              
+              </button>
+            </div>          
           </div>
-          <div class="pref-item">
-            <label for="ballColorPicker" class="pref-label">Change ball color:</label>
-            <input type="color" id="ballColorPicker" value="#1a1a1a" class="color-picker">
-            <button id="saveBallColor" class="skeech-btn save-pref-btn skeech-btn-icon">
-              <div class="icon">💾</div>              
-            </button>
-          </div>          
-        </div>
+        </details>
       </div>
 
       <div class="skeech-profile-section skeech-profile-content">
-        <div id="profileStats">
-          <!-- Stats will be populated here -->
-        </div>
+        <details class="profile-accordion">
+          <summary>
+            <span class="profile-accordion-label stats-title">📊 Statistics</span>
+            <span class="accordion-icon" aria-hidden="true">▾</span>
+          </summary>
+          <div id="profileStats" class="profile-accordion-content">
+            <!-- Stats will be populated here -->
+          </div>
+        </details>
       </div>
 
       <div id="profileAchievements" class="skeech-profile-section" style="display: none;">
-        <h3 class="achievements-title">🏆 Achievements</h3>
-        <div id="achievementsGrid" class="achievements-grid">
-          <!-- Achievements will be populated here -->
-        </div>
+        <details class="profile-accordion">
+          <summary>
+            <span class="profile-accordion-label achievements-title">🏆 Achievements</span>
+            <span class="accordion-icon" aria-hidden="true">▾</span>
+          </summary>
+          <div class="profile-accordion-content">
+            <div id="achievementsGrid" class="achievements-grid">
+              <!-- Achievements will be populated here -->
+            </div>
+          </div>
+        </details>
       </div>
 
       <div id="logoutSection" style="display: none;">
@@ -144,7 +162,6 @@ export const RendererTemplates = {
     error: `<div class="stats-error">Error loading stats</div>`,
 
     display: (stats: any) => `
-      <h3 class="stats-title">Statistics</h3>
       <div class="stats-grid">
         <div><strong>Games Played:</strong> ${stats.gamesPlayed || 0}</div>
         <div><strong>Wins:</strong> ${stats.wins || 0}</div>
@@ -156,7 +173,6 @@ export const RendererTemplates = {
     `,
 
     empty: `
-      <h3 class="stats-title">Statistics</h3>
       <div class="stats-empty">No games played yet!</div>
     `
   },
