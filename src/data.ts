@@ -818,6 +818,15 @@ export class SupabaseRepo {
     };
     const slow = pickMin(slowA, slowB);
     if (slow !== undefined) out.slowestRoll = slow;
+    // Merge non-numeric/custom flags from b by preference (e.g., hasSeenAwardsShow)
+    // Do not overwrite computed numeric aggregates handled above.
+    if (b && typeof b === 'object') {
+      for (const k of Object.keys(b)) {
+        if (addKeys.includes(k) || maxKeys.includes(k) || k === 'slowestRoll') continue;
+        // Prefer b's value for miscellaneous flags/strings
+        out[k] = b[k];
+      }
+    }
     return out;
   }
 }

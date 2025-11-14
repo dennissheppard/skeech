@@ -10,6 +10,7 @@ import { EventBus } from './events/EventBus';
 import { AchievementsTracker } from './achievements/AchievementsTracker';
 import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
 import { TutorialManager } from './tutorial/TutorialManager';
+import { showChampionCelebration } from './Celebration';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
@@ -407,6 +408,7 @@ class Skeech {
           getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
           recordTournamentMatchResult: async (args) => await (this.repo as any).sb.recordTournamentMatchResult(args),
           calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+          upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
           resumeGame: async (gid: string) => {
             try {
               const tl = (this as any).tournamentLobby;
@@ -2602,7 +2604,7 @@ class Skeech {
               bScore,
               winnerUserId
             });
-            await (this.repo as any).sb.recordTournamentMatchResult({
+            const updatedTourney = await (this.repo as any).sb.recordTournamentMatchResult({
               tournamentId: gameRow.tournament_id,
               round: gameRow.tournament_round,
               matchIndex: gameRow.tournament_match,
@@ -2610,6 +2612,23 @@ class Skeech {
               bScore,
               winnerUserId
             });
+            try {
+              // If that result completed the tournament, celebrate the champion on the winner's client
+              if (updatedTourney && updatedTourney.status === 'completed') {
+                const winnerIdFinal = winnerUserId;
+                const isChampionClient = this.currentUser?.id === winnerIdFinal;
+                if (isChampionClient) {
+                  const champName = (this.player1 && this.player1.id === winnerIdFinal) ? this.player1.userName
+                                    : (this.player2 && this.player2.id === winnerIdFinal) ? this.player2.userName
+                                    : 'Champion';
+                  const tourneyName = updatedTourney.name || 'Tournament';
+                  // Fire banner, confetti, and fireworks overlay
+                  showChampionCelebration({ tournamentName: tourneyName, championName: champName });
+                }
+              }
+            } catch (celebrateErr) {
+              console.warn('Champion celebration failed to render:', celebrateErr);
+            }
             // Persist tournament award stats for current user
             try {
               const delta = this.achievementsTracker.getTournamentDelta();
@@ -3347,6 +3366,7 @@ class Skeech {
       getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
       recordTournamentMatchResult: async (args: any) => await (this.repo as any).sb.recordTournamentMatchResult(args),
       calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+      upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
       resumeGame: async (gid: string) => {
         try {
           const tl = (this as any).tournamentLobby;
@@ -3475,6 +3495,7 @@ class Skeech {
         getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
         recordTournamentMatchResult: async (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => await (this.repo as any).sb.recordTournamentMatchResult(args),
         calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+        upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
         findLatestGameBetweenUsers: async (a: string, b: string) => await (this.repo as any).sb.findLatestGameBetweenUsers(a, b),
         findTournamentGame: async (a: string, b: string, tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.findTournamentGame(a, b, tid, round, matchIdx),
         getTournamentMatchGame: async (tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.getTournamentMatchGame(tid, round, matchIdx),
