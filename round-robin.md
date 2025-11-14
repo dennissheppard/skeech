@@ -8,7 +8,7 @@ This document outlines the implementation plan for adding **Round-Robin tourname
 
 - **Round-Robin**: Every player plays against every other player exactly once
 - **Winner Determination**: Player with the most wins (or best record) wins the tournament
-- **Tiebreakers**: Head-to-head record, point differential, total points scored, etc.
+- **Tiebreakers (v1)**: Wins → Point Differential → Points For → Seed
 - **Use Case**: Better for smaller groups (4-8 players) where you want everyone to play multiple matches
 
 ### Current vs. Round-Robin
@@ -92,8 +92,8 @@ type RoundRobinData = {
     rank: number;                 // 1-based ranking
   }>;
 
-  // Tiebreaker configuration
-  tiebreakers: Array<'wins' | 'head_to_head' | 'point_differential' | 'points_for'>;
+  // Tiebreaker configuration (v1): wins → PD → PF → seed
+  tiebreakers: Array<'wins' | 'point_differential' | 'points_for' | 'seed'>;
 
   // Metadata
   generatedAt: string;
@@ -151,8 +151,17 @@ export function generateRoundRobinSchedule(
       const playerA = roster[home];
       const playerB = roster[away];
 
-      // Skip BYE matches
-      if (playerA.userId === 'BYE' || playerB.userId === 'BYE') continue;
+      // Show BYE matches explicitly so the schedule reflects off-rounds
+      if (playerA.userId === 'BYE' || playerB.userId === 'BYE') {
+        matches.push({
+          matchIndex: matchIndex++,
+          round: round + 1,
+          playerA: { userId: playerA.userId, seed: playerA.seed },
+          playerB: { userId: playerB.userId, seed: playerB.seed },
+          result: null
+        });
+        continue;
+      }
 
       matches.push({
         matchIndex: matchIndex++,
@@ -186,7 +195,7 @@ Round 3: (1 vs 2), (3 vs 4)
 
 ## 3. Standings Calculation & Tiebreakers
 
-### 3.1 Standings Calculator
+### 3.1 Standings Calculator (v1)
 
 Create `src/tournaments/RoundRobinStandings.ts`:
 
@@ -202,7 +211,7 @@ export type StandingsEntry = {
   rank: number;
 };
 
-export type TiebreakerRule = 'wins' | 'head_to_head' | 'point_differential' | 'points_for';
+export type TiebreakerRule = 'wins' | 'point_differential' | 'points_for' | 'seed';
 
 /**
  * Calculates current standings from completed matches
@@ -210,7 +219,7 @@ export type TiebreakerRule = 'wins' | 'head_to_head' | 'point_differential' | 'p
 export function calculateStandings(
   players: Array<{ userId: string; seed: number }>,
   matches: Array<{ playerA: any; playerB: any; result?: any }>,
-  tiebreakers: TiebreakerRule[] = ['wins', 'head_to_head', 'point_differential', 'points_for']
+  tiebreakers: TiebreakerRule[] = ['wins','point_differential','points_for','seed']
 ): StandingsEntry[] {
   // Initialize standings for all players
   const standings = new Map<string, StandingsEntry>();
@@ -254,23 +263,17 @@ export function calculateStandings(
     bEntry.pointDifferential = bEntry.pointsFor - bEntry.pointsAgainst;
   }
 
-  // Sort by tiebreakers
+  // Sort by tiebreakers (v1): wins → PD → PF → seed
+  const seedByUser = new Map(players.map(p => [p.userId, p.seed]));
   const sorted = Array.from(standings.values()).sort((a, b) => {
-    for (const rule of tiebreakers) {
-      if (rule === 'wins') {
-        if (b.wins !== a.wins) return b.wins - a.wins;
-      } else if (rule === 'point_differential') {
-        if (b.pointDifferential !== a.pointDifferential) {
-          return b.pointDifferential - a.pointDifferential;
-        }
-      } else if (rule === 'points_for') {
-        if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
-      } else if (rule === 'head_to_head') {
-        // Head-to-head: if only 2 players tied, check their direct matchup
-        const headToHead = resolveHeadToHead(a.userId, b.userId, matches);
-        if (headToHead !== 0) return headToHead;
-      }
-    }
+    if (b.wins !== a.wins) return b.wins - a.wins;
+    const apd = a.pointDifferential, bpd = b.pointDifferential;
+    if (bpd !== apd) return bpd - apd;
+    if (b.pointsFor !== a.pointsFor) return b.pointsFor - a.pointsFor;
+    const aSeed = seedByUser.get(a.userId) ?? Number.MAX_SAFE_INTEGER;
+    const bSeed = seedByUser.get(b.userId) ?? Number.MAX_SAFE_INTEGER;
+    // Lower seed number = higher priority
+    if (aSeed !== bSeed) return aSeed - bSeed;
     return 0;
   });
 
@@ -282,37 +285,8 @@ export function calculateStandings(
   return sorted;
 }
 
-/**
- * Resolves head-to-head between two players
- * Returns: negative if A > B, positive if B > A, 0 if no direct result or tied
- */
-function resolveHeadToHead(
-  userIdA: string,
-  userIdB: string,
-  matches: Array<any>
-): number {
-  const h2h = matches.find(m =>
-    (m.playerA.userId === userIdA && m.playerB.userId === userIdB) ||
-    (m.playerA.userId === userIdB && m.playerB.userId === userIdA)
-  );
-
-  if (!h2h?.result) return 0;
-
-  if (h2h.result.winnerUserId === userIdA) return -1;
-  if (h2h.result.winnerUserId === userIdB) return 1;
-  return 0;
-}
+// Note: Head-to-head tiebreakers for 2-way or multi-way ties are out of scope for v1.
 ```
-
-### 3.2 Tiebreaker Priority
-
-Standard tiebreaker order:
-1. **Wins** - Most wins wins
-2. **Head-to-head** - Direct matchup result (only for 2-player ties)
-3. **Point differential** - (Points scored - Points allowed)
-4. **Total points** - Most points scored
-
----
 
 ## 4. UI Changes - Standings View
 
@@ -541,6 +515,19 @@ Add to `src/Renderer.css`:
 }
 ```
 
+### 4.3 Schedule of games
+
+Currently we show a bracket when it's selected in the tournament lobby screen toggle.
+
+Now, if the tournament type is a round robin, we will change that toggle to show "Schedule" on one side, and "Standings" on the other.
+
+When schedule is selected, we will have a list of games, with columns of rounds, just like we already have with the bracket.
+
+Differences and clarifications:
+- Every round will list the same number of matches, including explicit BYE rows (to avoid confusion).
+- All pairings are generated up-front; players can scan their upcoming rounds.
+
+
 ---
 
 ## 5. Controller Logic Updates
@@ -588,7 +575,7 @@ private async openRoundRobin(tournament: any) {
     return;
   }
 
-  // Tournament started - show standings
+  // Tournament started - show schedule/standings based on toggle
   const rrData = this.roundRobinData;
   if (!rrData) throw new Error('Round-robin data missing');
 
@@ -602,9 +589,9 @@ private async openRoundRobin(tournament: any) {
     isCurrentUser: s.userId === this.currentUserId
   }));
 
-  // Mount standings view
+  // Mount standings view (reuse leaderboard host for RR)
   this.standingsView = new StandingsView();
-  const standingsHost = document.getElementById('tourneyStandings');
+  const standingsHost = document.getElementById('tourneyLeaderboard') || document.getElementById('tourneyStandings');
   if (standingsHost) {
     this.standingsView.mount(standingsHost);
     this.standingsView.render(
@@ -650,7 +637,7 @@ async startRoundRobinTournament(tournamentId: string): Promise<any> {
   const roundRobinData = {
     schedule,
     standings,
-    tiebreakers: ['wins', 'head_to_head', 'point_differential', 'points_for'],
+    tiebreakers: ['wins','point_differential','points_for','seed'],
     generatedAt: new Date().toISOString(),
     completedMatchCount: 0,
     totalMatchCount: schedule.length
@@ -701,7 +688,7 @@ async recordRoundRobinMatchResult(params: {
 
   rrData.completedMatchCount = (rrData.completedMatchCount || 0) + 1;
 
-  // Recalculate standings
+  // Recalculate standings (v1 tiebreakers: wins → PD → PF → seed)
   const players = await this.listTournamentPlayers(tournamentId);
   rrData.standings = calculateStandings(
     players.map(p => ({ userId: p.user_id, seed: p.seed! })),
@@ -749,7 +736,7 @@ async recordRoundRobinMatchResult(params: {
 
 ### 6.1 Add Tournament Type Selection
 
-Modify the tournament creation modal to include type selection:
+Modify the tournament creation modal to include type selection (default: Bracket):
 
 ```typescript
 // In Renderer.tsx or tournament creation modal
@@ -767,7 +754,7 @@ showCreateTournamentModal(currentUser: IUser, onCreate: (name: string, maxPlayer
 
         <label>Tournament Type</label>
         <select id="tourneyType">
-          <option value="bracket">Bracket (Single Elimination)</option>
+          <option value="bracket" selected>Bracket (Single Elimination)</option>
           <option value="round_robin">Round-Robin (Everyone plays everyone)</option>
         </select>
 
@@ -837,7 +824,7 @@ private async handleMatchClick(info: { matchIndex: number }) {
     const isPlayerB = match.playerB.userId === this.currentUserId;
 
     if (!isPlayerA && !isPlayerB) {
-      // Observer mode
+      // Observer mode: observers can watch any match in the tournament
       await this.observeRoundRobinMatch(match);
       return;
     }
@@ -859,6 +846,8 @@ private async handleMatchClick(info: { matchIndex: number }) {
 ### 7.2 Recording Results
 
 When a round-robin match completes, call `recordRoundRobinMatchResult` instead of `recordTournamentMatchResult`.
+
+For forfeits, record a normal result with the winner assigned and a scoreline of 21–0 (no special forfeit tracking beyond win/loss).
 
 ---
 
@@ -891,6 +880,18 @@ if (this.tournamentType === 'bracket') {
 }
 ```
 
+### 8.3 Finish Flow Routing
+
+- Update `finishGameSave()` to detect the tournament type before recording a result:
+  - If `tournament_type === 'bracket'`, call `recordTournamentMatchResult`.
+  - If `tournament_type === 'round_robin'`, call `recordRoundRobinMatchResult`.
+  - Cache `tournament_type` at match start (with `currentTournamentContext`) to avoid an extra fetch.
+
+### 8.4 Concurrency Note (JSONB vs. normalized)
+
+- v1 keeps schedule/results in `round_robin_data` JSONB. To minimize race conditions when two matches complete simultaneously, prefer server-side RPC to update a specific match entry atomically, or perform conditional updates (only set `result` if it is currently null).
+- Optional future: add a normalized `tournament_matches` table with a unique index on `(tournament_id, match_index)` for atomic writes, while keeping JSONB as a fast cache for schedule/standings.
+
 ---
 
 ## 9. Testing Checklist
@@ -901,7 +902,7 @@ if (this.tournamentType === 'bracket') {
 - [ ] Verify schedule generation (all pairings present, no duplicates)
 - [ ] Start tournament and verify standings initialize correctly
 - [ ] Play matches and verify standings update after each result
-- [ ] Test tiebreaker scenarios (equal wins, head-to-head)
+- [ ] Test tiebreaker scenarios (equal wins → PD → PF → seed)
 - [ ] Verify tournament completes when all matches done
 - [ ] Test with odd number of players (BYE handling)
 - [ ] Observer mode for non-participants
@@ -923,37 +924,9 @@ if (this.tournamentType === 'bracket') {
 
 ---
 
-## 10. Future Enhancements
 
-### 10.1 Phase 2 Features
+## 10. Implementation Steps
 
-1. **Double Round-Robin**: Each player plays every other player twice
-2. **Swiss System**: Hybrid format where players with similar records face each other
-3. **Group Stage + Bracket**: Round-robin groups, then top N advance to bracket
-4. **Custom Tiebreaker Configuration**: Let tournament creator choose tiebreaker order
-5. **Live Match Feed**: Show ongoing matches with live scores on standings page
-6. **Match History**: Show completed match results with expandable details
-
-### 10.2 UI Enhancements
-
-1. **Schedule View**: Calendar-style view showing all upcoming matches
-2. **Match Cards**: Click match to see detailed box score
-3. **Player Profile**: Click player in standings to see their match history
-4. **Animated Standings Updates**: Smooth transitions when rankings change
-5. **Export Standings**: Download as CSV or share image
-
-### 10.3 Performance Optimizations
-
-1. **Lazy Load Matches**: Only fetch match details when clicked
-2. **Optimistic Updates**: Update UI before server response
-3. **Standings Caching**: Cache standings calculation for 30s
-4. **Batch Match Recording**: Allow recording multiple match results at once
-
----
-
-## 11. Implementation Order
-
-Recommended order of implementation for a future developer:
 
 ### Step 1: Database 
 1. Create migration file
@@ -974,6 +947,7 @@ Recommended order of implementation for a future developer:
 1. Create `StandingsView.ts`
 2. Add CSS styling
 3. Test rendering with mock standings
+4. Create schedule view in current bracket view
 
 ### Step 5: Controller Integration 
 1. Update `TournamentLobbyController` with type detection
@@ -994,17 +968,16 @@ Recommended order of implementation for a future developer:
 
 ---
 
-## 12. Questions for Product Owner
+## 11. Possible Clarifications
 
-Before implementation, clarify:
-
-1. **Match Ordering**: Should matches be suggested in round order, or can players pick any unplayed match?
-2. **Parallel Play**: Can multiple matches happen simultaneously, or must they be sequential?
-3. **Incomplete Tournaments**: What happens if a round-robin tournament is never finished?
-4. **Tiebreaker Visibility**: Should we show tiebreaker info in the standings table?
-5. **Match Rematch**: Should players be able to replay completed matches (for practice)?
-6. **Forfeit Handling**: If a player forfeits, do they get 0 points or is the match counted as a loss?
-7. **Max Player Limit**: What's the reasonable max for round-robin? (8 players = 28 matches, 10 = 45 matches)
+1. **Match Ordering**: Players pick any unplayed match
+2. **Parallel Play**: Multiple matches can happen simultaneously
+3. **Incomplete Tournaments**: Out of scope for this. They can just sit for now.
+4. **Tiebreaker (v1)**: Wins → PD → PF → Seed; no head-to-head in v1
+5. **Match Rematch**: No rematches in the tournament
+6. **Forfeit Handling**: Counts as a loss; record 21–0 scoreline
+8. **BYE Visibility**: BYE rows are displayed in the schedule for clarity
+7. **Max Player Limit**: No limit, for now.
 
 ---
 
@@ -1019,4 +992,3 @@ The key design decisions:
 - **Standings recalculation**: After each match, fully recalculate standings (simple, correct, fast enough for <16 players)
 - **Parallel structure**: Round-robin data in separate JSONB column, doesn't interfere with bracket_data
 
-Good luck with the implementation! 🎯
