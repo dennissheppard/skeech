@@ -1688,13 +1688,6 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   background: #bbdefb;
 }
 
-.rank-col {
-  font-weight: bold;
-  color: #2c3e50;
-  text-align: center;
-  width: 60px;
-}
-
 .name-col {
   font-weight: 500;
   color: #333;
@@ -1726,51 +1719,79 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 /* Round-Robin Schedule */
 .tourney-schedule-viewport {
   width: 100%;
-  overflow-y: auto;
-  padding: 20px;
+  /* Allow this grid child to shrink so inner content isn't clipped */
+  min-height: 0;
+  padding: 20px 0;
   box-sizing: border-box;
 }
 
 .tourney-schedule-container {
-  max-width: 860px;
-  margin: 0 auto;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  /* Prevent flex/grid overflow issues so inner scrollers can size correctly */
+  min-width: 0;
 }
 
 .tourney-schedule-header {
-  font-size: 24px;
+  font-size: clamp(20px, 5vw, 24px);
   font-weight: 600;
   color: #2c3e50;
   text-transform: uppercase;
   letter-spacing: 1px;
-  margin-bottom: 4px;
+  margin: 0 0 16px 0;
+  padding: 0 16px;
+}
+
+.tourney-schedule-rounds {
+  display: flex;
+  gap: 16px;
+  overflow-x: auto;
+  overflow-y: visible;
+  scroll-snap-type: x mandatory;
+  padding: 8px 16px;
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  /* Hint to browsers this region handles horizontal panning */
+  touch-action: pan-x;
+  /* Keep horizontal scroll gestures within this element */
+  overscroll-behavior-x: contain;
+  /* Dynamic lane width: scales with viewport, but stays in a sweet spot */
+  width: 100%;
+  max-width: clamp(400px, calc(100vw - 56px), 744px);
+  margin: 0 auto;
+}
+
+.tourney-schedule-rounds::-webkit-scrollbar {
+  display: none;
 }
 
 .tourney-schedule-round {
   background: #fff;
   border-radius: 10px;
-  padding: 12px;
+  padding: clamp(12px, 3vw, 16px);
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+  flex: 0 0 min(calc(100vw - 64px), 520px);
+  scroll-snap-align: center;
 }
 
 .tourney-schedule-round-title {
   font-weight: 600;
   color: #34495e;
   margin-bottom: 8px;
+  font-size: clamp(14px, 4vw, 16px);
 }
 
 .tourney-schedule-round-body {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: clamp(8px, 2vw, 10px);
 }
 
 .tourney-schedule-match {
   border: 1px solid #e1e7ec;
   border-radius: 8px;
-  padding: 10px;
+  padding: clamp(8px, 2vw, 10px);
   background: #fdfdfd;
   transition: box-shadow 0.2s ease, border-color 0.2s ease;
 }
@@ -1793,52 +1814,62 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
 .tourney-schedule-player {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  flex: 1;
+  min-width: 0;
 }
 
 .tourney-schedule-player-name {
   font-weight: 600;
   color: #2c3e50;
+  font-size: clamp(12px, 3vw, 14px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .tourney-schedule-player-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tourney-schedule-avatar {
-  width: 32px;
-  height: 32px;
+  width: clamp(28px, 6vw, 32px);
+  height: clamp(28px, 6vw, 32px);
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid rgba(0,0,0,0.08);
   background: #fff;
+  flex-shrink: 0;
 }
 
 .tourney-schedule-player-seed,
 .tourney-schedule-player-ppr {
-  font-size: 12px;
+  font-size: clamp(10px, 2vw, 12px);
   color: #9ea7b3;
 }
 
 .tourney-schedule-vs {
-  font-size: 12px;
+  font-size: clamp(10px, 2vw, 12px);
   color: #7f8c8d;
   text-transform: uppercase;
   font-weight: 700;
+  flex-shrink: 0;
 }
 
 .tourney-schedule-score {
-  font-size: 16px;
+  font-size: clamp(14px, 3vw, 16px);
   font-weight: 700;
   color: #2c3e50;
+  flex-shrink: 0;
 }
 
 .tourney-schedule-score.pending {
@@ -1849,8 +1880,10 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   margin-top: 6px;
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: clamp(10px, 2vw, 12px);
   color: #7f8c8d;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .tourney-schedule-winner {
@@ -1860,4 +1893,37 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-schedule-host {
   width: 100%;
   display: none;
+}
+.tourney-schedule-carousel-indicators {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  margin-top: 8px;
+}
+
+.tourney-schedule-carousel-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: none;
+  background: #cfd6dd;
+  cursor: pointer;
+  transition: transform 0.2s ease, background 0.2s ease;
+  padding: 0;
+  appearance: none;
+  opacity: 0.8;
+  flex-shrink: 0;
+}
+
+.tourney-schedule-carousel-dot:hover {
+  opacity: 1;
+  background: #a6afb7;
+}
+
+.tourney-schedule-carousel-dot.active {
+  transform: scale(1.3);
+  background: #2c3e50;
+  opacity: 1;
 }

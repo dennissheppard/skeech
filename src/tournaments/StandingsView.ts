@@ -1,7 +1,6 @@
 export type StandingsViewEntry = {
   userId: string;
   userName: string;
-  rank: number;
   wins: number;
   losses: number;
   pointsFor: number;
@@ -35,7 +34,6 @@ export class StandingsView {
         <table class="tourney-standings-table">
           <thead>
             <tr>
-              <th>Rank</th>
               <th>Player</th>
               <th>W-L</th>
               <th>PF</th>
@@ -46,7 +44,6 @@ export class StandingsView {
           <tbody>
             ${entries.map(entry => `
               <tr class="tourney-standings-row ${entry.userId === currentUserId ? 'current-user' : ''}">
-                <td class="rank-col">${entry.rank}</td>
                 <td class="name-col">${entry.userName}</td>
                 <td class="record-col">${entry.wins}-${entry.losses}</td>
                 <td class="pf-col">${entry.pointsFor}</td>

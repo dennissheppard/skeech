@@ -321,7 +321,6 @@ export class TournamentLobbyController {
       const rows = standings.map((entry: any) => ({
         userId: entry.userId,
         userName: resolveName(entry.userId),
-        rank: entry.rank ?? 0,
         wins: entry.wins ?? 0,
         losses: entry.losses ?? 0,
         pointsFor: entry.pointsFor ?? 0,
@@ -814,7 +813,13 @@ export class TournamentLobbyController {
   private async loadPlayers(): Promise<TournamentPlayerVM[]> {
     const rows = await this.deps.listTournamentPlayers(this.tournamentId);
     const players: TournamentPlayerVM[] = [];
+    const seenUserIds = new Set<string>();
+
     for (const r of rows) {
+      // Skip duplicates (e.g., if user joined from multiple browser tabs)
+      if (seenUserIds.has(r.user_id)) continue;
+      seenUserIds.add(r.user_id);
+
       const u = await this.deps.getUserById(r.user_id);
       players.push({ userId: r.user_id, userName: u?.user_name || 'Player', profileImageUrl: u?.profile_image_url, seed: r.seed, isHost: this.creatorId === r.user_id });
     }
@@ -1196,7 +1201,7 @@ export class TournamentLobbyController {
   private startPolling() {
     // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 10000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 10000000);
   }
 
   private async pollForUpdates() {

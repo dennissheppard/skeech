@@ -21,6 +21,27 @@ export type RoundRobinScheduleOptions = {
 
 export class RoundRobinScheduleView {
   private root?: HTMLDivElement;
+  private roundContainer?: HTMLDivElement;
+  private roundElements: HTMLDivElement[] = [];
+  private indicatorButtons: HTMLButtonElement[] = [];
+  private activeRoundIndex = 0;
+  private containerPaddingLeft = 0;
+  private roundScrollHandler = () => {
+    if (!this.roundContainer || !this.roundElements.length) return;
+    const { scrollLeft, clientWidth } = this.roundContainer;
+    const viewportCenter = scrollLeft + clientWidth / 2;
+    let closestIdx = 0;
+    let closestDiff = Infinity;
+    this.roundElements.forEach((el, idx) => {
+      const roundCenter = (el.offsetLeft - this.containerPaddingLeft) + el.clientWidth / 2;
+      const diff = Math.abs(roundCenter - viewportCenter);
+      if (diff < closestDiff) {
+        closestDiff = diff;
+        closestIdx = idx;
+      }
+    });
+    this.setActiveRound(closestIdx);
+  };
 
   public mount(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -32,19 +53,28 @@ export class RoundRobinScheduleView {
     if (!this.root) return;
     const resolver = options.resolveName ?? ((id) => id ?? 'Unknown');
     const grouped = groupByRound(matches);
-    const html = grouped.map(([round, rows]) => `
-      <div class="tourney-schedule-round">
+    const roundsMarkup = grouped.map(([round, rows]) => `
+      <div class="tourney-schedule-round" data-round="${round}">
         <div class="tourney-schedule-round-title">Round ${round}</div>
         <div class="tourney-schedule-round-body">
           ${rows.map(match => this.renderMatch(match, resolver, options)).join('')}
         </div>
       </div>
     `).join('');
+    const indicatorsMarkup = grouped.map(([,], idx) => `
+      <button class="tourney-schedule-carousel-dot${idx === 0 ? ' active' : ''}" type="button" data-round-index="${idx}"></button>
+    `).join('');
 
+    this.cleanupCarousel();
     this.root.innerHTML = `
       <div class="tourney-schedule-container">
         <div class="tourney-schedule-header">Schedule</div>
-        ${html}
+        <div class="tourney-schedule-rounds">
+          ${roundsMarkup}
+        </div>
+        <div class="tourney-schedule-carousel-indicators">
+          ${indicatorsMarkup}
+        </div>
       </div>
     `;
 
@@ -57,6 +87,7 @@ export class RoundRobinScheduleView {
         el.onclick = () => options.onMatchClick?.(match);
       });
     }
+    this.setupCarousel();
   }
 
   private renderMatch(match: RoundRobinMatch, resolver: NameResolver, options: RoundRobinScheduleOptions) {
@@ -70,7 +101,7 @@ export class RoundRobinScheduleView {
     const winner = match.result ? match.result.winnerUserId : null;
     const scoreText = match.result
       ? `${match.result.aScore}-${match.result.bScore}`
-      : '';
+      : 'Pending';
     const matchClasses = [
       'tourney-schedule-match',
       completed ? 'completed' : 'pending',
@@ -101,7 +132,8 @@ export class RoundRobinScheduleView {
           ${playerBColumn}
           <div class="tourney-schedule-score ${completed ? '' : 'pending'}">${scoreText}</div>
         </div>
-        <div class="tourney-schedule-meta">          
+      <div class="tourney-schedule-meta">
+          <span>${completed ? 'Complete' : 'Awaiting result'}</span>
           ${winner ? `<span class="tourney-schedule-winner">Winner: ${resolver(winner)}</span>` : ''}
         </div>
       </div>
@@ -132,7 +164,67 @@ export class RoundRobinScheduleView {
     `;
   }
 
+  private setupCarousel() {
+    if (!this.root) return;
+    this.roundContainer = this.root.querySelector('.tourney-schedule-rounds') as HTMLDivElement | undefined;
+    this.roundElements = Array.from(this.roundContainer?.querySelectorAll<HTMLDivElement>('.tourney-schedule-round') ?? []);
+    this.indicatorButtons = Array.from(this.root.querySelectorAll<HTMLButtonElement>('.tourney-schedule-carousel-dot'));
+    if (this.roundContainer) {
+      const styles = window.getComputedStyle(this.roundContainer);
+      this.containerPaddingLeft = parseFloat(styles.paddingLeft || '0');
+    } else {
+      this.containerPaddingLeft = 0;
+    }
+    if (this.roundContainer) {
+      this.roundContainer.addEventListener('scroll', this.roundScrollHandler);
+    }
+    this.indicatorButtons.forEach((btn, idx) => {
+      btn.onclick = () => this.scrollToRound(idx);
+      btn.setAttribute('aria-label', `Round ${idx + 1}`);
+    });
+    this.activeRoundIndex = 0;
+    this.updateActiveDot();
+  }
+
+  private cleanupCarousel() {
+    if (this.roundContainer) {
+      this.roundContainer.removeEventListener('scroll', this.roundScrollHandler);
+    }
+    this.roundElements = [];
+    this.indicatorButtons = [];
+    this.activeRoundIndex = 0;
+    this.roundContainer = undefined;
+    this.containerPaddingLeft = 0;
+  }
+
+  private scrollToRound(index: number) {
+    const target = this.roundElements[index];
+    if (!target || !this.roundContainer) return;
+    const containerWidth = this.roundContainer.clientWidth;
+    const targetCenter = (target.offsetLeft - this.containerPaddingLeft) + target.clientWidth / 2;
+    const scrollTarget = Math.max(0, targetCenter - containerWidth / 2);
+    this.roundContainer.scrollTo({
+      left: scrollTarget,
+      behavior: 'smooth'
+    });
+    this.setActiveRound(index);
+  }
+
+  private setActiveRound(index: number) {
+    const clamped = Math.max(0, Math.min(this.roundElements.length - 1, index));
+    if (clamped === this.activeRoundIndex) return;
+    this.activeRoundIndex = clamped;
+    this.updateActiveDot();
+  }
+
+  private updateActiveDot() {
+    this.indicatorButtons.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx === this.activeRoundIndex);
+    });
+  }
+
   public destroy() {
+    this.cleanupCarousel();
     if (this.root?.parentElement) {
       this.root.parentElement.removeChild(this.root);
     }

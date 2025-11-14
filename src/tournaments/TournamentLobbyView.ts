@@ -246,8 +246,7 @@ export class TournamentLobbyView {
     this.standingsView.mount(this.leaderboardHost);
     this.standingsView.render(entries, totalMatches, currentUserId);
     this.leftToggle?.classList.remove('selected');
-    this.rightToggle?.classList.add('selected');
-    if (this.roundLabel) this.roundLabel.textContent = 'Standings';
+    this.rightToggle?.classList.add('selected');    
   }
 
   public showLeaderboard(rows: Array<{ userName: string; ppr: number; isMe?: boolean }>) {

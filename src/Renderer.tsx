@@ -1826,7 +1826,16 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       return;
     }
 
+    // Deduplicate users by userId (in case user has multiple tabs open)
+    const uniqueUsers = new Map<string, PresenceMeta>();
     users.forEach(u => {
+      if (!uniqueUsers.has(u.userId)) {
+        uniqueUsers.set(u.userId, u);
+      }
+    });
+    const deduplicatedUsers = Array.from(uniqueUsers.values());
+
+    deduplicatedUsers.forEach(u => {
       const row = document.createElement('div');
       row.className = 'skeech-lobby-row';
       row.setAttribute('role', 'option');
