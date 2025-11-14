@@ -98,7 +98,7 @@ export class Renderer {
   private isIntroActive = false;
   public isAIGame: boolean = false;
   public isGameOver = false;
-  public isObserver = false;
+  private _isObserver = false;
   public gameState: GameState | null = null;
   public stats: IUser | null = null;
   private leftWidgetManager?: WidgetManager;
@@ -109,6 +109,8 @@ export class Renderer {
   private lightingFreezeUntil: number = 0;
   // Tutorial state
   private tutorialManager: TutorialManager = new TutorialManager();
+  private tutorialBlocker: HTMLDivElement | null = null;
+  private nextBallButton: HTMLButtonElement | null = null;
 
   public reset() {
     this.opponentHasQuit = false;
@@ -153,7 +155,32 @@ export class Renderer {
     this.profileManager.setCurrentUser(this.currentUser);
   }
 
-  setIsMyTurn(isMyTurn: boolean) { this.isMyTurn = isMyTurn; }
+  setIsMyTurn(isMyTurn: boolean) {
+    this.isMyTurn = isMyTurn;
+    this.updateNextBallButtonState();
+  }
+
+  private canUseNextBall(): boolean {
+    return !this.isObserver && this.isMyTurn;
+  }
+
+  private updateNextBallButtonState() {
+    if (!this.nextBallButton) return;
+    const disabled = !this.canUseNextBall();
+    this.nextBallButton.disabled = disabled;
+    this.nextBallButton.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    this.nextBallButton.title = disabled ? 'Wait for your turn before skipping ahead.' : 'Skip to the next ball';
+  }
+
+  public get isObserver(): boolean {
+    return this._isObserver;
+  }
+
+  public set isObserver(value: boolean) {
+    if (this._isObserver === value) return;
+    this._isObserver = value;
+    this.updateNextBallButtonState();
+  }
 
   public updateLobbyProfileImage() {
     const lobbyProfileImage = document.getElementById('lobbyProfileImage') as HTMLImageElement;
@@ -239,7 +266,17 @@ export class Renderer {
     this.tutorialManager = manager;
   }
 
+  private ensureTutorialBlocker() {
+    if (this.tutorialBlocker) return;
+    this.tutorialBlocker = document.createElement('div');
+    this.tutorialBlocker.className = 'tutorial-blocker-overlay';
+    document.body.appendChild(this.tutorialBlocker);
+  }
+
   setTutorialBlocking(blocked: boolean) {
+    this.ensureTutorialBlocker();
+    if (!this.tutorialBlocker) return;
+    this.tutorialBlocker.classList.toggle('active', blocked);
     document.body.classList.toggle('tutorial-blocking', blocked);
   }
 
@@ -853,11 +890,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     menuDropdown.innerHTML = '';
 
     const menuItems: Array<{ label: string; handler: () => void }> = [];
-
-    // Observer mode has special menu
-    if (this.isObserver) {
-      menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
-      // Render and return early - observers only get the exit option
+    const renderMenuItems = () => {
       menuItems.forEach((item) => {
         const menuItem = document.createElement("button");
         menuItem.className = "menu-item";
@@ -865,6 +898,25 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         menuItem.onclick = item.handler;
         menuDropdown.appendChild(menuItem);
       });
+    };
+
+    if (this.tutorialManager.isActive) {
+      menuItems.push({
+        label: "Exit Tutorial",
+        handler: () => {
+          this.hideMenu('game-menu-dropdown');
+          this.handlers.returnToLobby?.();
+        }
+      });
+      renderMenuItems();
+      return;
+    }
+
+    // Observer mode has special menu
+    if (this.isObserver) {
+      menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
+      // Render and return early - observers only get the exit option
+      renderMenuItems();
       return;
     }
 
@@ -892,13 +944,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       }
     }
 
-    menuItems.forEach((item) => {
-      const menuItem = document.createElement("button");
-      menuItem.className = "menu-item";
-      menuItem.textContent = item.label;
-      menuItem.onclick = item.handler;
-      menuDropdown.appendChild(menuItem);
-    });
+    renderMenuItems();
   }
 
   // Public wrapper to refresh game menu items when mode changes (e.g., observer)
@@ -1111,10 +1157,17 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // leftPanel.appendChild(leftSkeechTracker);
 
     // Next Ball button
-    const nextBallButton = document.createElement("button");
+    const nextBallButton = document.createElement("button") as HTMLButtonElement;
     nextBallButton.textContent = "⏭️";
     nextBallButton.className = "skeech-btn next-ball-btn bottom-gutter-btn";
-    nextBallButton.onclick = () => this.handlers.nextBall?.();
+    nextBallButton.onclick = () => {
+      if (!this.canUseNextBall()) {
+        return;
+      }
+      this.handlers.nextBall?.();
+    };
+    this.nextBallButton = nextBallButton;
+    this.updateNextBallButtonState();
     leftPanel.appendChild(nextBallButton);
     // Hide Next Ball button for observers
     if (this.isObserver) {

@@ -132,7 +132,7 @@ export const RendererTemplates = {
         </details>
       </div>
 
-      <div id="profileAchievements" class="skeech-profile-section" style="display: none;">
+      <div id="profileAchievements" class="skeech-profile-section">
         <details class="profile-accordion">
           <summary>
             <span class="profile-accordion-label achievements-title">🏆 Achievements</span>
@@ -140,7 +140,7 @@ export const RendererTemplates = {
           </summary>
           <div class="profile-accordion-content">
             <div id="achievementsGrid" class="achievements-grid">
-              <!-- Achievements will be populated here -->
+              <div class="achievement-placeholder">Loading achievements...</div>
             </div>
           </div>
         </details>

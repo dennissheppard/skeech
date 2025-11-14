@@ -603,10 +603,74 @@ button {
 
 /* Profile Styles */
 #skeech-profile { position: fixed; inset: 0; display: none; background: var(--dark-blue, #00001C); color: #eee; padding: 4px 20px; box-sizing: border-box; z-index: 2000; }
-.skeech-profile-wrap { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; height: 100%; gap: 8px; }
+.skeech-profile-wrap { max-width: 800px; margin: 0 auto; display: flex; flex-direction: column; height: 100%; gap: 8px; position: relative; }
 .skeech-profile-section { background: rgba(255,255,255,0.06); border: 1px solid #333; border-radius: 12px; padding: 16px; scrollbar-width: none; }
 .skeech-profile-section h3 { margin: 0 0 12px 0; font-size: 18px; font-weight: 600; color: #fff; }
 .skeech-profile-content { overflow-y: auto; }
+.profile-tutorial-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 12px;
+  z-index: 2100;
+  display: none;
+}
+
+.profile-tutorial-overlay.active {
+  display: block;
+}
+
+.profile-tutorial-callout {
+  position: absolute;
+  padding: 12px 16px;
+  background: rgba(0, 0, 0, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  border-radius: 14px;
+  color: #fff;
+  font-size: 18px;
+  max-width: 220px;
+  word-break: break-word;
+  pointer-events: none;
+  z-index: 2110;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  opacity: 0;
+  transform: translate(-10px, -10px);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.profile-tutorial-callout.visible {
+  opacity: 1;
+  transform: translate(0, 0);
+}
+
+.profile-tutorial-callout::after {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 0;
+  height: 0;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  border-right: 8px solid rgba(0, 0, 0, 0.85);
+}
+
+body.tutorial-blocking #skeech-root,
+body.tutorial-blocking #skeech-root * {
+  pointer-events: none;
+}
+
+body.tutorial-blocking #skeech-root .menu-btn,
+body.tutorial-blocking #skeech-root .menu-dropdown,
+body.tutorial-blocking #skeech-root .menu-dropdown *,
+body.tutorial-blocking #skeech-root .menu-btn *,
+body.tutorial-blocking #skeech-root .topbar-menu-btn,
+body.tutorial-blocking #skeech-root .topbar-menu-btn * {
+  pointer-events: auto;
+}
 .skeech-profile-section .profile-accordion {
   width: 100%;
   border: none;
@@ -1505,6 +1569,14 @@ button {
   color: rgba(255, 255, 255, 0.5);
 }
 
+.achievement-placeholder {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.7);
+  padding: 16px 8px;
+}
+
 /* Scrollbar styling for achievements grid */
 .achievements-grid::-webkit-scrollbar {
   width: 8px;
@@ -1524,14 +1596,23 @@ button {
   background: rgba(255, 215, 0, 0.5);
 }
 
-body.tutorial-blocking #skeech-root,
-body.tutorial-blocking #skeech-root * {
-  pointer-events: none;
+.topbar-menu-btn,
+.menu-btn {
+  position: relative;
+  z-index: 10001;
 }
 
-body.tutorial-blocking .menu-btn,
-body.tutorial-blocking .menu-dropdown,
-body.tutorial-blocking .menu-dropdown *,
-body.tutorial-blocking .menu-btn * {
-  pointer-events: auto;
+.tutorial-blocker-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.25);
+  z-index: 9990;
+  display: none;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.tutorial-blocker-overlay.active {
+  display: block;
+  /* Overlay now only provides visual dimming; blocking handled via event listeners */
 }

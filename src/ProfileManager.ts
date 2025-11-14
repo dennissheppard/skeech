@@ -14,12 +14,16 @@ export interface ProfileHandlers {
   calculateUserPPR?: (userId: string) => Promise<number>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
   getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
+  goToTournamentLobby?: (tournamentId: string) => void;
 }
 
 export class ProfileManager {
   private profileRoot!: HTMLDivElement;
   private currentUser: IUser | null = null;
   private handlers: ProfileHandlers = {};
+  private tutorialOverlay?: HTMLDivElement;
+  private tutorialCallout?: HTMLDivElement;
+  private tutorialSequenceTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(handlers: ProfileHandlers) {
     this.handlers = handlers;
@@ -32,8 +36,10 @@ export class ProfileManager {
   public async showProfileModal() {
     this.ensureProfileModalExists();
     this.profileRoot.style.display = 'block';
+    this.hideTutorialCallout();
 
     this.updateUsernameDisplay();
+    this.setProfileImageSource(this.currentUser?.profile_image_url, this.currentUser?.userName);
 
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
@@ -65,10 +71,7 @@ export class ProfileManager {
     if (bgColorLabel) bgColorLabel.textContent = 'Change background color:';
     if (ballColorLabel) ballColorLabel.textContent = 'Change ball color:';
 
-    const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
-    if (profileImagePreview && this.currentUser) {
-      profileImagePreview.src = this.currentUser.profile_image_url || avatarDataUriForName(this.currentUser.userName);
-    }
+    this.setProfileImageSource(this.currentUser?.profile_image_url, this.currentUser?.userName);
 
     await this.updateProfileStats();
     await this.loadUserPreferences();
@@ -80,6 +83,21 @@ export class ProfileManager {
   public async showUserProfile(userId: string, userName: string) {
     this.ensureProfileModalExists();
     this.profileRoot.style.display = 'block';
+    this.hideTutorialCallout();
+
+    const isSelf = this.currentUser?.id === userId;
+    let fetchedUserData: IUser | null = null;
+    try {
+      fetchedUserData = await this.handlers.getUserData?.(userId) ?? null;
+    } catch (error) {
+      console.error('Failed to fetch user data for profile view', error);
+    }
+    if (isSelf && fetchedUserData) {
+      this.currentUser = { ...this.currentUser, ...fetchedUserData };
+    }
+    const displayName = fetchedUserData?.userName || userName || this.currentUser?.userName || 'Player';
+    const imageUrl = fetchedUserData?.profile_image_url || (isSelf ? this.currentUser?.profile_image_url : undefined);
+    this.setProfileImageSource(imageUrl, displayName);
 
     const usernameSection = this.profileRoot.querySelector('#usernameSection') as HTMLElement;
     const editUsernameBtn = this.profileRoot.querySelector('#editUsernameBtn') as HTMLElement;
@@ -93,7 +111,7 @@ export class ProfileManager {
     const bgColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#backgroundColorPicker');
     const ballColorPicker = this.profileRoot.querySelector<HTMLInputElement>('#ballColorPicker');
 
-    if (this.currentUser && userId === this.currentUser.id) {
+    if (this.currentUser && isSelf) {
       // Viewing own profile - show everything
       if (usernameSection) usernameSection.style.display = 'block';
       if (editUsernameBtn) editUsernameBtn.style.display = 'inline-block';
@@ -117,7 +135,7 @@ export class ProfileManager {
       await this.loadAchievements(userId);
     } else {
       // Viewing another player's profile - show all info but hide edit buttons
-      const userData = await this.handlers.getUserData?.(userId);
+      const userData = fetchedUserData;
 
       // Show username section but hide edit button
       if (usernameSection) usernameSection.style.display = 'block';
@@ -134,10 +152,7 @@ export class ProfileManager {
       if (profileImageLabel) profileImageLabel.style.display = 'none';
       if (uploadStatus) uploadStatus.style.display = 'none';
 
-      const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
-      if (profileImagePreview && userData) {
-        profileImagePreview.src = userData.profile_image_url || avatarDataUriForName(userData.userName);
-      }
+      this.setProfileImageSource(userData?.profile_image_url, userData?.userName || userName);
 
       // Show preferences section but disable color pickers and hide save buttons
       if (prefsSection) prefsSection.style.display = 'block';
@@ -153,7 +168,7 @@ export class ProfileManager {
       if (ballColorLabel) ballColorLabel.textContent = 'Ball color:';
 
       // Load and display the other user's color preferences
-      await this.loadOtherUserPreferences(userId);
+    await this.loadOtherUserPreferences(userId);
 
       // Hide logout section
       if (logoutSection) logoutSection.style.display = 'none';
@@ -168,11 +183,14 @@ export class ProfileManager {
     if (this.profileRoot) {
       this.profileRoot.style.display = 'none';
     }
+    this.hideTutorialCallout();
   }
 
   private ensureProfileModalExists() {
     if (!document.getElementById('skeech-profile')) {
       this.createProfileModal();
+    } else {
+      this.ensureTutorialOverlay();
     }
   }
 
@@ -185,6 +203,9 @@ export class ProfileManager {
     this.profileRoot.id = 'skeech-profile';
     this.profileRoot.innerHTML = RendererTemplates.profile(this.currentUser?.userName || "Player");
     document.body.appendChild(this.profileRoot);
+
+    this.setupAccordionBehavior();
+    this.ensureTutorialOverlay();
 
     this.profileRoot.querySelector<HTMLButtonElement>('#profileClose')!.onclick = () => this.hideProfileModal();
     this.profileRoot.querySelector<HTMLButtonElement>('#saveBackgroundColor')!.onclick = () => this.saveBackgroundColor();
@@ -213,6 +234,88 @@ export class ProfileManager {
         reader.readAsDataURL(file);
         this.uploadProfileImage(file, uploadStatus);
       }
+    });
+  }
+
+  private ensureTutorialOverlay() {
+    if (!this.profileRoot || this.tutorialOverlay) return;
+    const overlay = document.createElement('div');
+    overlay.className = 'profile-tutorial-overlay';
+    const callout = document.createElement('div');
+    callout.className = 'profile-tutorial-callout';
+    overlay.appendChild(callout);
+    this.profileRoot.appendChild(overlay);
+    this.tutorialOverlay = overlay;
+    this.tutorialCallout = callout;
+  }
+
+  public showTutorialCallout(targetSelector: string, message: string) {
+    if (!this.profileRoot) return;
+    this.ensureTutorialOverlay();
+    if (!this.tutorialOverlay || !this.tutorialCallout) return;
+    const target = this.profileRoot.querySelector(targetSelector) as HTMLElement | null;
+    if (!target) return;
+    const rootRect = this.profileRoot.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const leftEdge = Math.min(Math.max(targetRect.right - rootRect.left + 12, 16), Math.max(rootRect.width - 220, 16));
+    const topEdge = Math.min(Math.max(targetRect.top - rootRect.top + targetRect.height * 0.5 - 16, 16), Math.max(rootRect.height - 80, 16));
+    this.tutorialCallout.style.left = `${leftEdge}px`;
+    this.tutorialCallout.style.top = `${topEdge}px`;
+    this.tutorialCallout.textContent = message;
+    this.tutorialOverlay.classList.add('active');
+    this.tutorialCallout.classList.add('visible');
+  }
+
+  public hideTutorialCallout() {
+    if (this.tutorialOverlay) {
+      this.tutorialOverlay.classList.remove('active');
+    }
+    if (this.tutorialCallout) {
+      this.tutorialCallout.classList.remove('visible');
+    }
+  }
+
+  private delay(ms: number) {
+    return new Promise<void>((resolve) => setTimeout(resolve, ms));
+  }
+
+  private openAccordionFor(selector: string) {
+    if (!this.profileRoot) return;
+    const target = this.profileRoot.querySelector(selector) as HTMLElement | null;
+    const details = target?.closest('details');
+    if (details) {
+      details.open = true;
+    }
+  }
+
+  public async playProfileTutorialSequence() {
+    if (!this.profileRoot) return;
+    this.hideTutorialCallout();
+    this.showTutorialCallout('#profileImageSection label[for="profileImageInput"]', 'upload your profile photo!');
+    await this.delay(2500);
+    this.openAccordionFor('#profilePreferences');
+    this.showTutorialCallout('#profilePreferences', 'Change your preferences');
+    await this.delay(2500);
+    this.openAccordionFor('#profileStats');
+    this.showTutorialCallout('#profileStats', 'and view your stats or achievements');
+    await this.delay(2500);
+    this.hideProfileModal();
+    await this.delay(2500);
+  }
+
+  private setupAccordionBehavior() {
+    if (!this.profileRoot) return;
+    const accordions = this.profileRoot.querySelectorAll<HTMLDetailsElement>('.profile-accordion');
+    accordions.forEach((accordion) => {
+      const onToggle = () => {
+        if (!accordion.open) return;
+        accordions.forEach((other) => {
+          if (other !== accordion && other.open) {
+            other.open = false;
+          }
+        });
+      };
+      accordion.addEventListener('toggle', onToggle);
     });
   }
 
@@ -324,6 +427,17 @@ export class ProfileManager {
     if (currentUsernameSpan && this.currentUser) {
       currentUsernameSpan.textContent = this.currentUser.userName;
     }
+  }
+
+  private setProfileImageSource(overrideUrl?: string, userName?: string) {
+    const profileImagePreview = this.profileRoot.querySelector('#profileImagePreview') as HTMLImageElement;
+    if (!profileImagePreview) return;
+    if (overrideUrl) {
+      profileImagePreview.src = overrideUrl;
+      return;
+    }
+    const nameForAvatar = userName || this.currentUser?.userName || 'Player';
+    profileImagePreview.src = avatarDataUriForName(nameForAvatar);
   }
 
   private async updateProfileStats() {
@@ -556,13 +670,25 @@ export class ProfileManager {
     const achievementsSection = this.profileRoot.querySelector('#profileAchievements') as HTMLElement;
     const achievementsGrid = this.profileRoot.querySelector('#achievementsGrid') as HTMLElement;
 
-    if (!achievementsSection || !achievementsGrid || !this.handlers.getUserTournamentParticipations || !this.handlers.getTournamentPlayersWithStats) {
+    if (!achievementsSection || !achievementsGrid) {
       return;
     }
 
+    const showPlaceholder = (text: string) => {
+      achievementsSection.style.display = 'block';
+      achievementsGrid.innerHTML = `<div class="achievement-placeholder">${text}</div>`;
+    };
+
+    if (!this.handlers.getUserTournamentParticipations || !this.handlers.getTournamentPlayersWithStats) {
+      showPlaceholder('Achievements unavailable right now.');
+      return;
+    }
+
+    showPlaceholder('Loading achievements...');
+
     try {
       const participations = await this.handlers.getUserTournamentParticipations(userId);
-      const achievements: Array<{ label: string; value?: string; tournamentName: string; date: string }> = [];
+      const achievements: Array<{ label: string; value?: string; tournamentName: string; date: string; tournamentId: string }> = [];
 
       for (const p of participations) {
         // Only process completed tournaments
@@ -585,22 +711,35 @@ export class ProfileManager {
           achievements.push({
             ...award,
             tournamentName,
-            date
+            date,
+            tournamentId
           });
         }
       }
 
       if (achievements.length === 0) {
-        achievementsSection.style.display = 'none';
+        showPlaceholder('No tournament achievements yet. Join a bracket to earn some!');
         return;
       }
 
       // Show and populate achievements
       achievementsSection.style.display = 'block';
       achievementsGrid.innerHTML = achievements.map(a => this.renderAchievementCard(a)).join('');
+
+      // Add click handlers to achievement cards
+      const cards = achievementsGrid.querySelectorAll('.achievement-card');
+      cards.forEach(card => {
+        card.addEventListener('click', () => {
+          const tournamentId = (card as HTMLElement).dataset.tournamentId;
+          if (tournamentId && this.handlers.goToTournamentLobby) {
+            this.hideProfileModal();
+            this.handlers.goToTournamentLobby(tournamentId);
+          }
+        });
+      });
     } catch (error) {
       console.error('Failed to load achievements:', error);
-      achievementsSection.style.display = 'none';
+      showPlaceholder('Could not load achievements. Try again later.');
     }
   }
 
@@ -692,12 +831,12 @@ export class ProfileManager {
     return awards;
   }
 
-  private renderAchievementCard(achievement: { label: string; value?: string; tournamentName: string; date: string }): string {
+  private renderAchievementCard(achievement: { label: string; value?: string; tournamentName: string; date: string; tournamentId: string }): string {
     // Pick emoji based on award type
     const emoji = this.getAwardEmoji(achievement.label);
 
     return `
-      <div class="achievement-card">
+      <div class="achievement-card" data-tournament-id="${achievement.tournamentId}">
         <div class="achievement-emoji">${emoji}</div>
         <div class="achievement-label">${achievement.label}</div>
         ${achievement.value ? `<div class="achievement-value">${achievement.value}</div>` : ''}

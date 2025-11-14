@@ -51,6 +51,7 @@ export class BoardLighting {
     duration: number;
     effect: 'glow' | 'pulse' | 'fade';
     rotation?: number;  // Rotation angle in radians for chevron text
+    linePerspectiveShrink: number;
   }> = [];
 
   // 🎯 TURN INDICATOR LIGHTS
@@ -177,6 +178,7 @@ export class BoardLighting {
     effect?: 'glow' | 'pulse' | 'fade';  // Animation effect
     intensity?: number;       // Glow brightness (0-1)
     rotation?: number;        // Rotation angle in radians for chevron text
+    linePerspectiveShrink?: number; // Amount the perspective scale drops each line (0-1)
   } = {}) {
     const {
       duration = 2000,
@@ -198,6 +200,7 @@ export class BoardLighting {
     };
 
     const finalColor = colorMap[color as keyof typeof colorMap] || color;
+    const linePerspectiveShrink = Math.max(0, Math.min(1, options.linePerspectiveShrink ?? 0.15));
 
     // Split long text into multiple lines for vertical stacking
     const splitText = (text: string): string[] => {
@@ -239,15 +242,33 @@ export class BoardLighting {
       startTime: performance.now(),
       duration,
       effect,
-      rotation
+      rotation,
+      linePerspectiveShrink
     });
   }
 
   /**
    * 🔤 CLEAR ALL MESSAGES
    */
+  private tutorialIntroTimeout: ReturnType<typeof setTimeout> | null = null;
+  private tutorialIntroCompletionTimeout: ReturnType<typeof setTimeout> | null = null;
+  private tutorialIntroCompleteCallback: (() => void) | null = null;
+
   clearMessages() {
     this.messageQueue = [];
+    this.clearTutorialIntroTimer();
+  }
+
+  private clearTutorialIntroTimer() {
+    if (this.tutorialIntroTimeout !== null) {
+      clearTimeout(this.tutorialIntroTimeout);
+      this.tutorialIntroTimeout = null;
+    }
+    if (this.tutorialIntroCompletionTimeout !== null) {
+      clearTimeout(this.tutorialIntroCompletionTimeout);
+      this.tutorialIntroCompletionTimeout = null;
+    }
+    this.tutorialIntroCompleteCallback = null;
   }
 
   /**
@@ -391,14 +412,21 @@ export class BoardLighting {
 
     if (mode === 'fixed') {
       // FIXED MODE: All words appear at the same position, replacing each other
+      const lineShrinkPercent = Math.max(0, Math.min(100, positioning.lineShrink ?? 0));
+      const shrinkFactor = 1 - (lineShrinkPercent / 100);
+      const linePerspectiveShrink = Math.max(0, Math.min(1, positioning.linePerspectiveShrink ?? 0.15));
       words.forEach((word, i) => {
         setTimeout(() => {
-          this.showMessage(word, baseStartX, baseStartY, {
-            duration,
-            fontSize,
-            color,
-            effect
-          });
+          const lineFontSize = lineShrinkPercent > 0
+            ? fontSize * Math.pow(shrinkFactor, i)
+            : fontSize;
+           this.showMessage(word, baseStartX, baseStartY, {
+             duration,
+             fontSize: lineFontSize,
+             color,
+             effect,
+             linePerspectiveShrink
+           });
         }, i * delay);
       });
     } else if (mode === 'staggered') {
@@ -623,6 +651,41 @@ export class BoardLighting {
       effect: 'glow',
       duration: duration
     });
+  }
+
+  /**
+   * 🎓 TUTORIAL INTRODUCTION - Show welcome messages
+   */
+  showTutorialIntro(duration: number = 5000, onComplete?: () => void) {
+    this.clearMessages();
+    const firstDuration = duration;
+    this.showMessage('How to play SkrollrRollr!', 0.5, 0.45, {
+      fontSize: 36,
+      color: 'white',
+      effect: 'glow',
+      duration: firstDuration
+    });
+
+    this.clearTutorialIntroTimer();
+    const delay = 2000;
+    const secondDuration = Math.max(1500, duration - delay);
+    this.tutorialIntroTimeout = setTimeout(() => {
+      this.showMessage('Skroll to roll!', 0.5, 0.58, {
+        fontSize: 30,
+        color: 'lime',
+        effect: 'pulse',
+        duration: secondDuration
+      });
+      this.tutorialIntroTimeout = null;
+      if (onComplete) {
+        this.tutorialIntroCompleteCallback = onComplete;
+        this.tutorialIntroCompletionTimeout = setTimeout(() => {
+          this.tutorialIntroCompleteCallback?.();
+          this.tutorialIntroCompleteCallback = null;
+          this.tutorialIntroCompletionTimeout = null;
+        }, secondDuration);
+      }
+    }, delay);
   }
 
 
@@ -1237,7 +1300,8 @@ export class BoardLighting {
         const lineY = startY + index * lineSpacing;
 
         // 🎬 STAR WARS PERSPECTIVE - Each line gets smaller as it goes "up" (further away)
-        const perspectiveFactor = 1 - (index * 0.15); // Each line 15% smaller than the one below
+        const perspectivesShrink = Math.max(0, Math.min(1, msg.linePerspectiveShrink));
+        const perspectiveFactor = 1 - (index * perspectivesShrink); // Each line smaller than the one below
         const lineScale = Math.max(0.3, perspectiveFactor); // Don't shrink below 30%
 
         ctx.save(); // Save state for this line

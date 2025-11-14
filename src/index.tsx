@@ -258,12 +258,6 @@ class Skeech {
   opponentRollResult!: RollResult;
   pendingBallReset = false;
 
-  // Drop any opponent roll results that arrive immediately after a phase flip
-  // to Retribution/Sudden Death. This guards against late path playback being
-  // applied to the new turn's player.
-  // REMOVED: Part of old guard system - no longer needed with path-based sync
-  // private dropOpponentResultsUntil: number = 0;
-
   constructor() {
     this.renderer.setTutorialManager(this.tutorialManager);
     this.tutorialManager.setTiltHandler((tilt) => {
@@ -279,7 +273,27 @@ class Skeech {
       this.renderer.updateSpeedWidgets(totalSpeed);
     });
     this.tutorialManager.setMessageHandler((text, messageData) => this.renderer.showPositionedMessage(text, messageData));
+    this.tutorialManager.setClearMessagesHandler(() => this.renderer.clearPinballMessages());
+    this.tutorialManager.setProfileGuideHandler(async () => {
+      if (!this.currentUser) return;
+      try {
+        await this.renderer.profileManager.showUserProfile(this.currentUser.id, this.currentUser.userName);
+        await this.renderer.profileManager.playProfileTutorialSequence();
+        console.log('after tutorial is it my turn, yet? ' + this.isMyTurn);
+        while (!this.isMyTurn) {
+          console.log('oops, robo was not finished!');
+          await this.delay(250);
+        }
+        this.tutorialManager.startCurveSequence();
+      } catch (error) {
+        console.error('[tutorial] failed to show profile guide', error);
+      }
+    });
     this.tutorialManager.setInteractionHandler(blocked => this.renderer.setTutorialBlocking(blocked));
+  }
+
+  private delay(ms: number) {
+    return new Promise<void>((resolve) => setTimeout(resolve, ms));
   }
 
   async init() {
@@ -574,8 +588,17 @@ class Skeech {
     this.currentUser = loginResult.user;
     if(!this.currentUser) return;
     this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
-    this.tutorialManager.setActive(true);
+    console.log('user created when? '+ this.currentUser.createdAt);    
     this.renderer.buildDOM();
+
+    const createdAtMs = new Date(this.currentUser.createdAt).getTime();
+    const diff = Date.now() - createdAtMs;
+    console.log('now is: ' + Date.now());
+    console.log('and created - now is: ' + diff);
+    const shouldRunTutorial = createdAtMs > 0 && diff <= 10000;
+    this.tutorialManager.setActive(shouldRunTutorial);
+    
+    
     this.lobbyManager.userJoin(this.currentUser);
     this.renderer.setCurrentUser(this.currentUser);
     const lobbyEl = document.getElementById('skeech-lobby')!;
@@ -583,23 +606,27 @@ class Skeech {
         loadGame: (gameId) => this.loadGame(gameId),
         forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt)
     }, this.lastSeenTime);
+    if (shouldRunTutorial) {
+      this.renderer.hideLobby();
+      this.lobbyController?.hide();
+      await this.startAIChallenge(true); // Start with tutorial
+    } 
     await this.lobbyManager.initialSyncComplete;
     if (!this.tutorialManager.isActive) {
       this.lobbyController.enterLobby(this.currentUser);
     }
     localStorage.setItem('lastSeenTime', new Date().toISOString());
-    this.renderer.updatePlayerCards(this.currentUser);
-    this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
+    //this.renderer.updatePlayerCards(this.currentUser);
+    //this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
+
 
     // Expose app instance globally for widgets
     (window as any).skeechApp = this;
 
     // Force tutorial mode for every login while testing
-    this.renderer.isAIGame = true;
+    //this.renderer.isAIGame = true;
     (this.renderer as any).testMode = false;
-    this.renderer.hideLobby();
-    this.lobbyController?.hide();
-    await this.startAIChallenge(true); // Start with tutorial
+    
   }
 
   private randomFour(): string {
@@ -2365,6 +2392,7 @@ class Skeech {
     }
     // In AI games: currentPlayer 0 = human, currentPlayer 1 = AI. isMyTurn = true means it's the human's turn. isMyTurn = false means it's the AI's turn
     if (!this.isMyTurn && this.currentPlayer === 1) {
+      this.tutorialManager.notifyAITurnStarted();
       // It's the AI's turn - get the ball start position and current tilt
       const { play: playW } = this.world.worldRects();
       const launchMarginW = Math.max(this.ball.r * 1.25, 0.03 * playW.h);
@@ -2861,7 +2889,7 @@ class Skeech {
   // round: ${this.round}`);
   }
 
-  async startAIChallenge(tutorial: boolean = true) {
+  async startAIChallenge(tutorial: boolean = false) {
     this.tutorialManager.setActive(tutorial);
     if (tutorial) {
       this.tutorialManager.showPointer();
@@ -2909,7 +2937,7 @@ class Skeech {
     (window as any).game = this;    
     this.renderer.startPinballLightShow();
     if (tutorial) {
-      this.renderer.showTutorialIntroOnBoard(5000, () => this.tutorialManager.onIntroComplete());
+      this.renderer.showTutorialIntroOnBoard(3000, () => this.tutorialManager.onIntroComplete());
     } else {
       this.renderer.showMatchIntroOnBoard(this.currentUser.userName, this.aiPlayer.userName, 5000);
     }
@@ -2959,6 +2987,9 @@ class Skeech {
   //Handle AI move by applying the RollInput to the game state. Uses the same velocity conversion logic as human input
   
   private handleAIMove(rollInput: RollInput) {    
+    if (this.tutorialManager.isActive){
+      rollInput.tiltX = -50;
+    }
     this.physics.tiltX = rollInput.tiltX;    
     const { play: playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
     const { play: playW } = this.world.worldRects();    
@@ -3365,6 +3396,9 @@ class Skeech {
 
   async returnToLobby() {
     // Ensure game loop and animations are stopped to avoid background updates
+    if (this.tutorialManager.isActive) {
+      this.tutorialManager.setActive(false);
+    }
     try { this.renderer.stopLoop(); } catch {}
     try { this.renderer.dispose(); } catch {}
     try { this.physics.stop(); } catch {}

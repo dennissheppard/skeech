@@ -955,42 +955,42 @@ if (this.tournamentType === 'bracket') {
 
 Recommended order of implementation for a future developer:
 
-### Step 1: Database (1 day)
+### Step 1: Database 
 1. Create migration file
 2. Run migration on dev environment
 3. Test column additions and JSONB operations
 
-### Step 2: Core Logic (2 days)
+### Step 2: Core Logic 
 1. Implement `RoundRobinScheduler.ts`
 2. Implement `RoundRobinStandings.ts`
 3. Add unit tests for both
 
-### Step 3: Repository Layer (1 day)
+### Step 3: Repository Layer 
 1. Add `startRoundRobinTournament()`
 2. Add `recordRoundRobinMatchResult()`
 3. Test with mock data
 
-### Step 4: UI Components (2 days)
+### Step 4: UI Components 
 1. Create `StandingsView.ts`
 2. Add CSS styling
 3. Test rendering with mock standings
 
-### Step 5: Controller Integration (2 days)
+### Step 5: Controller Integration 
 1. Update `TournamentLobbyController` with type detection
 2. Add round-robin branches
 3. Wire up match clicks and result recording
 
-### Step 6: Creation Flow (1 day)
+### Step 6: Creation Flow 
 1. Update tournament creation modal
 2. Add type selection dropdown
 3. Test end-to-end tournament creation
 
-### Step 7: Testing & Polish (2 days)
+### Step 7: Testing & Polish 
 1. Manual testing of all flows
 2. Fix bugs and edge cases
 3. Add loading states and error handling
 
-**Total Estimated Time: 11 days**
+
 
 ---
 
