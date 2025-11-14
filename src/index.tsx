@@ -9,6 +9,7 @@ import { Renderer } from './Renderer';
 import { EventBus } from './events/EventBus';
 import { AchievementsTracker } from './achievements/AchievementsTracker';
 import { PhysicsEngine, Vec, estimateSpin } from './PhysicsEngine';
+import { TutorialManager } from './tutorial/TutorialManager';
 import { LoginManager } from "./LoginManager";
 import * as sw from "./serviceWorkerRegistration";
 import { LobbyManager, PresenceMeta } from './LobbyManager';
@@ -127,6 +128,9 @@ class Skeech {
   aiPlayer: AIPlayer | null = null;  // AI opponent for solo games
   // Prevent presence-driven lobby flashes during tournament navigation
   private suppressLobbyAutoShow: boolean = false;
+
+  // Tutorial manager tracks tutorial flags and renders overlays
+  tutorialManager = new TutorialManager();
 
   // Observer mode
   isObserver = false;              // Am I watching as observer?
@@ -259,6 +263,24 @@ class Skeech {
   // applied to the new turn's player.
   // REMOVED: Part of old guard system - no longer needed with path-based sync
   // private dropOpponentResultsUntil: number = 0;
+
+  constructor() {
+    this.renderer.setTutorialManager(this.tutorialManager);
+    this.tutorialManager.setTiltHandler((tilt) => {
+      this.physics.tiltX = tilt;
+      this.physics.amountOfRandomTilt = 0;
+    });
+    this.tutorialManager.setLaunchHandler(({ vx, vy, spin }) => {
+      this.resetBall();
+      this.ball.vel = { x: vx, y: vy };
+      this.ball.spin = spin;
+      this.ball.rolling = true;
+      const totalSpeed = Math.hypot(vx, vy);
+      this.renderer.updateSpeedWidgets(totalSpeed);
+    });
+    this.tutorialManager.setMessageHandler((text, messageData) => this.renderer.showPositionedMessage(text, messageData));
+    this.tutorialManager.setInteractionHandler(blocked => this.renderer.setTutorialBlocking(blocked));
+  }
 
   async init() {
     this.renderer.setHandlers({
@@ -448,6 +470,7 @@ class Skeech {
     
     this.lobbyManager.setHandlers({
       showLobby: (users: PresenceMeta[]) => {
+        if (this.tutorialManager.isActive) return;
         const tl = document.getElementById('tourney-lobby');
         // Do not auto-show lobby if tournament view or an active match is up
         if (tl || this.matchControls || this.isMultiplayer) return;
@@ -547,26 +570,36 @@ class Skeech {
     // Initialize testMode to false on renderer
     (this.renderer as any).testMode = false;
 
-    this.currentUser = await this.loginManager.initLoginFlow();
-    if(!this.currentUser) return;    
+    const loginResult = await this.loginManager.initLoginFlow();
+    this.currentUser = loginResult.user;
+    if(!this.currentUser) return;
     this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
+    this.tutorialManager.setActive(true);
     this.renderer.buildDOM();
     this.lobbyManager.userJoin(this.currentUser);
-    this.renderer.setCurrentUser(this.currentUser);    
+    this.renderer.setCurrentUser(this.currentUser);
     const lobbyEl = document.getElementById('skeech-lobby')!;
     this.lobbyController = new LobbyController(this.repo, lobbyEl, {
         loadGame: (gameId) => this.loadGame(gameId),
         forfeitGame: (gameId, isMyTurn, updatedAt) => this.handleForfeitRequest(gameId, isMyTurn, updatedAt)
     }, this.lastSeenTime);
-    this.lobbyManager.userJoin(this.currentUser);
-    await this.lobbyManager.initialSyncComplete;    
-    this.lobbyController.enterLobby(this.currentUser);
+    await this.lobbyManager.initialSyncComplete;
+    if (!this.tutorialManager.isActive) {
+      this.lobbyController.enterLobby(this.currentUser);
+    }
     localStorage.setItem('lastSeenTime', new Date().toISOString());
     this.renderer.updatePlayerCards(this.currentUser);
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
 
     // Expose app instance globally for widgets
-    (window as any).skeechApp = this;    
+    (window as any).skeechApp = this;
+
+    // Force tutorial mode for every login while testing
+    this.renderer.isAIGame = true;
+    (this.renderer as any).testMode = false;
+    this.renderer.hideLobby();
+    this.lobbyController?.hide();
+    await this.startAIChallenge(true); // Start with tutorial
   }
 
   private randomFour(): string {
@@ -1052,7 +1085,11 @@ class Skeech {
             this.pathBatchTimer = null;
           }
           // Don't send final batch yet - wait for game state to update in nextBall()
-          this.needsFinalBatchSend = true;          
+        this.needsFinalBatchSend = true;          
+        }
+
+        if (this.tutorialManager.isActive) {
+          this.tutorialManager.handleDitch();
         }
 
         this.nextBall('ditch');
@@ -1107,6 +1144,10 @@ class Skeech {
           }
           // Don't send final batch yet - wait for game state to update in onScore()
           this.needsFinalBatchSend = true;          
+        }
+
+        if (this.tutorialManager.isActive) {
+          this.tutorialManager.handleSink(pts);
         }
 
         // Show floater at ball's current position, not hole center
@@ -2820,7 +2861,13 @@ class Skeech {
   // round: ${this.round}`);
   }
 
-  async startAIChallenge() {
+  async startAIChallenge(tutorial: boolean = true) {
+    this.tutorialManager.setActive(tutorial);
+    if (tutorial) {
+      this.tutorialManager.showPointer();
+    } else {
+      this.tutorialManager.hidePointer();
+    }
     await this.resetGame();
     await this.lobbyManager.updateMode('solo');
     this.aiPlayer = new AIPlayer();
@@ -2861,7 +2908,11 @@ class Skeech {
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     (window as any).game = this;    
     this.renderer.startPinballLightShow();
-    this.renderer.showMatchIntroOnBoard(this.currentUser.userName, this.aiPlayer.userName, 5000);
+    if (tutorial) {
+      this.renderer.showTutorialIntroOnBoard(5000, () => this.tutorialManager.onIntroComplete());
+    } else {
+      this.renderer.showMatchIntroOnBoard(this.currentUser.userName, this.aiPlayer.userName, 5000);
+    }
     this.renderer.triggerGameStartRipple();
     setTimeout(() => {
       this.renderer.showBoard();
@@ -2882,7 +2933,7 @@ class Skeech {
         this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.currentUser, undefined, this.players, this.phase, this.bustHistory);
 
         if (this.testMode) {
-          console.log('ÃƒÂ°Ã…Â¸Ã‚Â§Ã‚Âª TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
+          console.log('🔬 TEST MODE ENABLED - Auto-rolling balls. Press Z to stop.');
           // Randomize tilt once when entering test mode
           this.physics.jitterTilt();
           this.testBaseTilt = this.physics.tiltX;  // Store the randomized base tilt
@@ -2978,7 +3029,11 @@ class Skeech {
       this.physics.setTiltDirection(this.currentPlayer);
     }
     this.physics.resetTilt();
-    this.physics.jitterTilt();
+    if (this.tutorialManager.isActive) {
+      this.tutorialManager.applyTilt();
+    } else {
+      this.physics.jitterTilt();
+    }
     this.setRollDeadline();
     this.renderer.round = 1;
     // balls-left already set prior to resetBall
@@ -3499,6 +3554,9 @@ class Skeech {
   prefix() { return `${this.currentUser ? this.currentUser.userName + ': ' : ''}`; }
 
   private triggerTurnStartMessage() {
+    // Skip board messages during tutorial
+    if (this.tutorialManager.isActive) return;
+
     if (this.currentUser) {
       const gameState = {
         consecutiveDitches: 0, // TODO: Track actual consecutive ditches
@@ -3527,6 +3585,9 @@ class Skeech {
   }
 
   private triggerVelocityMessage(velocityY: number) {
+    // Skip board messages during tutorial
+    if (this.tutorialManager.isActive) return;
+
     if (this.currentUser) {
       const gameState = {
         consecutiveDitches: 0, // TODO: Track actual consecutive ditches
@@ -3555,6 +3616,9 @@ class Skeech {
   }
 
   private triggerScoreMessage(score: number) {
+    // Skip board messages during tutorial
+    if (this.tutorialManager.isActive) return;
+
     if (this.currentUser) {
       const gameState = {
         consecutiveDitches: 0, // TODO: Track actual consecutive ditches
@@ -3583,6 +3647,9 @@ class Skeech {
   }
 
   private triggerRetributionFailedMessage() {
+    // Skip board messages during tutorial
+    if (this.tutorialManager.isActive) return;
+
     if (this.currentUser) {
       const gameState = {
         consecutiveDitches: 0,
@@ -3611,6 +3678,9 @@ class Skeech {
   }
 
   private triggerRandomMessage() {
+    // Skip board messages during tutorial
+    if (this.tutorialManager.isActive) return;
+
     if (this.currentUser) {
       const gameState = {
         consecutiveDitches: 0 // Basic state for random messages
@@ -4892,7 +4962,7 @@ if (gameEnded || !this.isMyTurn) {
 
 
 
-private autoRollTestBall() {
+  private autoRollTestBall() {
   if (!this.testMode) return;
 
   this.testStats.totalRolls++;

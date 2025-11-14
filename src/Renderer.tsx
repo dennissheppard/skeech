@@ -15,6 +15,7 @@ import { avatarDataUriForName } from './avatar';
 import { WidgetManager } from './widgets/WidgetManager';
 import { sidePanelConfig } from './widgets/widgetConfig';
 import { TurnScore, deriveTurnScoreHistory } from './index';
+import { TutorialManager } from './tutorial/TutorialManager';
 export type BallView = { pos:{x:number;y:number}; r:number };
 // Cap devicePixelRatio to reduce overdraw on high-DPI 4K displays (Chrome on Windows)
 const MAX_DPR = 1.5;
@@ -106,6 +107,8 @@ export class Renderer {
   // should not show any skeech/target hole lighting. This guards against
   // late passive path events re-lighting holes after a phase transition.
   private lightingFreezeUntil: number = 0;
+  // Tutorial state
+  private tutorialManager: TutorialManager = new TutorialManager();
 
   public reset() {
     this.opponentHasQuit = false;
@@ -230,6 +233,14 @@ export class Renderer {
     this.currentUser = user;
     this.ball = ball;
     this.round = round;
+  }
+
+  setTutorialManager(manager: TutorialManager) {
+    this.tutorialManager = manager;
+  }
+
+  setTutorialBlocking(blocked: boolean) {
+    document.body.classList.toggle('tutorial-blocking', blocked);
   }
 
   resize() {
@@ -375,6 +386,9 @@ export class Renderer {
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.arc(ballScreen.x, ballScreen.y, ballScreenR, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.arc(ballScreen.x - 0.35 * ballScreenR, ballScreen.y - 0.35 * ballScreenR, Math.max(1, ballScreenR * 0.38), 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+
+      // Draw tutorial pointer if in tutorial mode
+      this.tutorialManager.drawPointer(ctx, ballScreen.x, ballScreen.y, ballScreenR, performance.now());
     }
 
     this.drawFloaters(ctx, performance.now());
@@ -470,6 +484,14 @@ export class Renderer {
     this.boardLighting.showMatchIntro(player1Name, aiName, duration);
     setTimeout(() => {
         this.isIntroActive = false;
+    }, duration);
+  }
+
+  public showTutorialIntroOnBoard(duration: number = 5000, onComplete?: () => void) {
+    this.isIntroActive = true;
+    this.boardLighting.showTutorialIntro(duration, onComplete);
+    setTimeout(() => {
+      this.isIntroActive = false;
     }, duration);
   }
 
@@ -1226,6 +1248,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   }
 
   private handleDown(e: PointerEvent) {
+    if (this.tutorialManager.shouldBlockInteractions()) return;
     if (!this.isMyTurn) return;
 
     // Stop pinball light show when player starts rolling
@@ -1242,12 +1265,14 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.handlers.input?.down?.(p, performance.now());
   }
   private handleMove(e: PointerEvent) {
+    if (this.tutorialManager.shouldBlockInteractions()) return;
     if (!this.isMyTurn) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     this.handlers.input?.move?.(p, performance.now());
   }
   private handleUp(e: PointerEvent) {
+    if (this.tutorialManager.shouldBlockInteractions()) return;
     if (!this.isMyTurn) return;
     const rect = (e.target as HTMLElement).getBoundingClientRect();
     const p = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -1577,6 +1602,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   /** Show lobby and hide the board grid */
   public showLobby(users: PresenceMeta[]) {
+    if (this.tutorialManager.isActive) {
+      return;
+    }
     // Defensive guard: Ensure lobby and board are mutually exclusive
     //console.log("showing lobby ");
     //console.trace();
