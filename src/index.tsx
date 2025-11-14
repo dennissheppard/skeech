@@ -596,10 +596,9 @@ class Skeech {
     console.log('now is: ' + Date.now());
     console.log('and created - now is: ' + diff);
     const shouldRunTutorial = createdAtMs > 0 && diff <= 10000;
-    this.tutorialManager.setActive(shouldRunTutorial);
+    this.tutorialManager.setActive(shouldRunTutorial);    
     
     
-    this.lobbyManager.userJoin(this.currentUser);
     this.renderer.setCurrentUser(this.currentUser);
     const lobbyEl = document.getElementById('skeech-lobby')!;
     this.lobbyController = new LobbyController(this.repo, lobbyEl, {
@@ -610,9 +609,10 @@ class Skeech {
       this.renderer.hideLobby();
       this.lobbyController?.hide();
       await this.startAIChallenge(true); // Start with tutorial
-    } 
-    await this.lobbyManager.initialSyncComplete;
+    }    
     if (!this.tutorialManager.isActive) {
+      this.lobbyManager.userJoin(this.currentUser);
+      await this.lobbyManager.initialSyncComplete;
       this.lobbyController.enterLobby(this.currentUser);
     }
     localStorage.setItem('lastSeenTime', new Date().toISOString());
@@ -3407,14 +3407,18 @@ class Skeech {
     this.renderer.hideRetributionOverlay();
     this.renderer.hideSuddenDeathOverlay();
 
+    
+
     // Refresh user stats from DB (including PPR calculated from games)
     const freshUser = await this.repo.getUserById(this.currentUser.id);
     if (freshUser) {
       // Calculate PPR from completed games
       freshUser.avgPPR = await this.repo.calculateUserPPR(this.currentUser.id);
       this.currentUser = freshUser;
+      this.lobbyManager.userJoin(this.currentUser);
       this.lobbyManager.currentUser = freshUser; // Update lobby manager's reference
     }
+    
 
     // Only treat as tournament context if the CURRENT game is a tournament game
     const existingTourney = (this as any).tournamentLobby;
@@ -4993,8 +4997,6 @@ if (gameEnded || !this.isMyTurn) {
     this.resetBall();
     this.setRollDeadline();
   }
-
-
 
   private autoRollTestBall() {
   if (!this.testMode) return;
