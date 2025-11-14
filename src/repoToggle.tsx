@@ -26,7 +26,7 @@ export interface RepoAsync {
   getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
   forfeitGame(gameId: string): Promise<void>;
   calculateUserPPR(userId: string): Promise<number>;
-  createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any>;
+  createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any>;
   joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }>;
   listUserTournaments(userId: string): Promise<any[]>;
   startTournamentWithBracket(tournamentId: string): Promise<any>;
@@ -83,7 +83,7 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     console.warn("LocalRepoAsyncAdapter.calculateUserPPR not implemented.");
     return 0;
   }
-  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any> {
+  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any> {
     throw new Error('Tournaments not available in Local mode');
   }
   async joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }> {
@@ -273,7 +273,7 @@ export class SupabaseRepoAdapter implements RepoAsync {
   async calculateUserPPR(userId: string): Promise<number> {
     return await this.sb.calculateUserPPR(userId);
   }
-  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number }): Promise<any> {
+  async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any> {
     return await this.sb.createTournament(params);
   }
   async joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }> {

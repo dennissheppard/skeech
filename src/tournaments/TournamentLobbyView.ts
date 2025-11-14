@@ -1,6 +1,11 @@
 ﻿// Lightweight, DOM-only view for the Tournament Registration/Bracket/Results screen
 import { BracketView, BracketData, NameResolver, MatchLiveStatus } from './BracketView';
 import { avatarDataUriForName } from '../avatar';
+import { StandingsView } from './StandingsView';
+import type { StandingsViewEntry } from './StandingsView';
+import { RoundRobinScheduleView } from './RoundRobinScheduleView';
+import type { RoundRobinScheduleOptions } from './RoundRobinScheduleView';
+import type { RoundRobinMatch } from './RoundRobinScheduler';
 
 export type TournamentPlayerVM = {
   userId: string;
@@ -28,7 +33,10 @@ export class TournamentLobbyView {
   private codeEl!: HTMLDivElement;
   private bracketHost!: HTMLDivElement;
   private leaderboardHost!: HTMLDivElement;
+  private scheduleHost!: HTMLDivElement;
   private bracketView: BracketView | null = null;
+  private standingsView: StandingsView | null = null;
+  private scheduleView: RoundRobinScheduleView | null = null;
   private startBtn!: HTMLButtonElement | null;
   private leaveBtn!: HTMLButtonElement | null;
   private backBtn!: HTMLButtonElement | null;
@@ -58,6 +66,7 @@ export class TournamentLobbyView {
     this.countEl = this.root.querySelector('#tourneyPlayerCount') as HTMLDivElement;
     this.codeEl = this.root.querySelector('#tourneyCode') as HTMLDivElement;
     this.bracketHost = this.root.querySelector('#tourneyBracket') as HTMLDivElement;
+    this.scheduleHost = this.root.querySelector('#tourneySchedule') as HTMLDivElement;
     this.leaderboardHost = this.root.querySelector('#tourneyLeaderboard') as HTMLDivElement;
     this.startBtn = this.root.querySelector('#tourneyStartBtn') as HTMLButtonElement | null;
     this.leaveBtn = this.root.querySelector('#tourneyLeaveBtn') as HTMLButtonElement | null;
@@ -123,8 +132,6 @@ export class TournamentLobbyView {
       if (!this.leftToggle!.classList.contains('selected')) {
         this.leftToggle!.classList.add('selected');
         this.rightToggle?.classList.remove('selected');
-        if (this.bracketHost) this.bracketHost.style.display = 'block';
-        if (this.leaderboardHost) this.leaderboardHost.style.display = 'none';
         this.handlers.onShowBracket?.();
       }
     };
@@ -132,8 +139,6 @@ export class TournamentLobbyView {
       if (!this.rightToggle!.classList.contains('selected')) {
         this.rightToggle!.classList.add('selected');
         this.leftToggle?.classList.remove('selected');
-        if (this.bracketHost) this.bracketHost.style.display = 'none';
-        if (this.leaderboardHost) this.leaderboardHost.style.display = 'block';
         this.handlers.onShowLeaderboard?.();
       }
     };
@@ -152,6 +157,8 @@ export class TournamentLobbyView {
   }
 
   public destroy() {
+    this.ensureScheduleHidden();
+    this.ensureStandingsHidden();
     if (this.root && this.root.parentElement) {
       this.root.parentElement.removeChild(this.root);
     }
@@ -159,9 +166,12 @@ export class TournamentLobbyView {
 
   public showBracket(bracket: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, focus?: { round: number; matchIndex?: number }, statuses?: Record<string, MatchLiveStatus | undefined>, isCompleted?: boolean, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
     if (!this.bracketHost) return;
+    this.ensureScheduleHidden();
+    this.ensureStandingsHidden();
     if (this.listEl) this.listEl.style.display = 'none';
     this.bracketHost.style.display = 'block';
     if (this.leaderboardHost) this.leaderboardHost.style.display = 'none';
+    if (this.scheduleHost) this.scheduleHost.style.display = 'none';
 
     // When showing the bracket, update header/actions to in-progress state
     if (this.startBtn) this.startBtn.style.display = 'none';
@@ -198,8 +208,52 @@ export class TournamentLobbyView {
     }
   }
 
+  public showSchedule(matches: RoundRobinMatch[], options: RoundRobinScheduleOptions = {}) {
+    if (!this.scheduleHost) return;
+    if (this.listEl) this.listEl.style.display = 'none';
+    if (this.bracketHost) this.bracketHost.style.display = 'none';
+    if (this.leaderboardHost) this.leaderboardHost.style.display = 'none';
+    this.scheduleHost.style.display = 'block';
+    if (this.startBtn) this.startBtn.style.display = 'none';
+    if (this.cancelBtn) this.cancelBtn.style.display = 'none';
+    if (this.leaveBtn) this.leaveBtn.style.display = 'none';
+    if (this.refreshBtn) this.refreshBtn.style.display = 'none';
+    if (this.codeEl) this.codeEl.style.display = 'none';
+    this.ensureStandingsHidden();
+    this.scheduleView?.destroy();
+    this.scheduleView = new RoundRobinScheduleView();
+    this.scheduleView.mount(this.scheduleHost);
+    this.scheduleView.render(matches, options);
+    this.leftToggle?.classList.add('selected');
+    this.rightToggle?.classList.remove('selected');
+    if (this.roundLabel) this.roundLabel.textContent = '';
+  }
+
+  public showRoundRobinStandings(entries: StandingsViewEntry[], totalMatches: number, currentUserId?: string) {
+    if (!this.leaderboardHost) return;
+    this.ensureScheduleHidden();
+    if (this.listEl) this.listEl.style.display = 'none';
+    if (this.bracketHost) this.bracketHost.style.display = 'none';
+    if (this.scheduleHost) this.scheduleHost.style.display = 'none';
+    this.leaderboardHost.style.display = 'block';
+    if (this.startBtn) this.startBtn.style.display = 'none';
+    if (this.cancelBtn) this.cancelBtn.style.display = 'none';
+    if (this.leaveBtn) this.leaveBtn.style.display = 'none';
+    if (this.refreshBtn) this.refreshBtn.style.display = 'none';
+    if (this.codeEl) this.codeEl.style.display = 'none';
+    this.ensureStandingsHidden();
+    this.standingsView = new StandingsView();
+    this.standingsView.mount(this.leaderboardHost);
+    this.standingsView.render(entries, totalMatches, currentUserId);
+    this.leftToggle?.classList.remove('selected');
+    this.rightToggle?.classList.add('selected');
+    if (this.roundLabel) this.roundLabel.textContent = 'Standings';
+  }
+
   public showLeaderboard(rows: Array<{ userName: string; ppr: number; isMe?: boolean }>) {
     if (!this.leaderboardHost) return;
+    this.ensureScheduleHidden();
+    this.ensureStandingsHidden();
     if (this.listEl) this.listEl.style.display = 'none';
     if (this.bracketHost) this.bracketHost.style.display = 'none';
     this.leaderboardHost.style.display = 'block';
@@ -235,6 +289,19 @@ export class TournamentLobbyView {
     }
     this.leaderboardHost.innerHTML = '';
     this.leaderboardHost.appendChild(list);
+  }
+
+  private ensureScheduleHidden() {
+    if (this.scheduleHost) {
+      this.scheduleHost.style.display = 'none';
+    }
+    this.scheduleView?.destroy();
+    this.scheduleView = null;
+  }
+
+  private ensureStandingsHidden() {
+    this.standingsView?.destroy();
+    this.standingsView = null;
   }
 
   public showLeaderboardLoading() {
@@ -571,6 +638,7 @@ export class TournamentLobbyView {
         </div>
         <div id="tourneyLobbyList" class="tourney-lobby-list"></div>
         <div id="tourneyBracket" class="tourney-bracket-viewport" style="display:none"></div>
+        <div id="tourneySchedule" class="tourney-schedule-host" style="display:none"></div>
         <div id="tourneyLeaderboard" class="tourney-leaderboard" style="display:none"></div>
         <div class="tourney-lobby-actions">${actions}</div>
       </div>

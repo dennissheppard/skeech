@@ -53,7 +53,7 @@ export type RendererHandlers = {
   // End-game actions
   requestRematch?: () => void;                 // when Rematch button is clicked
   // Tournaments
-  createTournament?: (args: { name: string; joinCode: string; maxPlayers?: number }) => Promise<{ id: string; name: string; join_code: string }>;
+  createTournament?: (args: { name: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }) => Promise<{ id: string; name: string; join_code: string }>;
   goToTournamentLobby?: (tournamentId: string) => void;
   joinTournamentByCode?: (code: string) => Promise<{ tournamentId: string; name: string }>;
   listMyTournaments?: () => Promise<Array<{ id: string; name: string; status: string; bracket_data?: any; creator_id: string }>>;
@@ -2277,10 +2277,56 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       startBtn.onclick = () => {
         // Replace join section with creation form (name + submit + cancel)
         joinSection.innerHTML = `
-          <label for=\"tourneyName\" class=\"tournament-label\">Tournament Name</label>
-          <input id=\"tourneyName\" type=\"text\" class=\"tournament-input\" placeholder=\"2025 SkrollrDerby\" />
-          <div class=\"tournament-create-actions\">\r\n            <button id=\"tourneyCreateCancel\" class=\"skeech-btn-icon tournament-cancel-btn\" style=\"flex:1;\">\r\n              <div class=\"icon\">❌</div>\r\n              <div class=\"text\">Cancel</div>\r\n            </button>\r\n            <button id=\"tourneyCreateSubmit\" class=\"skeech-btn-icon\" style=\"flex:1;\">\r\n              <div class=\"icon\">✅</div>\r\n              <div class=\"text\">Create</div>\r\n            </button>\r\n          </div>\r\n        `;
+          <label for="tourneyName" class="tournament-label">Tournament Name</label>
+          <input id="tourneyName" type="text" class="tournament-input" placeholder="2025 SkrollrDerby" />
+          <div class="tournament-type-row" style="display:flex; align-items:center; justify-content:center; gap:12px; margin: 8px 0 10px 0;">
+            <span id="tTypeLabelLeft" style="font-size:14px; color:#666;">Bracket</span>
+            <div id="tourneyTypeToggle" class="lobby-toggle-container">
+              <div id="tTypeBracket" class="lobby-toggle selected"></div>
+              <div id="tTypeRR" class="lobby-toggle"></div>
+            </div>
+            <span id="tTypeLabelRight" style="font-size:14px; color:#666;">Round-Robin</span>
+          </div>
+          <div id="tourneyTypeInfo" class="tournament-type-info" style="margin-bottom: 12px;">
+            <strong>Bracket:</strong> Fast, players eliminated after one loss. Best for larger groups.
+          </div>
+          <div class="tournament-create-actions">
+            <button id="tourneyCreateCancel" class="skeech-btn-icon tournament-cancel-btn" style="flex:1;">
+              <div class="icon">?</div>
+              <div class="text">Cancel</div>
+            </button>
+            <button id="tourneyCreateSubmit" class="skeech-btn-icon" style="flex:1;">
+              <div class="icon">?</div>
+              <div class="text">Create</div>
+            </button>
+          </div>
+        `
 
+        let selectedType: 'bracket' | 'round_robin' = 'bracket';
+        const typeInfo = joinSection.querySelector('#tourneyTypeInfo') as HTMLDivElement | null;
+        const updateTypeInfo = (value: 'bracket' | 'round_robin') => {
+          if (!typeInfo) return;
+          if (value === 'round_robin') {
+            typeInfo.innerHTML = '<strong>Round-Robin:</strong> Everyone plays everyone once. Best for 4-8 players.';
+          } else {
+            typeInfo.innerHTML = '<strong>Bracket:</strong> Fast, players eliminated after one loss. Best for larger groups.';
+          }
+        };
+        const tBtnBracket = joinSection.querySelector('#tTypeBracket') as HTMLDivElement | null;
+        const tBtnRR = joinSection.querySelector('#tTypeRR') as HTMLDivElement | null;
+        const applyToggleUI = () => {
+          if (selectedType === 'bracket') {
+            tBtnBracket?.classList.add('selected');
+            tBtnRR?.classList.remove('selected');
+          } else {
+            tBtnRR?.classList.add('selected');
+            tBtnBracket?.classList.remove('selected');
+          }
+          updateTypeInfo(selectedType);
+        };
+        tBtnBracket?.addEventListener('click', () => { selectedType = 'bracket'; applyToggleUI(); });
+        tBtnRR?.addEventListener('click', () => { selectedType = 'round_robin'; applyToggleUI(); });
+        applyToggleUI();
         const submit = joinSection.querySelector('#tourneyCreateSubmit') as HTMLButtonElement | null;
         const cancel = joinSection.querySelector('#tourneyCreateCancel') as HTMLButtonElement | null;
         // Ensure order: Cancel (left), Create (right)
@@ -2294,9 +2340,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           submit.onclick = async () => {
             const nameInput = joinSection.querySelector('#tourneyName') as HTMLInputElement | null;
             const name = (nameInput?.value || '').trim() || "My Tournament";
+            const type = selectedType;
             const joinCode = this.randomJoinCode();
             try {
-              const created = await this.handlers.createTournament?.({ name, joinCode, maxPlayers: 16 });
+              const created = await this.handlers.createTournament?.({ name, joinCode, maxPlayers: 16, type });
               const code = created?.join_code || joinCode;
               // Show the code prominently with copy button
               this.overlay.innerHTML = RendererTemplates.tournamentCreated(name, code);

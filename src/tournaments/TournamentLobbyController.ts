@@ -3,6 +3,8 @@ import type { BracketData } from './BracketView';
 import { v5 as uuidv5 } from 'uuid';
 import { sb } from '../data';
 import { showTournamentAwardsShow } from './AwardsShow';
+import { BYE_USER_ID } from './RoundRobinScheduler';
+import type { RoundRobinMatch } from './RoundRobinScheduler';
 
 export class TournamentLobbyController {
   private view: TournamentLobbyView;
@@ -15,6 +17,9 @@ export class TournamentLobbyController {
   private joinCode: string | undefined;
   private status: string = 'registration';
   private bracketData: BracketData | null = null;
+  private tournamentType: 'bracket' | 'round_robin' = 'bracket';
+  private roundRobinData: any = null;
+  private roundRobinViewMode: 'schedule' | 'standings' = 'schedule';
   private pollInterval: any = null;
   // Feature flag: show awards on leaderboard even before tournament is completed
   private showAwardsEarly: boolean = false;
@@ -25,6 +30,7 @@ export class TournamentLobbyController {
     getUserById: (id: string) => Promise<any>;
     leaveTournament: (tournamentId: string, userId: string) => Promise<void>;
     startTournament: (id: string) => Promise<any>;
+    startRoundRobinTournament?: (id: string) => Promise<any>;
     applyBracketAutoAdvances?: (tournamentId: string) => Promise<any>;
     getGameById: (gameId: string) => Promise<any | null>;
     resumeGame: (gameId: string) => Promise<void>;
@@ -43,8 +49,8 @@ export class TournamentLobbyController {
       onBack: () => this.destroy(),
       onCancel: () => {/* no-op for now */},
       onMatchClick: (info) => this.handleMatchClick(info),
-      onShowBracket: () => this.showCurrentBracket(),
-      onShowLeaderboard: () => this.showLeaderboard(),
+      onShowBracket: () => this.showPrimaryView(),
+      onShowLeaderboard: () => this.showSecondaryView(),
       onRefresh: () => this.manualRefresh(),
     });
   }
@@ -70,6 +76,8 @@ export class TournamentLobbyController {
     this.isCreator = this.creatorId === currentUserId;
     this.joinCode = t?.join_code;
     this.status = t?.status || 'registration';
+    this.tournamentType = t?.tournament_type || 'bracket';
+    this.roundRobinData = t?.round_robin_data || null;
 
     // Backfill: ensure host is enrolled in tournament_players (handles older tournaments)
     try {
@@ -88,58 +96,62 @@ export class TournamentLobbyController {
     // Check if tournament has started before showing view
     const isStarted = this.status === 'in_progress' || this.status === 'completed';
 
-    if (isStarted && t?.bracket_data) {
-      // Tournament has started - show bracket view directly (hide player list to avoid flash)
-      const players = await this.loadPlayers();
-      this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
-      // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
-      try { (window as any).suppressLobbyAutoShow = false; } catch {}
-      (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
+    if (isStarted) {
+      if (this.tournamentType === 'round_robin') {
+        await this.showRoundRobinLobby(t);
+      } else if (t?.bracket_data) {
+        // Tournament has started - show bracket view directly (hide player list to avoid flash)
+        const players = await this.loadPlayers();
+        this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+        // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
+        try { (window as any).suppressLobbyAutoShow = false; } catch {}
+        (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
 
-      // If BYE auto-advances are present, apply them server-side to propagate winners
-      let latestBracketData: BracketData | undefined = undefined;
-      try {
-        const bd = t.bracket_data as BracketData;
-        if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
-          await this.deps.applyBracketAutoAdvances(this.tournamentId);
-          // Refetch after applying
-          const tAfter = await this.deps.getTournamentById(this.tournamentId);
-          latestBracketData = tAfter?.bracket_data as BracketData | undefined;
-        }
-      } catch {}
+        // If BYE auto-advances are present, apply them server-side to propagate winners
+        let latestBracketData: BracketData | undefined = undefined;
+        try {
+          const bd = t.bracket_data as BracketData;
+          if ((bd as any)?.autoAdvances && (bd as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
+            await this.deps.applyBracketAutoAdvances(this.tournamentId);
+            // Refetch after applying
+            const tAfter = await this.deps.getTournamentById(this.tournamentId);
+            latestBracketData = tAfter?.bracket_data as BracketData | undefined;
+          }
+        } catch {}
 
-      let bracket = (latestBracketData ?? (t.bracket_data as BracketData));
-      this.bracketData = bracket;
-      const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
-      const currentRound = this.estimateCurrentRound(bracket);
-      const resolver = await this.buildNameResolver(bracket);
-      let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
-      try {
-        avatarResolver = await this.buildAvatarResolver(bracket);
-        try { (window as any).__T_AV_RES = avatarResolver; } catch {}
-      } catch {}
-      const statuses = await this.buildLiveStatuses(bracket);
-      const updated = await this.persistFinalsIfMissing(bracket, statuses);
-      if (updated) {
-        // Refetch latest tournament to pull server-side advancement into next round slots
-        const t2 = await this.deps.getTournamentById(this.tournamentId);
-        if (t2?.bracket_data) {
-          bracket = t2.bracket_data as BracketData;
-          this.bracketData = bracket;
+        let bracket = (latestBracketData ?? (t.bracket_data as BracketData));
+        this.bracketData = bracket;
+        const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
+        const currentRound = this.estimateCurrentRound(bracket);
+        const resolver = await this.buildNameResolver(bracket);
+        let avatarResolver: ((userId?: string | null) => string | undefined) | undefined;
+        try {
+          avatarResolver = await this.buildAvatarResolver(bracket);
+          try { (window as any).__T_AV_RES = avatarResolver; } catch {}
+        } catch {}
+        const statuses = await this.buildLiveStatuses(bracket);
+        const updated = await this.persistFinalsIfMissing(bracket, statuses);
+        if (updated) {
+          // Refetch latest tournament to pull server-side advancement into next round slots
+          const t2 = await this.deps.getTournamentById(this.tournamentId);
+          if (t2?.bracket_data) {
+            bracket = t2.bracket_data as BracketData;
+            this.bracketData = bracket;
+          }
         }
-      }
-      const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
-      const isCompleted = (t?.status === 'completed');
-      if (isCompleted) {
-        // Default to results when tournament completed
-        await this.showLeaderboard();
-        // Also update toggle label to 'Results'
-        (this.view as any).setToggleLabels?.('Bracket', 'Results');
-        // After results visible, maybe show awards show overlay (once per user)
-        try { await this.maybeShowAwardsShow(); } catch (e) { console.warn('Awards show display failed', e); }
-      } else {
-        (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
-        this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted, avatarResolver);
+        const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
+        const isCompleted = (t?.status === 'completed');
+        if (isCompleted) {
+          // Default to results when tournament completed
+          await this.showLeaderboard();
+          // Also update toggle label to 'Results'
+          (this.view as any).setToggleLabels?.('Bracket', 'Results');
+          // After results visible, maybe show awards show overlay (once per user)
+          try { await this.maybeShowAwardsShow(); } catch (e) { console.warn('Awards show display failed', e); }
+        } else {
+          (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
+          this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted, avatarResolver);
+        }
       }
     } else {
       // Tournament is in registration - show player list
@@ -147,7 +159,11 @@ export class TournamentLobbyController {
       this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, status: this.status as any });
       // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
       try { (window as any).suppressLobbyAutoShow = false; } catch {}
-      (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
+      if (this.tournamentType === 'round_robin') {
+        (this.view as any).setToggleLabels?.('Schedule', 'Standings');
+      } else {
+        (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
+      }
     }
 
     // Poll for updates every 15 seconds (fallback for realtime)
@@ -262,6 +278,167 @@ export class TournamentLobbyController {
     });
   }
 
+  private async showPrimaryView() {
+    if (this.tournamentType === 'round_robin') {
+      await this.renderRoundRobinView('schedule');
+      return;
+    }
+    await this.showCurrentBracket();
+  }
+
+  private async showSecondaryView() {
+    if (this.tournamentType === 'round_robin') {
+      await this.renderRoundRobinView('standings');
+      return;
+    }
+    await this.showLeaderboard();
+  }
+
+  private async showRoundRobinLobby(tournament: any) {
+    this.roundRobinData = tournament.round_robin_data ?? this.roundRobinData;
+    if (!this.roundRobinData) {
+      console.warn('[RoundRobin] Missing round robin data for tournament', this.tournamentId);
+      return;
+    }
+    const players = await this.loadPlayers();
+    this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+    try { (window as any).suppressLobbyAutoShow = false; } catch {}
+    this.view.setToggleLabels?.('Schedule', 'Standings');
+    const mode = tournament.status === 'completed' ? 'standings' : this.roundRobinViewMode;
+    await this.renderRoundRobinView(mode);
+  }
+
+  private async renderRoundRobinView(mode?: 'schedule' | 'standings') {
+    if (mode) this.roundRobinViewMode = mode;
+    if (!this.roundRobinData) return;
+    this.view.setToggleLabels?.('Schedule', 'Standings');
+    const matches: RoundRobinMatch[] = Array.isArray(this.roundRobinData.schedule) ? this.roundRobinData.schedule : [];
+    const totalMatches = this.roundRobinData.totalMatchCount ?? matches.filter(m => m.playerA?.userId !== BYE_USER_ID && m.playerB?.userId !== BYE_USER_ID).length;
+    const { resolveName, resolveAvatar, resolveTournamentPPR } = await this.buildRoundRobinResolvers(this.getRoundRobinPlayerIds(matches));
+
+    if (this.roundRobinViewMode === 'standings') {
+      const standings = Array.isArray(this.roundRobinData.standings) ? this.roundRobinData.standings : [];
+      const rows = standings.map((entry: any) => ({
+        userId: entry.userId,
+        userName: resolveName(entry.userId),
+        rank: entry.rank ?? 0,
+        wins: entry.wins ?? 0,
+        losses: entry.losses ?? 0,
+        pointsFor: entry.pointsFor ?? 0,
+        pointsAgainst: entry.pointsAgainst ?? 0,
+        pointDifferential: entry.pointDifferential ?? 0,
+        matchesPlayed: entry.matchesPlayed ?? 0,
+        isCurrentUser: entry.userId === this.currentUserId
+      }));
+      this.view.showRoundRobinStandings(rows, totalMatches, this.currentUserId);
+      return;
+    }
+
+    this.view.showSchedule(matches, {
+      currentUserId: this.currentUserId,
+      resolveName,
+      resolveAvatar,
+      resolveTournamentPPR,
+      onMatchClick: (match) => this.handleRoundRobinMatchClick(match)
+    });
+  }
+
+  private async handleRoundRobinMatchClick(match: RoundRobinMatch) {
+    if (!match || match.result) return;
+    if (match.playerA.userId === BYE_USER_ID || match.playerB.userId === BYE_USER_ID) return;
+    const isPlayerA = match.playerA.userId === this.currentUserId;
+    const isPlayerB = match.playerB.userId === this.currentUserId;
+    if (!isPlayerA && !isPlayerB) {
+      await this.launchObserverMode(match.round, match.matchIndex);
+      return;
+    }
+    const opponentId = isPlayerA ? match.playerB.userId : match.playerA.userId;
+    if (!opponentId) return;
+    const title = this.makeRoundRobinMatchTitle(match.round, match.matchIndex);
+    const matchKey = `${this.tournamentId}:${match.round}:${match.matchIndex}`;
+    const matchId = uuidv5(matchKey, uuidv5.URL);
+    const existing = await this.deps.getGameById(matchId);
+    if (existing) {
+      if (existing.status === 'active') {
+        await this.deps.resumeGame(matchId);
+        return;
+      }
+      if (existing.status === 'completed') {
+        return;
+      }
+    }
+    const mySeed = isPlayerA ? match.playerA.seed : match.playerB.seed;
+    const opponentSeed = isPlayerA ? match.playerB.seed : match.playerA.seed;
+    const startingPlayerId = (opponentSeed ?? 0) > (mySeed ?? 0) ? opponentId : this.currentUserId;
+    await this.deps.showStartMatchModal({
+      meId: this.currentUserId,
+      opponentId,
+      title,
+      matchId,
+      tournamentId: this.tournamentId,
+      round: match.round,
+      matchIndex: match.matchIndex,
+      startingPlayerId
+    });
+  }
+
+  private makeRoundRobinMatchTitle(round: number, matchIndex: number): string {
+    return `Round ${round} Match ${matchIndex}`;
+  }
+
+  private async buildRoundRobinResolvers(ids: string[]): Promise<{
+    resolveName: (userId?: string | null) => string;
+    resolveAvatar: (userId?: string | null) => string | undefined;
+    resolveTournamentPPR: (userId?: string | null) => number | undefined;
+  }> {
+    const uniqueIds = Array.from(new Set(ids.filter(id => !!id && id !== BYE_USER_ID)));
+    const cache = new Map<string, { name: string; avatar?: string; ppr?: number }>();
+    await Promise.all(uniqueIds.map(async (id) => {
+      let name = id;
+      let avatar: string | undefined = undefined;
+      let ppr: number | undefined = undefined;
+      try {
+        const u = await this.deps.getUserById(id);
+        name = u?.user_name || id;
+        avatar = u?.profile_image_url || undefined;
+      } catch {
+        // keep defaults
+      }
+      try {
+        ppr = await this.deps.calculateUserPPRForTournament(this.tournamentId, id);
+      } catch {
+        ppr = undefined;
+      }
+      cache.set(id, { name, avatar, ppr });
+    }));
+
+    const resolveName = (userId?: string | null) => {
+      if (!userId) return 'Player';
+      if (userId === BYE_USER_ID) return 'BYE';
+      return cache.get(userId)?.name || userId;
+    };
+    const resolveAvatar = (userId?: string | null) => {
+      if (!userId || userId === BYE_USER_ID) return undefined;
+      return cache.get(userId)?.avatar;
+    };
+    const resolveTournamentPPR = (userId?: string | null) => {
+      if (!userId || userId === BYE_USER_ID) return undefined;
+      return cache.get(userId)?.ppr;
+    };
+
+    return { resolveName, resolveAvatar, resolveTournamentPPR };
+  }
+
+  private getRoundRobinPlayerIds(matches: RoundRobinMatch[]): string[] {
+    const ids = new Set<string>();
+    for (const match of matches) {
+      if (match.playerA?.userId) ids.add(match.playerA.userId);
+      if (match.playerB?.userId) ids.add(match.playerB.userId);
+    }
+    ids.delete(BYE_USER_ID);
+    return Array.from(ids);
+  }
+
   public destroy() {
     if (this.channel) {
       try { sb.removeChannel(this.channel); } catch {}
@@ -290,6 +467,12 @@ export class TournamentLobbyController {
     const t = await this.deps.getTournamentById(this.tournamentId);
     if (!t) return;
     this.status = t.status || this.status;
+    this.tournamentType = t.tournament_type || this.tournamentType;
+    if (this.tournamentType === 'round_robin') {
+      this.roundRobinData = t.round_robin_data || this.roundRobinData;
+      await this.renderRoundRobinView();
+      return;
+    }
     // Apply any pending BYE auto-advances before rendering
     try {
       const bd = t.bracket_data as BracketData;
@@ -324,6 +507,7 @@ export class TournamentLobbyController {
   }
 
   private async refreshBracketDataOnly() {
+    if (this.tournamentType === 'round_robin') return;
     // Update bracket data without switching views (for background polling while on leaderboard)
     const t = await this.deps.getTournamentById(this.tournamentId);
     if (!t) return;
@@ -646,11 +830,17 @@ export class TournamentLobbyController {
 
   private async start() {
     if (!this.isCreator) return;
-    const updated: any = await this.deps.startTournament(this.tournamentId);
-    // Immediately mark local status to avoid duplicate bracket rendering from poller
+    const updated: any = this.tournamentType === 'round_robin'
+      ? await this.deps.startRoundRobinTournament?.(this.tournamentId)
+      : await this.deps.startTournament(this.tournamentId);
+    if (!updated) return;
     this.status = 'in_progress';
+    if (this.tournamentType === 'round_robin') {
+      this.roundRobinData = updated.round_robin_data ?? this.roundRobinData;
+      await this.showRoundRobinLobby(updated);
+      return;
+    }
     let bracket = (updated && (updated as any).bracket_data) as BracketData;
-    // Immediately apply BYE auto-advances if present so next round slots are populated
     try {
       if ((bracket as any)?.autoAdvances && (bracket as any).autoAdvances.length && this.deps.applyBracketAutoAdvances) {
         await this.deps.applyBracketAutoAdvances(this.tournamentId);
@@ -1014,12 +1204,20 @@ export class TournamentLobbyController {
       // Check for tournament status changes (registration -> in_progress)
       const t = await this.deps.getTournamentById(this.tournamentId);
       if (!t) return;
+      this.tournamentType = t.tournament_type || this.tournamentType;
+      if (this.tournamentType === 'round_robin') {
+        this.roundRobinData = t.round_robin_data || this.roundRobinData;
+      }
 
       const newStatus = t.status || 'registration';
 
       // If tournament started, navigate to bracket
       if (newStatus === 'in_progress' && this.status === 'registration') {
         this.status = newStatus;
+        if (this.tournamentType === 'round_robin') {
+          await this.showRoundRobinLobby(t);
+          return;
+        }
         if (t.bracket_data) {
           const bracket = t.bracket_data as BracketData;
           this.bracketData = bracket;
@@ -1055,6 +1253,9 @@ export class TournamentLobbyController {
           clearInterval(this.pollInterval);
           this.pollInterval = null;
         }
+        if (this.tournamentType === 'round_robin') {
+          await this.renderRoundRobinView('standings');
+        }
         return;
       }
 
@@ -1063,6 +1264,13 @@ export class TournamentLobbyController {
         this.status = newStatus;
         // Check if tournament lobby view is visible (regardless of bracket/leaderboard toggle)
         const tourneyLobby = document.getElementById('tourney-lobby');
+        if (this.tournamentType === 'round_robin') {
+          if (tourneyLobby && tourneyLobby.style.display !== 'none') {
+            console.log('[Tournament Poll] Refreshing round-robin data...');
+            await this.refresh();
+          }
+          return;
+        }
         if (tourneyLobby && tourneyLobby.style.display !== 'none') {
           // Check if we're on the leaderboard view - don't switch away from it
           const leaderboardVisible = document.querySelector('.leaderboard-container');

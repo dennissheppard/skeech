@@ -1,5 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { IUser } from './IUser';
+import { generateRoundRobinSchedule, RoundRobinPlayer, BYE_USER_ID } from './tournaments/RoundRobinScheduler';
+import { calculateStandings, DEFAULT_TIEBREAKERS } from './tournaments/RoundRobinStandings';
 
 
 const url = process.env.REACT_APP_SUPA_URL;
@@ -50,6 +52,8 @@ export type TournamentRow = {
   created_at: string;
   started_at: string | null;
   completed_at: string | null;
+  tournament_type: 'bracket' | 'round_robin';
+  round_robin_data: any | null;
 };
 
 export type TournamentPlayerRow = {
@@ -355,12 +359,12 @@ export class SupabaseRepo {
   }
 
   // Tournaments
-  async createTournament(params: { name: string; creatorId: string; maxPlayers?: number; joinCode: string }): Promise<TournamentRow> {
-    const { name, creatorId, joinCode } = params;
+  async createTournament(params: { name: string; creatorId: string; maxPlayers?: number; joinCode: string; type?: 'bracket' | 'round_robin' }): Promise<TournamentRow> {
+    const { name, creatorId, joinCode, type } = params;
     const maxPlayers = params.maxPlayers ?? 16;
     const { data, error } = await sb
       .from('tournaments')
-      .insert({ name, creator_id: creatorId, join_code: joinCode, max_players: maxPlayers, status: 'registration' })
+      .insert({ name, creator_id: creatorId, join_code: joinCode, max_players: maxPlayers, status: 'registration', tournament_type: type ?? 'bracket', round_robin_data: null })
       .select('*')
       .single();
     if (error) throw error;
@@ -613,6 +617,115 @@ export class SupabaseRepo {
     return data;
   }
 
+  async startRoundRobinTournament(tournamentId: string): Promise<any> {
+    const players = await this.listTournamentPlayers(tournamentId);
+    if (players.length < 2) throw new Error('Need at least 2 players for round-robin');
+
+    const roster = normalizeRoundRobinPlayers(players);
+    const schedule = generateRoundRobinSchedule(roster);
+    const totalMatches = countActualRoundRobinMatches(schedule);
+
+    const standings = roster.map(p => ({
+      userId: p.userId,
+      wins: 0,
+      losses: 0,
+      pointsFor: 0,
+      pointsAgainst: 0,
+      pointDifferential: 0,
+      matchesPlayed: 0,
+      rank: 0
+    }));
+
+    const roundRobinData = {
+      schedule,
+      standings,
+      tiebreakers: DEFAULT_TIEBREAKERS,
+      generatedAt: new Date().toISOString(),
+      completedMatchCount: 0,
+      totalMatchCount: totalMatches
+    };
+
+    const { data, error } = await sb
+      .from('tournaments')
+      .update({
+        status: 'in_progress',
+        started_at: new Date().toISOString(),
+        round_robin_data: roundRobinData
+      })
+      .eq('id', tournamentId)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return data;
+  }
+
+  async recordRoundRobinMatchResult(params: {
+    tournamentId: string;
+    matchIndex: number;
+    aScore: number;
+    bScore: number;
+    winnerUserId: string;
+  }): Promise<any> {
+    const { tournamentId, matchIndex, aScore, bScore, winnerUserId } = params;
+
+    const t = await this.getTournamentById(tournamentId);
+    if (!t || !t.round_robin_data) throw new Error('Round-robin tournament not found');
+
+    const rrData: any = JSON.parse(JSON.stringify(t.round_robin_data));
+    const schedule = Array.isArray(rrData.schedule) ? rrData.schedule : [];
+    const match = schedule.find((m: any) => m.matchIndex === matchIndex);
+    if (!match) throw new Error('Match not found in round-robin schedule');
+    if (match.playerA?.userId === BYE_USER_ID || match.playerB?.userId === BYE_USER_ID) {
+      throw new Error('Cannot record a BYE match');
+    }
+    if (match.result) throw new Error('Match already recorded');
+
+    match.result = {
+      aScore,
+      bScore,
+      winnerUserId,
+      completedAt: new Date().toISOString()
+    };
+
+    const totalMatches = rrData.totalMatchCount ?? countActualRoundRobinMatches(schedule);
+    rrData.totalMatchCount = totalMatches;
+    rrData.completedMatchCount = (rrData.completedMatchCount ?? 0) + 1;
+
+    const roster = normalizeRoundRobinPlayers(await this.listTournamentPlayers(tournamentId));
+    rrData.standings = calculateStandings(
+      roster,
+      schedule,
+      rrData.tiebreakers ?? DEFAULT_TIEBREAKERS
+    );
+
+    const isComplete = rrData.completedMatchCount >= totalMatches;
+    const updatePayload: any = { round_robin_data: rrData };
+    if (isComplete) {
+      updatePayload.status = 'completed';
+      updatePayload.completed_at = new Date().toISOString();
+    }
+
+    const { data, error } = await sb
+      .from('tournaments')
+      .update(updatePayload)
+      .eq('id', tournamentId)
+      .select('*')
+      .single();
+    if (error) throw error;
+
+    if (isComplete && Array.isArray(rrData.standings)) {
+      for (const standing of rrData.standings) {
+        await sb
+          .from('tournament_players')
+          .update({ placement: standing.rank })
+          .eq('tournament_id', tournamentId)
+          .eq('user_id', standing.userId);
+      }
+    }
+
+    return data;
+  }
+
   async listUserTournaments(userId: string): Promise<TournamentRow[]> {
     const { data, error } = await sb
       .from('tournament_players')
@@ -829,6 +942,38 @@ export class SupabaseRepo {
     }
     return out;
   }
+}
+
+function normalizeRoundRobinPlayers(
+  players: Array<{ user_id: string; seed: number | null | undefined }>
+): RoundRobinPlayer[] {
+  const sorted = [...players].sort((a, b) => {
+    const aSeed = typeof a.seed === 'number' ? a.seed : Number.MAX_SAFE_INTEGER;
+    const bSeed = typeof b.seed === 'number' ? b.seed : Number.MAX_SAFE_INTEGER;
+    if (aSeed !== bSeed) return aSeed - bSeed;
+    return a.user_id.localeCompare(b.user_id);
+  });
+
+  let nextSeed = Math.max(0, ...players.map(p => (typeof p.seed === 'number' ? p.seed : 0)));
+  if (!Number.isFinite(nextSeed)) nextSeed = 0;
+
+  const normalized: RoundRobinPlayer[] = [];
+  for (const player of sorted) {
+    let seed = (typeof player.seed === 'number' && player.seed > 0) ? player.seed : 0;
+    if (!seed) {
+      nextSeed += 1;
+      seed = nextSeed;
+    }
+    normalized.push({ userId: player.user_id, seed });
+  }
+  return normalized;
+}
+
+function countActualRoundRobinMatches(schedule: Array<any>): number {
+  if (!Array.isArray(schedule)) return 0;
+  return schedule.filter(m =>
+    m?.playerA?.userId !== BYE_USER_ID && m?.playerB?.userId !== BYE_USER_ID
+  ).length;
 }
 
 

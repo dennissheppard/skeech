@@ -351,7 +351,7 @@ class Skeech {
       requestRestart: async () => await this.requestRestart(),
       requestQuit: () => this.requestQuit(),
       returnToLobby: () => this.returnToLobby(),
-      createTournament: async ({ name, joinCode, maxPlayers }) => {
+      createTournament: async ({ name, joinCode, maxPlayers, type }) => {
         // Try a few times in case of join_code uniqueness races
         const attempts = 4;
         let lastErr: any = null;
@@ -363,6 +363,7 @@ class Skeech {
               creatorId: this.currentUser.id,
               maxPlayers: maxPlayers ?? 16,
               joinCode: code,
+              type: type ?? 'bracket',
             });
             return { id: res.id, name: res.name, join_code: res.join_code };
           } catch (e: any) {
@@ -404,6 +405,7 @@ class Skeech {
           getUserById: async (id: string) => await (this.repo as any).sb.getUserById(id),
           leaveTournament: async (tid: string, uid: string) => await (this.repo as any).sb.leaveTournament(tid, uid),
           startTournament: async (tid: string) => await (this.repo as any).sb.startTournamentWithBracket(tid),
+          startRoundRobinTournament: async (tid: string) => await (this.repo as any).sb.startRoundRobinTournament(tid),
           applyBracketAutoAdvances: async (tid: string) => await (this.repo as any).sb.applyBracketAutoAdvances(tid),
           getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
           recordTournamentMatchResult: async (args) => await (this.repo as any).sb.recordTournamentMatchResult(args),
@@ -2604,7 +2606,12 @@ class Skeech {
               bScore,
               winnerUserId
             });
-            const updatedTourney = await (this.repo as any).sb.recordTournamentMatchResult({
+            const tournamentRow = await (this.repo as any).sb.getTournamentById(gameRow.tournament_id);
+            const tournamentType = tournamentRow?.tournament_type || 'bracket';
+            const recordResult = tournamentType === 'round_robin'
+              ? (params: any) => (this.repo as any).sb.recordRoundRobinMatchResult(params)
+              : (params: any) => (this.repo as any).sb.recordTournamentMatchResult(params);
+            const updatedTourney = await recordResult({
               tournamentId: gameRow.tournament_id,
               round: gameRow.tournament_round,
               matchIndex: gameRow.tournament_match,
@@ -3491,6 +3498,7 @@ class Skeech {
         getUserById: async (id: string) => await (this.repo as any).sb.getUserById(id),
         leaveTournament: async (tournamentId: string, userId: string) => await (this.repo as any).sb.leaveTournament(tournamentId, userId),
         startTournament: async (id: string) => await (this.repo as any).sb.startTournamentWithBracket(id),
+        startRoundRobinTournament: async (id: string) => await (this.repo as any).sb.startRoundRobinTournament(id),
         applyBracketAutoAdvances: async (tid: string) => await (this.repo as any).sb.applyBracketAutoAdvances(tid),
         getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
         recordTournamentMatchResult: async (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => await (this.repo as any).sb.recordTournamentMatchResult(args),
