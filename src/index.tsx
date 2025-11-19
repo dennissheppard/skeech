@@ -118,6 +118,8 @@ class Skeech {
   matchControls: any = null;
   isMultiplayer = false;       // true when in a match
   private currentTournamentContext: { tournamentId: string; round: number; matchIndex: number } | null = null;
+  private currentTournamentType: 'bracket' | 'round_robin' | null = null;  // Tournament type (round robin vs bracket)
+  private tournamentPlayerRecords: Record<string, { wins: number; losses: number }> = {};  // Tournament-specific W-L
   isMyTurn = true;             // am I the active player?
   isHost = false;              // did I send the invite? (host = player 0, guest = player 1)
   lastForfeitTime: number = 0; // Timestamp of last forfeit event received
@@ -738,6 +740,30 @@ class Skeech {
     // Persist context for navigation/menu logic (for BOTH host and guest)
     this.currentTournamentContext = tctx ? { ...tctx } : null;
 
+    // Load tournament data including type and W-L records
+    if (tctx) {
+      try {
+        const tournament = await (this.repo as any).sb?.getTournamentById(tctx.tournamentId);
+        if (tournament) {
+          this.currentTournamentType = tournament.tournament_type as 'bracket' | 'round_robin' || 'bracket';
+
+          // For round-robin tournaments, load player W-L records from standings
+          if (this.currentTournamentType === 'round_robin' && tournament.round_robin_data?.standings) {
+            const standings = tournament.round_robin_data.standings;
+            standings.forEach((entry: any) => {
+              this.tournamentPlayerRecords[entry.userId] = {
+                wins: entry.wins ?? 0,
+                losses: entry.losses ?? 0
+              };
+            });
+            console.log('[matchStart] Loaded round-robin W-L records:', this.tournamentPlayerRecords);
+          }
+        }
+      } catch (e) {
+        console.error('[matchStart] Failed to load tournament data:', e);
+      }
+    }
+
     // Recalculate PPR based on game type
     if (tctx && (this.repo as any).sb?.calculateUserPPRForTournament) {
       // For tournament games, recalculate PPR to be tournament-specific
@@ -818,6 +844,12 @@ class Skeech {
     const tournamentLobbyOpen = !!(this as any).tournamentLobby;
     this.renderer.setTournamentMode(!!this.currentTournamentContext || tournamentLobbyOpen);
     this.renderer.updatePlayerCards(this.player1, this.player2);
+
+    // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    if (this.currentTournamentType === 'round_robin') {
+      this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+    }
+
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const initialPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const initialPlayerId = this.currentPlayer === 0 ? this.player1?.id : this.player2?.id;
@@ -1456,7 +1488,7 @@ class Skeech {
           ...(isPlayer1
             ? { p1_roll_history: this.player1?.current_game_rolls || [] }
             : { p2_roll_history: this.player2?.current_game_rolls || [] }),
-          game_state_json: this.getCurrentGameState(),
+          // NOTE: game_state_json is saved in nextBall() after ballsLeft-- and turn transitions
         } as any;
         await this.repo.updateGame(this.matchControls.matchId, payload);
       }
@@ -1475,6 +1507,8 @@ class Skeech {
         player.avgPPR = ppr;
         await this.repo.updateUser(player.id, { avgPPR: ppr });
       }
+
+      console.log(`[PPR] updatePersistentPPRAfterRoll CALCULATED | ${player.userName}=${ppr}`);
 
       // Refresh UI bits that display PPR
       this.renderer.updatePlayerCards(this.player1, this.player2);
@@ -2209,12 +2243,12 @@ class Skeech {
     if (!this.isMultiplayer || !this.matchControls?.matchId) {
       return;
     }
-    const opponentIsInMatch = this.lobbyManager.getUsersInMatch().some(p => p.userId === this.opponent?.id);    
 
-    if (this.isHost || !opponentIsInMatch) {
-        const gameState = this.getCurrentGameState();
-        await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });        
-    }
+    // Both players save the game state after nextBall() completes
+    // At this point, ballsLeft has been decremented and turn transitions have occurred,
+    // so both players have the authoritative state
+    const gameState = this.getCurrentGameState();
+    await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
   }
 
   private handleTurnTransition() {
@@ -2590,13 +2624,85 @@ class Skeech {
           }
 
           // For sudden death games, use sudden death scores instead of 21-21
-          let aScore = this.scores[0];
-          let bScore = this.scores[1];
+          let score1 = this.scores[0];  // player1's score
+          let score2 = this.scores[1];  // player2's score
           if (this.phase === 'over' && (this.suddenDeathScores[0] > 0 || this.suddenDeathScores[1] > 0)) {
-            aScore = this.suddenDeathScores[0];
-            bScore = this.suddenDeathScores[1];
+            score1 = this.suddenDeathScores[0];
+            score2 = this.suddenDeathScores[1];
           }
-          const winnerUserId = aScore >= bScore ? this.player1?.id : this.player2?.id;
+
+          const tournamentRow = await (this.repo as any).sb.getTournamentById(gameRow.tournament_id);
+          const tournamentType = tournamentRow?.tournament_type || 'bracket';
+
+          // For round robin, we need to map player1/player2 scores to bracket positions (playerA/playerB)
+          let aScore = score1;
+          let bScore = score2;
+          let winnerUserId = score1 >= score2 ? this.player1?.id : this.player2?.id;
+
+          if (tournamentType === 'round_robin') {
+            // Get the round robin match to determine player positions
+            let matchFound = false;
+            try {
+              const rrData = tournamentRow?.round_robin_data;
+              console.log('[finishGameSave] Round robin processing:', {
+                hasRRData: !!rrData,
+                scheduleLength: Array.isArray(rrData?.schedule) ? rrData.schedule.length : 0,
+                lookingFor: { round: gameRow.tournament_round, matchIndex: gameRow.tournament_match }
+              });
+              if (rrData?.schedule && Array.isArray(rrData.schedule)) {
+                const match = rrData.schedule.find((m: any) =>
+                  m.round === gameRow.tournament_round && m.matchIndex === gameRow.tournament_match
+                );
+                if (match) {
+                  matchFound = true;
+                  // CRITICAL: Use the database p1_user_id/p2_user_id to map scores correctly
+                  // Do NOT use this.player1?.id because it might have changed since game creation
+                  const dbP1UserId = gameRow.p1_user_id;
+                  const dbP2UserId = gameRow.p2_user_id;
+                  const isDbP1InPositionA = match.playerA?.userId === dbP1UserId;
+
+                  console.log('[finishGameSave] MATCH FOUND - Round robin player position mapping:', {
+                    dbP1: { id: dbP1UserId, score: score1 },
+                    dbP2: { id: dbP2UserId, score: score2 },
+                    matchPlayerA: { id: match.playerA?.userId, seed: match.playerA?.seed },
+                    matchPlayerB: { id: match.playerB?.userId, seed: match.playerB?.seed },
+                    isDbP1InPositionA,
+                    beforeMapping: { aScore: score1, bScore: score2 }
+                  });
+
+                  if (isDbP1InPositionA) {
+                    // database p1 is in position A, database p2 is in position B
+                    aScore = score1;
+                    bScore = score2;
+                    winnerUserId = score1 >= score2 ? dbP1UserId : dbP2UserId;
+                  } else {
+                    // database p1 is in position B, database p2 is in position A
+                    aScore = score2;
+                    bScore = score1;
+                    winnerUserId = score2 >= score1 ? dbP2UserId : dbP1UserId;
+                  }
+
+                  console.log('[finishGameSave] After position mapping:', {
+                    aScore,
+                    bScore,
+                    winnerUserId,
+                    dbP1Correct: isDbP1InPositionA ? aScore === score1 : aScore === score2,
+                    dbP2Correct: isDbP1InPositionA ? bScore === score2 : bScore === score1
+                  });
+                } else {
+                  console.warn('[finishGameSave] MATCH NOT FOUND in schedule. Looking for round', gameRow.tournament_round, 'matchIndex', gameRow.tournament_match);
+                  console.warn('[finishGameSave] Available matches:', rrData.schedule.map((m: any) => ({ round: m.round, matchIndex: m.matchIndex })));
+                  console.warn('[finishGameSave] USING DEFAULT MAPPING (may be incorrect!)');
+                }
+              } else {
+                console.warn('[finishGameSave] Round robin data or schedule not found');
+                console.warn('[finishGameSave] USING DEFAULT MAPPING (may be incorrect!)');
+              }
+            } catch (e) {
+              console.warn('[finishGameSave] Failed to determine round robin player positions, using default mapping:', e);
+            }
+          }
+
           if (winnerUserId) {
             console.log('[finishGameSave] Recording tournament result:', {
               tournamentId: gameRow.tournament_id,
@@ -2606,8 +2712,6 @@ class Skeech {
               bScore,
               winnerUserId
             });
-            const tournamentRow = await (this.repo as any).sb.getTournamentById(gameRow.tournament_id);
-            const tournamentType = tournamentRow?.tournament_type || 'bracket';
             const recordResult = tournamentType === 'round_robin'
               ? (params: any) => (this.repo as any).sb.recordRoundRobinMatchResult(params)
               : (params: any) => (this.repo as any).sb.recordTournamentMatchResult(params);
@@ -3204,6 +3308,28 @@ class Skeech {
         round: opts.round!,
         matchIndex: opts.matchIndex!
       };
+
+      // Load tournament data for observers
+      try {
+        const tournament = await (this.repo as any).sb?.getTournamentById(opts.tournamentId);
+        if (tournament) {
+          this.currentTournamentType = tournament.tournament_type as 'bracket' | 'round_robin' || 'bracket';
+
+          // For round-robin tournaments, load player W-L records from standings
+          if (this.currentTournamentType === 'round_robin' && tournament.round_robin_data?.standings) {
+            const standings = tournament.round_robin_data.standings;
+            standings.forEach((entry: any) => {
+              this.tournamentPlayerRecords[entry.userId] = {
+                wins: entry.wins ?? 0,
+                losses: entry.losses ?? 0
+              };
+            });
+            console.log('[Observer] Loaded round-robin W-L records:', this.tournamentPlayerRecords);
+          }
+        }
+      } catch (e) {
+        console.error('[Observer] Failed to load tournament data:', e);
+      }
     }
 
     // Hide UI elements
@@ -3250,6 +3376,8 @@ class Skeech {
         if (state.player2PPR !== undefined && this.player2) {
           this.player2.avgPPR = state.player2PPR;
         }
+
+        console.log(`[PPR] Observer INITIALIZED | P1: ${this.player1?.userName}=${state.player1PPR} | P2: ${this.player2?.userName}=${state.player2PPR}`);
       } else {
         console.warn('[Observer Mode] No game state found in database, using defaults');
       }
@@ -3272,6 +3400,12 @@ class Skeech {
 
     // Update renderer with player info and current game state
     this.renderer.updatePlayerCards(player1, player2);
+
+    // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    if (this.currentTournamentType === 'round_robin') {
+      this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+    }
+
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, player1, player2, this.players, this.phase, this.bustHistory);
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.renderer.round = this.round;
@@ -4328,7 +4462,11 @@ if (gameEnded || !this.isMyTurn) {
     // Don't return early if this is the final batch - we need to send the game state even if no new snapshots
     if (snapshots.length === 0 && !isComplete) return;
 
-    const gameState = isComplete ? this.getCurrentGameState() : undefined;
+    // Always capture game state to sync PPR and other values between rolls
+    // For intermediate rolls, this ensures PPR stays in sync during the turn
+    // For final rolls, this is the authoritative state sent to the opponent
+    const gameState = this.getCurrentGameState();
+
     if (isComplete && gameState) {
       try {
         console.log('[sendPathBatch] final chunk payload', {
@@ -4340,15 +4478,7 @@ if (gameEnded || !this.isMyTurn) {
         });
       } catch {}
     }
-    console.log('[sendPathBatch] ACTIVE PLAYER sending batch:', {
-      isComplete,
-      ballsLeft: this.ballsLeft,
-      stateBallsLeft: gameState?.ballsLeft,
-      lastRollPts: gameState?.lastRollPts,
-      player1PPR: gameState?.player1PPR,
-      player2PPR: gameState?.player2PPR,
-      snapshotCount: snapshots.length
-    });
+    console.log(`[PPR] sendPathBatch ${isComplete ? 'FINAL' : 'intermediate'} | P1: ${this.player1?.userName}=${gameState?.player1PPR} | P2: ${this.player2?.userName}=${gameState?.player2PPR}`);
 
     const chunk: PathChunk = {
       kind: 'path_chunk',
@@ -4356,8 +4486,9 @@ if (gameEnded || !this.isMyTurn) {
       ballIndex: this.ballsPerTurn - this.ballsLeft,
       snapshots,
       isComplete,
-      // Include final game state when this is the last chunk
-      ...(isComplete && { finalGameState: gameState })
+      // Include game state in ALL path chunks to sync PPR and scores in real-time
+      // Name it finalGameState for consistency with handler, but it's sent in every chunk now
+      finalGameState: gameState
     };
 
     this.matchControls.sendPathChunk(chunk);
@@ -4708,11 +4839,14 @@ if (gameEnded || !this.isMyTurn) {
       }
     }
 
+    console.log(`[PPR] applyFinalGameState APPLIED | P1: ${this.player1?.userName} recv=${state.player1PPR} → applied=${this.player1?.avgPPR} | P2: ${this.player2?.userName} recv=${state.player2PPR} → applied=${this.player2?.avgPPR}`);
+
     if (typeof state.lastRollPlayer === 'number' && typeof state.lastRollPts === 'number') {
-      this.appendRollToPlayer(state.lastRollPlayer, state.lastRollPts);     
+      this.appendRollToPlayer(state.lastRollPlayer, state.lastRollPts);
     }
 
     // Update player cards with new PPR values
+    console.log(`[PPR] BEFORE updatePlayerCards | P1: ${this.player1?.userName}=${this.player1?.avgPPR} | P2: ${this.player2?.userName}=${this.player2?.avgPPR}`);
     this.renderer.updatePlayerCards(this.player1, this.player2);
 
     // Update UI immediately
@@ -4939,7 +5073,12 @@ if (gameEnded || !this.isMyTurn) {
         phase: this.phase
       });
     } catch {}
-    recalcAverages(player);
+    // IMPORTANT: Only recalculate PPR if we're the active player
+    // Passive players and observers receive authoritative PPR in the game state
+    // and should NOT recalculate it from roll history (which might be incomplete/stale)
+    if (this.isMyTurn) {
+      recalcAverages(player);
+    }
     // Keep shortcuts in sync for convenience
     if (this.currentUser.id === player.id) {
       this.currentUser.current_game_rolls = [...player.current_game_rolls];

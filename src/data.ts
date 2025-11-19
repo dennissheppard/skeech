@@ -668,6 +668,13 @@ export class SupabaseRepo {
   }): Promise<any> {
     const { tournamentId, matchIndex, aScore, bScore, winnerUserId } = params;
 
+    console.log('[recordRoundRobinMatchResult] Recording match result:', {
+      matchIndex,
+      aScore,
+      bScore,
+      winnerUserId
+    });
+
     const t = await this.getTournamentById(tournamentId);
     if (!t || !t.round_robin_data) throw new Error('Round-robin tournament not found');
 
@@ -675,6 +682,13 @@ export class SupabaseRepo {
     const schedule = Array.isArray(rrData.schedule) ? rrData.schedule : [];
     const match = schedule.find((m: any) => m.matchIndex === matchIndex);
     if (!match) throw new Error('Match not found in round-robin schedule');
+
+    console.log('[recordRoundRobinMatchResult] Found match:', {
+      matchIndex: match.matchIndex,
+      round: match.round,
+      playerA: { id: match.playerA?.userId, seed: match.playerA?.seed },
+      playerB: { id: match.playerB?.userId, seed: match.playerB?.seed }
+    });
     if (match.playerA?.userId === BYE_USER_ID || match.playerB?.userId === BYE_USER_ID) {
       throw new Error('Cannot record a BYE match');
     }

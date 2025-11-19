@@ -1851,8 +1851,8 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   min-width: 0;
 }
 .tourney-schedule-live-avatar {
-  width: 32px;
-  height: 32px;
+  width: clamp(35px, 7.5vw, 40px);
+  height: clamp(35px, 7.5vw, 40px);
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid rgba(0,0,0,0.08);
@@ -1866,6 +1866,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-schedule-live-name {
   font-weight: 600;
   color: #2c3e50;
+  font-size: clamp(15px, 3.75vw, 17.5px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1920,8 +1921,8 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   min-width: 0;
 }
 .tourney-schedule-live-avatar {
-  width: 32px;
-  height: 32px;
+  width: clamp(35px, 7.5vw, 40px);
+  height: clamp(35px, 7.5vw, 40px);
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid rgba(0,0,0,0.08);
@@ -1929,6 +1930,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-schedule-live-name {
   font-weight: 600;
   color: #2c3e50;
+  font-size: clamp(15px, 3.75vw, 17.5px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

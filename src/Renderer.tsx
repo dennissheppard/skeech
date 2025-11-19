@@ -95,6 +95,7 @@ export class Renderer {
   public profileManager!: ProfileManager;
   private opponentHasQuit = false;
   private isTournamentGame = false;
+  private tournamentPlayerRecords: Record<string, { wins: number; losses: number }> = {};
   private isIntroActive = false;
   public isAIGame: boolean = false;
   public isGameOver = false;
@@ -951,6 +952,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public refreshMenu() { this.renderGameMenu(); }
 
   public updatePlayerCards(p1?: IUser | null, p2?: IUser | null) {
+    console.log(`[PPR] updatePlayerCards CALLED | P1: ${p1?.userName}=${p1?.avgPPR} | P2: ${p2?.userName}=${p2?.avgPPR}`);
+
     const leftCard = document.getElementById("player-card-0");
     const rightCard = document.getElementById("player-card-1");
 
@@ -964,11 +967,19 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 nameEl.textContent = p1.userName;
             }
             if (statsEl) {
-                const wins = p1.wins || 0;
-                const losses = p1.losses || 0;
                 const ppr = p1.avgPPR || 0;
-                // Hide W-L for tournament games
-                if (this.isTournamentGame) {
+                // Check if we have tournament-specific W-L records (round-robin tournaments)
+                const tournamentRecord = p1.id ? this.tournamentPlayerRecords[p1.id] : undefined;
+                const wins = tournamentRecord ? tournamentRecord.wins : (p1.wins || 0);
+                const losses = tournamentRecord ? tournamentRecord.losses : (p1.losses || 0);
+
+                console.log(`[PPR] Display P1: ${p1.userName} showing PPR=${ppr} (avg=${p1.avgPPR})`);
+
+                // Show W-L for round-robin tournaments (which have tournament records)
+                // Show W-L for non-tournament games
+                // Hide W-L for bracket tournaments (no tournament records)
+                if (this.isTournamentGame && !tournamentRecord) {
+                    // Bracket tournament - hide W-L
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">PPR</span>
@@ -976,6 +987,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                         </div>
                     `;
                 } else {
+                    // Non-tournament game or round-robin tournament - show W-L + PPR
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">W-L</span>
@@ -1009,11 +1021,19 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 nameEl.textContent = p2.userName;
             }
             if (statsEl) {
-                const wins = p2.wins || 0;
-                const losses = p2.losses || 0;
                 const ppr = p2.avgPPR || 0;
-                // Hide W-L for tournament games
-                if (this.isTournamentGame) {
+                // Check if we have tournament-specific W-L records (round-robin tournaments)
+                const tournamentRecord = p2.id ? this.tournamentPlayerRecords[p2.id] : undefined;
+                const wins = tournamentRecord ? tournamentRecord.wins : (p2.wins || 0);
+                const losses = tournamentRecord ? tournamentRecord.losses : (p2.losses || 0);
+
+                console.log(`[PPR] Display P2: ${p2.userName} showing PPR=${ppr} (avg=${p2.avgPPR})`);
+
+                // Show W-L for round-robin tournaments (which have tournament records)
+                // Show W-L for non-tournament games
+                // Hide W-L for bracket tournaments (no tournament records)
+                if (this.isTournamentGame && !tournamentRecord) {
+                    // Bracket tournament - hide W-L
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">PPR</span>
@@ -1021,6 +1041,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                         </div>
                     `;
                 } else {
+                    // Non-tournament game or round-robin tournament - show W-L + PPR
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">W-L</span>
@@ -2139,7 +2160,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.renderGameMenu();
   }
 
-
+  public setTournamentPlayerRecords(records: Record<string, { wins: number; losses: number }>) {
+    this.tournamentPlayerRecords = records;
+  }
 
   // UI-only Tournament flow
   private randomJoinCode(): string {

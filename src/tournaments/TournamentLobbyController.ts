@@ -308,7 +308,7 @@ export class TournamentLobbyController {
     await this.renderRoundRobinView(mode);
   }
 
-  private async renderRoundRobinView(mode?: 'schedule' | 'standings') {
+  private async renderRoundRobinView(mode?: 'schedule' | 'standings', updateOnly: boolean = false) {
     if (mode) this.roundRobinViewMode = mode;
     if (!this.roundRobinData) return;
     this.view.setToggleLabels?.('Schedule', 'Standings');
@@ -339,15 +339,29 @@ export class TournamentLobbyController {
     }
 
     const liveStatuses = await this.buildRoundRobinLiveStatuses(matches, resolveName);
-    this.view.showSchedule(matches, {
-      currentUserId: this.currentUserId,
-      resolveName,
-      resolveAvatar,
-      resolveTournamentPPR,
-      liveStatuses,
-      playerRecords,
-      onMatchClick: (match) => this.handleRoundRobinMatchClick(match)
-    });
+
+    // If this is an incremental update (from polling), use the faster updateMatches method
+    if (updateOnly) {
+      (this.view as any).updateScheduleMatches?.(matches, {
+        currentUserId: this.currentUserId,
+        resolveName,
+        resolveAvatar,
+        resolveTournamentPPR,
+        liveStatuses,
+        playerRecords,
+        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match)
+      });
+    } else {
+      this.view.showSchedule(matches, {
+        currentUserId: this.currentUserId,
+        resolveName,
+        resolveAvatar,
+        resolveTournamentPPR,
+        liveStatuses,
+        playerRecords,
+        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match)
+      });
+    }
   }
 
   private async handleRoundRobinMatchClick(match: RoundRobinMatch) {
@@ -367,6 +381,7 @@ export class TournamentLobbyController {
     const existing = await this.deps.getGameById(matchId);
     if (existing) {
       if (existing.status === 'active') {
+        this.destroy();
         await this.deps.resumeGame(matchId);
         return;
       }
@@ -931,6 +946,7 @@ export class TournamentLobbyController {
         // If a game already exists for this match, handle accordingly
         const existing = await this.deps.getGameById(matchId);
         if (existing && existing.status === 'active') {
+          this.destroy();
           await this.deps.resumeGame(matchId);
           return;
         }
@@ -1307,7 +1323,7 @@ export class TournamentLobbyController {
   private startPolling() {
     // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 10000000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 8000);
   }
 
   private async pollForUpdates() {
@@ -1378,7 +1394,9 @@ export class TournamentLobbyController {
         if (this.tournamentType === 'round_robin') {
           if (tourneyLobby && tourneyLobby.style.display !== 'none') {
             console.log('[Tournament Poll] Refreshing round-robin data...');
-            await this.refresh();
+            // Check if schedule view is currently visible - if so, use incremental update to preserve carousel position
+            const scheduleVisible = tourneyLobby.querySelector('.tourney-schedule-viewport');
+            await this.renderRoundRobinView(undefined, !!scheduleVisible);
           }
           return;
         }

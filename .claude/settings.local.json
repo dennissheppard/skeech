@@ -5,7 +5,10 @@
       "Bash(timeout /t 5)",
       "Bash(npm run build:*)",
       "Bash(npm test:*)",
-      "Bash(git grep:*)"
+      "Bash(git grep:*)",
+      "Bash(netstat:*)",
+      "Bash(findstr:*)",
+      "Bash(taskkill:*)"
     ],
     "deny": [],
     "ask": []

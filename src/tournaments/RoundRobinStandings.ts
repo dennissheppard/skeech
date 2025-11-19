@@ -40,6 +40,14 @@ export function calculateStandings(
     const bEntry = standings.get(match.playerB.userId);
     if (!aEntry || !bEntry) continue;
 
+    console.log('[calculateStandings] Processing match result:', {
+      playerA_id: match.playerA.userId,
+      playerB_id: match.playerB.userId,
+      aScore: result.aScore,
+      bScore: result.bScore,
+      winnerUserId: result.winnerUserId
+    });
+
     aEntry.matchesPlayed++;
     bEntry.matchesPlayed++;
 
@@ -50,6 +58,11 @@ export function calculateStandings(
 
     aEntry.pointDifferential = aEntry.pointsFor - aEntry.pointsAgainst;
     bEntry.pointDifferential = bEntry.pointsFor - bEntry.pointsAgainst;
+
+    console.log('[calculateStandings] Standings updated:', {
+      playerA: { userId: aEntry.userId, pointsFor: aEntry.pointsFor, pointsAgainst: aEntry.pointsAgainst },
+      playerB: { userId: bEntry.userId, pointsFor: bEntry.pointsFor, pointsAgainst: bEntry.pointsAgainst }
+    });
 
     const winnerId = resolveWinner(result, match.playerA.userId, match.playerB.userId);
     if (winnerId === aEntry.userId) {

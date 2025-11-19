@@ -57,6 +57,7 @@ export class TournamentLobbyView {
   }
 
   public show(params: { tournamentName: string; isCreator: boolean; players: TournamentPlayerVM[]; code?: string; hidePlayerList?: boolean; status?: 'registration' | 'in_progress' | 'completed' }) {
+    this.destroy();
     this.root = document.createElement('div');
     this.root.id = 'tourney-lobby';
     this.root.innerHTML = this.template(params.tournamentName, params.isCreator, params.code);
@@ -227,6 +228,16 @@ export class TournamentLobbyView {
     this.leftToggle?.classList.add('selected');
     this.rightToggle?.classList.remove('selected');
     if (this.roundLabel) this.roundLabel.textContent = '';
+  }
+
+  public updateScheduleMatches(matches: RoundRobinMatch[], options: RoundRobinScheduleOptions = {}) {
+    if (!this.scheduleView) {
+      // If schedule view doesn't exist yet, render it fully instead of updating
+      this.showSchedule(matches, options);
+      return;
+    }
+    // Use the incremental update method to preserve carousel position
+    this.scheduleView.updateMatches(matches, options);
   }
 
   public showRoundRobinStandings(entries: StandingsViewEntry[], totalMatches: number, currentUserId?: string) {
