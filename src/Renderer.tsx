@@ -2301,11 +2301,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           </div>
           <div class="tournament-create-actions">
             <button id="tourneyCreateCancel" class="skeech-btn-icon tournament-cancel-btn" style="flex:1;">
-              <div class="icon">?</div>
+              <div class="icon">❌</div>
               <div class="text">Cancel</div>
             </button>
             <button id="tourneyCreateSubmit" class="skeech-btn-icon" style="flex:1;">
-              <div class="icon">?</div>
+              <div class="icon">🏆</div>
               <div class="text">Create</div>
             </button>
           </div>

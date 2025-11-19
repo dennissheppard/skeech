@@ -1,5 +1,5 @@
 import { TournamentLobbyView, TournamentPlayerVM } from './TournamentLobbyView';
-import type { BracketData } from './BracketView';
+import type { BracketData, MatchLiveStatus, NameResolver } from './BracketView';
 import { v5 as uuidv5 } from 'uuid';
 import { sb } from '../data';
 import { showTournamentAwardsShow } from './AwardsShow';
@@ -315,10 +315,15 @@ export class TournamentLobbyController {
     const matches: RoundRobinMatch[] = Array.isArray(this.roundRobinData.schedule) ? this.roundRobinData.schedule : [];
     const totalMatches = this.roundRobinData.totalMatchCount ?? matches.filter(m => m.playerA?.userId !== BYE_USER_ID && m.playerB?.userId !== BYE_USER_ID).length;
     const { resolveName, resolveAvatar, resolveTournamentPPR } = await this.buildRoundRobinResolvers(this.getRoundRobinPlayerIds(matches));
+    const standingsData = Array.isArray(this.roundRobinData.standings) ? this.roundRobinData.standings : [];
+    const playerRecords: Record<string, { wins: number; losses: number }> = {};
+    standingsData.forEach((entry: any) => {
+      if (!entry?.userId) return;
+      playerRecords[entry.userId] = { wins: entry.wins ?? 0, losses: entry.losses ?? 0 };
+    });
 
     if (this.roundRobinViewMode === 'standings') {
-      const standings = Array.isArray(this.roundRobinData.standings) ? this.roundRobinData.standings : [];
-      const rows = standings.map((entry: any) => ({
+      const rows = standingsData.map((entry: any) => ({
         userId: entry.userId,
         userName: resolveName(entry.userId),
         wins: entry.wins ?? 0,
@@ -333,11 +338,14 @@ export class TournamentLobbyController {
       return;
     }
 
+    const liveStatuses = await this.buildRoundRobinLiveStatuses(matches, resolveName);
     this.view.showSchedule(matches, {
       currentUserId: this.currentUserId,
       resolveName,
       resolveAvatar,
       resolveTournamentPPR,
+      liveStatuses,
+      playerRecords,
       onMatchClick: (match) => this.handleRoundRobinMatchClick(match)
     });
   }
@@ -667,11 +675,6 @@ export class TournamentLobbyController {
       const semiRound = totalRounds >= 2 ? bd.rounds[totalRounds - 2] : null;
       const final = finalRound?.matches?.[0];
       const podium: { first?: any; second?: any; third?: any } = {};
-      const resolveName = async (uid?: string|null) => {
-        if (!uid) return '';
-        const u = await this.deps.getUserById(uid);
-        return u?.user_name || '';
-      };
       if (final && final.result && (final.a?.user_id || final.b?.user_id)) {
         const aScore = final.result.aScore ?? 0;
         const bScore = final.result.bScore ?? 0;
@@ -1150,6 +1153,109 @@ export class TournamentLobbyController {
     }
     await Promise.all(tasks);
     return statuses;
+  }
+
+  private async buildRoundRobinLiveStatuses(matches: RoundRobinMatch[], resolveName?: NameResolver): Promise<Record<string, MatchLiveStatus | undefined>> {
+    const statuses: Record<string, MatchLiveStatus | undefined> = {};
+    const tasks: Array<Promise<void>> = [];
+    for (const match of matches) {
+      if (match.result) continue;
+      const aId = match.playerA?.userId;
+      const bId = match.playerB?.userId;
+      if (!aId || !bId) continue;
+      if (aId === BYE_USER_ID || bId === BYE_USER_ID) continue;
+      tasks.push((async () => {
+        const status = await this.loadLiveStatusForMatch(match.round, match.matchIndex, aId, bId, false, resolveName);
+        if (status) {
+          statuses[`${match.round}:${match.matchIndex}`] = status;
+        }
+      })());
+    }
+    await Promise.all(tasks);
+    return statuses;
+  }
+
+  private async loadLiveStatusForMatch(
+    round: number,
+    matchIndex: number,
+    playerAId: string,
+    playerBId: string,
+    includeCompleted: boolean,
+    resolveName?: NameResolver
+  ): Promise<MatchLiveStatus | undefined> {
+    const matchId = uuidv5(`${this.tournamentId}:${round}:${matchIndex}`, uuidv5.URL);
+    try {
+      let game = await this.deps.getGameById(matchId);
+      if (!game) {
+        game = await this.deps.findTournamentGame(playerAId, playerBId, this.tournamentId, round, matchIndex);
+      }
+      if (!game) return undefined;
+
+      const gs = game.game_state_json || {};
+      const mapScoresFromArray = (arr: any[]): { aScore: number; bScore: number } => {
+        const first = Number(arr?.[0] ?? 0);
+        const second = Number(arr?.[1] ?? 0);
+        const isPlayerAP1 = game.p1_user_id === playerAId;
+        return isPlayerAP1 ? { aScore: first, bScore: second } : { aScore: second, bScore: first };
+      };
+      const mapScoresFromColumns = (): { aScore: number; bScore: number } => {
+        const p1 = Number(game.p1_score ?? 0);
+        const p2 = Number(game.p2_score ?? 0);
+        const isPlayerAP1 = game.p1_user_id === playerAId;
+        return isPlayerAP1 ? { aScore: p1, bScore: p2 } : { aScore: p2, bScore: p1 };
+      };
+
+      if (game.status === 'active' && game.game_state_json) {
+        const { aScore, bScore } = Array.isArray(gs.scores) ? mapScoresFromArray(gs.scores) : mapScoresFromColumns();
+        const currentPlayerIndex = gs.currentPlayer ?? 0;
+        let currentPlayerId = currentPlayerIndex === 0 ? game.p1_user_id : game.p2_user_id;
+        currentPlayerId = currentPlayerId || playerAId;
+        const currentPlayerName = resolveName ? resolveName(currentPlayerId) : (await this.deps.getUserById(currentPlayerId))?.user_name || 'Player';
+        const currentPlayerSide: 'A' | 'B' = currentPlayerId === playerAId ? 'A' : 'B';
+        return {
+          aScore,
+          bScore,
+          round: gs.round ?? 1,
+          ballsLeft: gs.ballsLeft ?? 0,
+          currentPlayerName,
+          currentPlayerSide,
+          phase: gs.phase,
+          suddenDeathRound: gs.suddenDeathRound
+        };
+      }
+
+      if (includeCompleted && game.status === 'completed') {
+        let aScore = 0, bScore = 0;
+        let isSuddenDeathFinal = false;
+        if (Array.isArray(gs.suddenDeathScores) && gs.phase === 'over' && (gs.suddenDeathScores[0] > 0 || gs.suddenDeathScores[1] > 0)) {
+          const sudden = mapScoresFromArray(gs.suddenDeathScores);
+          aScore = sudden.aScore;
+          bScore = sudden.bScore;
+          isSuddenDeathFinal = true;
+        } else if (Array.isArray(gs.scores)) {
+          const mapped = mapScoresFromArray(gs.scores);
+          aScore = mapped.aScore;
+          bScore = mapped.bScore;
+        } else {
+          const mapped = mapScoresFromColumns();
+          aScore = mapped.aScore;
+          bScore = mapped.bScore;
+        }
+        return {
+          aScore,
+          bScore,
+          round: 0,
+          ballsLeft: 0,
+          currentPlayerName: '',
+          isFinal: true,
+          phase: isSuddenDeathFinal ? 'sudden_death' : undefined,
+          suddenDeathRound: gs.suddenDeathRound
+        };
+      }
+    } catch {
+      // ignore failures for individual matches
+    }
+    return undefined;
   }
 
   private applyFinalsToBracket(bracket: BracketData, statuses: Record<string, import('./BracketView').MatchLiveStatus | undefined>): BracketData {

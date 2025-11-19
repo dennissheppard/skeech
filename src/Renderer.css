@@ -1042,7 +1042,13 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tournament-create-actions { display:flex; gap:10px; margin-top: 10px; }
 .tournament-cancel-btn { width: 100%; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.04); }
 .tournament-my { display: flex; flex-direction: column; gap: 8px; }
-.tournament-my-list { display: grid; gap: 6px; }
+.tournament-my-list {
+  display: grid;
+  gap: 6px;
+  max-height: clamp(200px, 35vh, 360px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
 .tournament-my-item { display:flex; justify-content: space-between; align-items: center; padding: 10px; border-radius: 10px; background: rgba(255,255,255,0.04); cursor: pointer; }
 .tournament-my-item:hover { background: rgba(255,255,255,0.08); }
 .tournament-my-name { font-weight: 600; }
@@ -1073,37 +1079,45 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-code { font-size: 12px; opacity: .85; margin-top: 4px; letter-spacing: 1px; }
 
 /* Bracket view */
-.tourney-bracket-viewport { position: relative; width: 100%; height: auto; overflow: auto; scrollbar-width: none; backdrop-filter: blur(5px); border: 1px solid #333; border-radius: 12px; }
+.tourney-bracket-viewport { position: relative; width: 100%; height: 100%; overflow: auto; scrollbar-width: none; min-height: 0; touch-action: manipulation; box-sizing: border-box; background: transparent; }
 #tourneyBracket { border: none; backdrop-filter: none;}
-.tourney-bracket-inner { position: relative; display: inline-flex; gap: 50px; padding: 16px; transform-origin: 0 0; }
+.tourney-bracket-inner { position: relative; display: inline-flex; gap: 50px; padding: 0; transform-origin: 0 0; min-height: 270px; background-color: #fff; border-radius: 10px; padding: 20px; }
 .tourney-bracket-col { display: flex; flex-direction: column; gap: 12px; min-width: 240px; margin-right: 35px; }
 .tourney-bracket-col.current-round { }
-.tourney-bracket-col-title { font-size: 13px; opacity: 0.85; margin-bottom: 6px; }
+.tourney-bracket-col-title { font-size: 13px; color: #2c3e50; margin-bottom: 6px; font-weight: 600; }
 .tourney-match {
-  background: rgba(255,255,255,0.04);
-  border: 1px solid #444;
+  background: #fff;
+  border: 1px solid #e1e7ec;
   border-radius: 10px;
   padding: 12px;
   min-width: 240px;
-  margin-bottom: 24px; /* More spacing between matchups */
+  margin-bottom: 24px;
+  box-shadow: 0 2px 12px rgba(0,0,0,0.48);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 .tourney-match.bye { opacity: 0.7; border-style: dashed; }
-.tourney-match.my-match { box-shadow: 0 0 0 2px gold inset; } /* Active/upcoming match */
-.tourney-match.my-completed-match { box-shadow: 0 0 0 2px rgba(255, 215, 0, 0.3) inset; } /* Completed match - subtle gold */
+.tourney-match.my-match { border-color: #3498db; border-width: 1px; box-shadow: 0 0 0 2px rgba(52,152,219,0.2), 0 2px 12px rgba(0,0,0,0.48); }
+.tourney-match.my-completed-match { border-color: #d4edda; border-width: 1px; box-shadow: 0 2px 12px rgba(0,0,0,0.48); }
+.tourney-match:hover {
+  border-color: #3498db;
+  cursor: pointer;
+}
 .tourney-match-row {
   padding: 6px 8px;
   border-radius: 6px;
-  background: rgba(0,0,0,0.15);
+  background: #f8f9fa;
   margin: 6px 0;
-  font-size: 14px; /* Bigger font for player names */
+  font-size: 14px;
+  color: #2c3e50;
 }
-.tourney-match-avatar { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; margin-right: 8px; vertical-align: -3px; }
-.tourney-match-score { text-align: center; font-weight: 700; margin-top: 4px; }
+.tourney-match-avatar { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; margin-right: 8px; vertical-align: -3px; border: 1px solid rgba(0,0,0,0.08); }
+.tourney-match-score { text-align: center; font-weight: 700; margin-top: 4px; color: #2c3e50; }
 
 /* Match status display (in-progress and final) */
 .tourney-match-status {
   margin-top: 8px;
   font-size: 14px;
+  color: #7f8c8d;
 }
 
 /* Player line in final results */
@@ -1113,29 +1127,33 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   align-items: center;
   padding: 4px 0;
   font-size: 14px;
+  color: #2c3e50;
 }
 
 .tourney-match-player-name {
   flex: 1;
   padding-right: 12px;
+  color: #2c3e50;
 }
 
 .tourney-match-player-score {
   font-weight: 600;
   min-width: 30px;
   text-align: right;
-  padding-right: 8px; /* Padding from right edge */
+  padding-right: 8px;
+  color: #2c3e50;
 }
 
 /* Winner highlighting */
 .tourney-match-player-line.winner .tourney-match-player-name,
 .tourney-match-player-line.winner .tourney-match-player-score {
-  color: #ffd700;
+  color: #27ae60;
   font-weight: 600;
 }
 
 .tourney-match-player-line.loser {
   opacity: 0.85;
+  color: #7f8c8d;
 }
 
 /* Final label */
@@ -1144,6 +1162,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   opacity: 0.9;
   margin-top: 6px;
   text-align: center;
+  color: #7f8c8d;
 }
 .tourney-lobby-actions {
   position: fixed;
@@ -1448,44 +1467,44 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* Tournament awards carousel */
-.tourney-carousel { position: relative; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; backdrop-filter: blur(5px); background: rgba(255,255,255,0.04); width: 100%; max-width: 100%; }
+.tourney-carousel { position: relative; overflow: hidden; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; background: #00001c; width: 100%; max-width: 100%; box-shadow: 0 2px 12px rgba(0,0,0,0.3); }
 .tourney-carousel-inner { display: flex; transition: transform 250ms ease; }
 .tourney-carousel-pane { flex: 0 0 100%; min-width: 100%; box-sizing: border-box; padding: 12px; }
 
 .tourney-pane-header { display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .tourney-trophy { font-size: 40px; }
-.tourney-pane-title { font-weight: 800; }
+.tourney-pane-title { font-weight: 800; color: #fff; }
 
-.tourney-awards-table { display: flex; flex-direction: column; border: 1px solid rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; width: 100%; }
-.tourney-awards-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 120px; gap: 12px; padding: 8px 12px; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.08); }
+.tourney-awards-table { display: flex; flex-direction: column; border: 1px solid #e1e7ec; border-radius: 4px; overflow: hidden; width: 100%; }
+.tourney-awards-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 120px; gap: 12px; padding: 8px 12px; align-items: center; border-bottom: 1px solid #ecf0f1; }
 .tourney-awards-row:last-child { border-bottom: none; }
-.tourney-awards-cat { opacity: 0.85; font-size: 14px; }
-.tourney-awards-winner { font-weight: 600; font-size: 14px; }
-.tourney-awards-value { font-family: monospace; text-align: right; opacity: 0.9; font-size: 14px; }
+.tourney-awards-cat { color: #7f8c8d; font-size: 14px; }
+.tourney-awards-winner { font-weight: 600; font-size: 14px; color: #2c3e50; }
+.tourney-awards-value { font-family: monospace; text-align: right; color: #7f8c8d; font-size: 14px; }
 
 .tourney-ppr-list { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.tourney-list-header { display: flex; justify-content: space-between; font-weight: 700; }
-.tourney-list-row { display: flex; justify-content: space-between; font-family: monospace; }
-.tourney-me { color: #ffd700; }
+.tourney-list-header { display: flex; justify-content: space-between; font-weight: 700; color: #fff; }
+.tourney-list-row { display: flex; justify-content: space-between; font-family: monospace; color: rgba(255,255,255,0.85); }
+.tourney-me { color: #ffd700; font-weight: 600; }
 
 .tourney-dots { display: flex; justify-content: center; gap: 6px; padding: 8px 0; }
 .tourney-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.4); }
-.tourney-dot.active { background: #fff; }
+.tourney-dot.active { background: #ffd700; }
 #tourney-lobby { max-width: 100vw; overflow-x: hidden; }
 .tourney-leaderboard { max-width: 100%; overflow-x: hidden; }
 .tourney-results { width: 100%; max-width: 100%; box-sizing: border-box; }
 .tourney-results .tourney-awards-table, .tourney-results .tourney-ppr-list { width: 100%; }
 .tourney-list-row > div { min-width: 0; }
-.tourney-podium-title { font-weight: 700; font-size: 16px; opacity: 0.9; letter-spacing: 0.5px; }
+.tourney-podium-title { font-weight: 700; font-size: 16px; color: #2c3e50; letter-spacing: 0.5px; }
 .tourney-podium { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); align-items: end; gap: 12px; padding: 4px 6px; margin-top: 10px; width: 100%; }
-.tourney-podium-block { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; position: relative; backdrop-filter: blur(5px); }
-.tourney-podium-bar { width: 85%; background: rgba(255,255,255,0.06); border: 1px solid #444; border-radius: 8px 8px 0 0; display: flex; align-items: flex-end; justify-content: center; padding: 6px 4px; }
-.place-first .tourney-podium-bar { height: 120px; }
-.place-second .tourney-podium-bar { height: 90px; }
-.place-third .tourney-podium-bar { height: 70px; }
-.tourney-podium-rank { opacity: 0.95; font-size: 13px; font-weight: 700; padding-bottom: 2px; }
-.tourney-podium-name { font-weight: 700; font-size: 14px; text-align: center; padding: 2px 6px; background: transparent; border-radius: 10px; position: absolute; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tourney-podium-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; }
+.tourney-podium-block { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; position: relative; }
+.tourney-podium-bar { width: 85%; background: #f0f3f7; border: 1px solid #e1e7ec; border-radius: 8px 8px 0 0; display: flex; align-items: flex-end; justify-content: center; padding: 6px 4px; }
+.place-first .tourney-podium-bar { height: 120px; background: linear-gradient(to bottom, #ffeaa7, #f0f3f7); }
+.place-second .tourney-podium-bar { height: 90px; background: linear-gradient(to bottom, #dfe6e9, #f0f3f7); }
+.place-third .tourney-podium-bar { height: 70px; background: linear-gradient(to bottom, #e8d5b7, #f0f3f7); }
+.tourney-podium-rank { color: #2c3e50; font-size: 13px; font-weight: 700; padding-bottom: 2px; }
+.tourney-podium-name { font-weight: 700; font-size: 14px; text-align: center; padding: 2px 6px; background: transparent; border-radius: 10px; position: absolute; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #2c3e50; }
+.tourney-podium-avatar { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-right: 6px; vertical-align: middle; border: 1px solid rgba(0,0,0,0.08); }
 /* Position name above the podium bar per placement */
 .place-first .tourney-podium-name { bottom: calc(120px + 12px); }
 .place-second .tourney-podium-name { bottom: calc(90px + 12px); }
@@ -1621,7 +1640,6 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   width: 100%;
   height: 100%;
   overflow-y: auto;
-  padding: 20px;
   box-sizing: border-box;
 }
 
@@ -1758,7 +1776,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   overscroll-behavior-x: contain;
   /* Dynamic lane width: scales with viewport, but stays in a sweet spot */
   width: 100%;
-  max-width: clamp(400px, calc(100vw - 56px), 744px);
+  max-width: clamp(300px, calc(100vw - 56px), 744px);
   margin: 0 auto;
 }
 
@@ -1815,21 +1833,146 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.tourney-schedule-live-line {
+  margin-top: 10px;
+  padding: 10px 12px;  
+  display: flex;
+  align-items: center;
+  gap: 12px;
   flex-wrap: wrap;
+}
+.tourney-schedule-live-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.tourney-schedule-live-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+.tourney-schedule-live-details {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.tourney-schedule-live-name {
+  font-weight: 600;
+  color: #2c3e50;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tourney-schedule-live-player.current-turn .tourney-schedule-live-name {
+  text-decoration: underline;
+}
+.tourney-schedule-live-player.winner .tourney-schedule-live-name {
+  color: #ffd700;
+}
+.tourney-schedule-record {
+  font-size: 11px;
+  color: #7f8c8d;
+}
+.tourney-schedule-live-score {
+  font-weight: 700;
+  color: #2c3e50;
+  margin-left: auto;
+}
+.tourney-schedule-live-separator {
+  font-size: 20px;
+  color: #7f8c8d;
+  padding: 0 6px;
+}
+.tourney-schedule-live-meta-line {
+  margin-top: 6px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: rgba(44, 62, 80, 0.75);
+}
+.tourney-schedule-live-meta-line span {
+  background: rgba(255, 255, 255, 0.6);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.tourney-schedule-live-line {
+  margin-top: 10px;
+  padding: 10px 2px;  
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tourney-schedule-live-player {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.tourney-schedule-live-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid rgba(0,0,0,0.08);
+}
+.tourney-schedule-live-name {
+  font-weight: 600;
+  color: #2c3e50;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tourney-schedule-live-player.current-turn .tourney-schedule-live-name {
+  text-decoration: underline;
+}
+.tourney-schedule-live-score {
+  font-weight: 700;
+  color: #2c3e50;
+  margin-left: auto;
+}
+.tourney-schedule-live-separator {
+  font-size: 20px;
+  color: #7f8c8d;
+  padding: 0 6px;
+}
+.tourney-schedule-live-meta-line {
+  margin-top: 6px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: rgba(44, 62, 80, 0.75);
+}
+.tourney-schedule-live-meta-line span {
+  background: rgba(255, 255, 255, 0.6);
+  padding: 2px 8px;
+  border-radius: 999px;
 }
 
 .tourney-schedule-player {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  flex: 1;
   min-width: 0;
+  align-items: flex-start;
 }
+
 
 .tourney-schedule-player-name {
   font-weight: 600;
   color: #2c3e50;
-  font-size: clamp(12px, 3vw, 14px);
+  font-size: clamp(15px, 3.75vw, 17.5px);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1842,8 +1985,8 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 }
 
 .tourney-schedule-avatar {
-  width: clamp(28px, 6vw, 32px);
-  height: clamp(28px, 6vw, 32px);
+  width: clamp(35px, 7.5vw, 40px);
+  height: clamp(35px, 7.5vw, 40px);
   border-radius: 50%;
   object-fit: cover;
   border: 1px solid rgba(0,0,0,0.08);
@@ -1853,20 +1996,21 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 
 .tourney-schedule-player-seed,
 .tourney-schedule-player-ppr {
-  font-size: clamp(10px, 2vw, 12px);
+  font-size: clamp(12.5px, 2.5vw, 15px);
   color: #9ea7b3;
 }
 
 .tourney-schedule-vs {
-  font-size: clamp(10px, 2vw, 12px);
+  font-size: clamp(12.5px, 2.5vw, 15px);
   color: #7f8c8d;
   text-transform: uppercase;
   font-weight: 700;
   flex-shrink: 0;
+  margin-right: 20px;
 }
 
 .tourney-schedule-score {
-  font-size: clamp(14px, 3vw, 16px);
+  font-size: clamp(17.5px, 3.75vw, 20px);
   font-weight: 700;
   color: #2c3e50;
   flex-shrink: 0;
@@ -1880,7 +2024,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   margin-top: 6px;
   display: flex;
   justify-content: space-between;
-  font-size: clamp(10px, 2vw, 12px);
+  font-size: clamp(12.5px, 2.5vw, 15px);
   color: #7f8c8d;
   flex-wrap: wrap;
   gap: 4px;

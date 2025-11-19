@@ -352,9 +352,6 @@ export class TournamentLobbyView {
     wrap.style.boxSizing = 'border-box';
     const hasPodium = !!(podium?.first?.name || podium?.second?.name || podium?.third?.name);
 
-    const podiumTitle = document.createElement('div');
-    if (!hasPodium) podiumTitle.style.display = 'none';
-    podiumTitle.textContent = 'Tournament Champion ??';
     const podiumWrap = document.createElement('div');
     if (!hasPodium) podiumWrap.style.display = 'none';
     podiumWrap.className = 'tourney-podium';
@@ -407,6 +404,22 @@ export class TournamentLobbyView {
       inner.className = 'tourney-carousel-inner';
       carousel.appendChild(inner);
 
+      // Helper: pick emoji for award
+      const pickEmoji = (label: string): string => {
+        const normalized = label.toLowerCase();
+        if (normalized.includes('winner') || normalized.includes('champion')) return '🥇';
+        if (normalized.includes('skrollr')) return '🎳';
+        if (normalized.includes('fast')) return '⚡';
+        if (normalized.includes('slow')) return '🐌';
+        if (normalized.includes('pop')) return '💥';
+        if (normalized.includes('orbit')) return '🌀';
+        if (normalized.includes('bust')) return '💔';
+        if (normalized.includes('streak')) return '🔥';
+        if (normalized.includes('efficiency') || normalized.includes('ppr')) return '📊';
+        if (normalized.includes('turn') || normalized.includes('score')) return '🎯';
+        return '🏅';
+      };
+
       // Pane 1: My Award
       const pane1 = document.createElement('div');
       pane1.className = 'tourney-carousel-pane';
@@ -419,34 +432,70 @@ export class TournamentLobbyView {
       const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '🏆';
       const header = document.createElement('div'); header.className = 'tourney-pane-title'; header.textContent = (focusAwardWinnerName || displayAwards[0].winner || '') + "'s Awards";
       headerWrap.appendChild(icon); headerWrap.appendChild(header); mineBox.appendChild(headerWrap);
-      const tableMine = document.createElement('div');
-      tableMine.className = 'tourney-awards-table';
-      displayAwards.forEach((a, i) => {
-        const row = document.createElement('div');
-        row.className = 'tourney-awards-row';
-        const cat=document.createElement('div'); cat.className='tourney-awards-cat'; cat.textContent=a.label;
-        const win=document.createElement('div'); win.className='tourney-awards-winner'; win.textContent=a.winner||'';
-        const val=document.createElement('div'); val.className='tourney-awards-value'; val.textContent=a.value||'';
-        row.appendChild(cat); row.appendChild(win); row.appendChild(val); tableMine.appendChild(row);
+      const gridMine = document.createElement('div');
+      gridMine.style.display = 'grid';
+      gridMine.style.gridTemplateColumns = 'repeat(2, 1fr)';
+      gridMine.style.gap = '12px';
+      gridMine.style.width = '100%';
+      displayAwards.forEach((a) => {
+        const card = document.createElement('div');
+        card.className = 'achievement-card';
+        const emoji = document.createElement('div');
+        emoji.className = 'achievement-emoji';
+        emoji.textContent = pickEmoji(a.label);
+        const label = document.createElement('div');
+        label.className = 'achievement-label';
+        label.textContent = a.label;
+        const winner = document.createElement('div');
+        winner.className = 'achievement-value';
+        winner.textContent = a.winner || '';
+        const value = document.createElement('div');
+        value.style.fontSize = '12px';
+        value.style.color = '#ffa500';
+        value.style.fontWeight = '500';
+        value.textContent = a.value || '';
+        card.appendChild(emoji);
+        card.appendChild(label);
+        card.appendChild(winner);
+        card.appendChild(value);
+        gridMine.appendChild(card);
       });
-      mineBox.appendChild(tableMine);
+      mineBox.appendChild(gridMine);
       pane1.appendChild(mineBox);
 
-      // Pane 2: All Awards (table)
+      // Pane 2: All Awards (achievement cards grid)
       const pane2 = document.createElement('div');
       pane2.className = 'tourney-carousel-pane';
-      const table = document.createElement('div');
-      table.className = 'tourney-awards-table';
+      const grid = document.createElement('div');
+      grid.style.display = 'grid';
+      grid.style.gridTemplateColumns = 'repeat(2, 1fr)';
+      grid.style.gap = '12px';
+      grid.style.width = '100%';
       for (let i = 0; i < awards.length; i++) {
         const a = awards[i];
-        const row = document.createElement('div');
-        row.className = 'tourney-awards-row';
-        const cat = document.createElement('div'); cat.className='tourney-awards-cat'; cat.textContent = a.label;
-        const win = document.createElement('div'); win.className='tourney-awards-winner'; win.textContent = a.winner || '';
-        const val = document.createElement('div'); val.className='tourney-awards-value'; val.textContent = a.value || '';
-        row.appendChild(cat); row.appendChild(win); row.appendChild(val); table.appendChild(row);
+        const card = document.createElement('div');
+        card.className = 'achievement-card';
+        const emoji = document.createElement('div');
+        emoji.className = 'achievement-emoji';
+        emoji.textContent = pickEmoji(a.label);
+        const label = document.createElement('div');
+        label.className = 'achievement-label';
+        label.textContent = a.label;
+        const winner = document.createElement('div');
+        winner.className = 'achievement-value';
+        winner.textContent = a.winner || '';
+        const value = document.createElement('div');
+        value.style.fontSize = '12px';
+        value.style.color = '#ffa500';
+        value.style.fontWeight = '500';
+        value.textContent = a.value || '';
+        card.appendChild(emoji);
+        card.appendChild(label);
+        card.appendChild(winner);
+        card.appendChild(value);
+        grid.appendChild(card);
       }
-      pane2.appendChild(table);
+      pane2.appendChild(grid);
 
       // Pane 3: PPR Leaderboard
       const pane3 = document.createElement('div');
@@ -494,7 +543,6 @@ export class TournamentLobbyView {
       // Default to pane 1 (my award)
       setIndex(0);
 
-      wrap.appendChild(podiumTitle);
       wrap.appendChild(podiumWrap);
       wrap.appendChild(carousel);
       wrap.appendChild(dots);
@@ -507,59 +555,63 @@ export class TournamentLobbyView {
     // Awards (optional, non-completed view)
     let awardsEl: HTMLDivElement | null = null;
     if (awards && awards.length) {
+      // Helper: pick emoji for award
+      const pickEmoji = (label: string): string => {
+        const normalized = label.toLowerCase();
+        if (normalized.includes('winner') || normalized.includes('champion')) return '🥇';
+        if (normalized.includes('skrollr')) return '🎳';
+        if (normalized.includes('fast')) return '⚡';
+        if (normalized.includes('slow')) return '🐌';
+        if (normalized.includes('pop')) return '💥';
+        if (normalized.includes('orbit')) return '🌀';
+        if (normalized.includes('bust')) return '💔';
+        if (normalized.includes('streak')) return '🔥';
+        if (normalized.includes('efficiency') || normalized.includes('ppr')) return '📊';
+        if (normalized.includes('turn') || normalized.includes('score')) return '🎯';
+        return '🏅';
+      };
+
       awardsEl = document.createElement('div');
       const title = document.createElement('div');
-      title.textContent = 'Awards';
+      title.textContent = '🏆 Awards';
       title.style.fontWeight = '700';
-      title.style.margin = '8px 0 4px 0';
+      title.style.margin = '16px 0 12px 0';
+      title.style.fontSize = '18px';
       awardsEl.appendChild(title);
 
-      // Create table-like structure with subtle borders
-      const table = document.createElement('div');
-      table.style.display = 'flex';
-      table.style.flexDirection = 'column';
-      table.style.border = '1px solid rgba(255,255,255,0.1)';
-      table.style.borderRadius = '4px';
-      table.style.overflow = 'hidden';
+      // Create achievement card grid
+      const grid = document.createElement('div');
+      grid.style.display = 'grid';
+      grid.style.gridTemplateColumns = 'repeat(2, 1fr)';
+      grid.style.gap = '12px';
+      grid.style.width = '100%';
 
       for (let i = 0; i < awards.length; i++) {
         const a = awards[i];
-        const row = document.createElement('div');
-        row.style.display = 'grid';
-        row.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1fr) 120px';
-        row.style.gap = '12px';
-        row.style.padding = '8px 12px';
-        row.style.alignItems = 'center';
-
-        // Add subtle border between rows (not on last row)
-        if (i < awards.length - 1) {
-          row.style.borderBottom = '1px solid rgba(255,255,255,0.08)';
-        }
-
-        const category = document.createElement('div');
-        category.textContent = a.label;
-        category.style.opacity = '0.85';
-        category.style.fontSize = '14px';
-
+        const card = document.createElement('div');
+        card.className = 'achievement-card';
+        const emoji = document.createElement('div');
+        emoji.className = 'achievement-emoji';
+        emoji.textContent = pickEmoji(a.label);
+        const label = document.createElement('div');
+        label.className = 'achievement-label';
+        label.textContent = a.label;
         const winner = document.createElement('div');
+        winner.className = 'achievement-value';
         winner.textContent = a.winner || '';
-        winner.style.fontWeight = '600';
-        winner.style.fontSize = '14px';
-
         const value = document.createElement('div');
+        value.style.fontSize = '12px';
+        value.style.color = '#ffa500';
+        value.style.fontWeight = '500';
         value.textContent = a.value || '';
-        value.style.fontFamily = 'monospace';
-        value.style.fontSize = '14px';
-        value.style.textAlign = 'right';
-        value.style.opacity = '0.9';
-
-        row.appendChild(category);
-        row.appendChild(winner);
-        row.appendChild(value);
-        table.appendChild(row);
+        card.appendChild(emoji);
+        card.appendChild(label);
+        card.appendChild(winner);
+        card.appendChild(value);
+        grid.appendChild(card);
       }
 
-      awardsEl.appendChild(table);
+      awardsEl.appendChild(grid);
     }
 
     const list = document.createElement('div');
@@ -585,7 +637,6 @@ export class TournamentLobbyView {
       list.appendChild(row);
     }
 
-    wrap.appendChild(podiumTitle);
     wrap.appendChild(podiumWrap);
     if (awardsEl) {
       wrap.appendChild(divider.cloneNode(true) as HTMLDivElement);
