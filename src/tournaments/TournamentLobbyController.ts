@@ -1441,7 +1441,7 @@ export class TournamentLobbyController {
   private startPolling() {
     // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 800000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 3000);
   }
 
   private async pollForUpdates() {

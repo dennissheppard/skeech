@@ -127,17 +127,15 @@ export class RoundRobinScheduleView {
     const statusKey = `${match.round}:${match.matchIndex}`;
     const liveStatus = options.liveStatuses?.[statusKey];
     const showLiveInfo = Boolean(liveStatus && !liveStatus.isFinal && liveStatus.phase !== 'over');
-    const isSuddenDeathLive = showLiveInfo && liveStatus?.phase === 'sudden_death';
-    const isSuddenDeathFinal = !showLiveInfo && Boolean(liveStatus?.isFinal && liveStatus.phase === 'sudden_death');
     const roundNumber = liveStatus?.round ?? 0;
     const roundText = showLiveInfo
-      ? (isSuddenDeathLive ? 'Round: SD' : (roundNumber ? `Round ${roundNumber}` : ''))
+      ? (roundNumber ? `Round ${roundNumber}` : '')
       : '';
     const ballsLeft = showLiveInfo ? Math.max(0, Math.min(liveStatus!.ballsLeft ?? 0, 12)) : 0;
-    const ballDisplay = ballsLeft > 0 ? Array(ballsLeft).fill('?').join(' ') : '';
+    const ballDisplay = ballsLeft > 0 ? Array(ballsLeft).fill('⚪').join(' ') : '';
     const playerRecord = (userId: string) => {
       const entry = options.playerRecords?.[userId];
-      return entry ? `${entry.wins}-${entry.losses}` : '';
+      return entry ? `${entry.wins}-${entry.losses}` : '0-0';
     };
     const avatarFor = (userId: string, fallbackName: string) => options.resolveAvatar?.(userId) || avatarDataUriForName(fallbackName);
     const scoreForSide = (side: 'A' | 'B') => {
@@ -146,33 +144,34 @@ export class RoundRobinScheduleView {
       }
       return side === 'A' ? (liveStatus?.aScore ?? 0) : (liveStatus?.bScore ?? 0);
     };
+    const pprFor = (userId: string) => options.resolveTournamentPPR?.(userId);
     const winnerId = completed ? resolveRoundRobinMatchWinner(result!, match.playerA.userId, match.playerB.userId) : null;
     const buildPlayerBlock = (side: 'A' | 'B') => {
       const isA = side === 'A';
       const userId = isA ? match.playerA.userId : match.playerB.userId;
       const name = isA ? playerAName : playerBName;
-      const score = scoreForSide(side);
+      const trailingText = showLiveInfo || completed ? String(scoreForSide(side)) : playerRecord(userId);
       const hasTurn = showLiveInfo && liveStatus?.currentPlayerSide === (isA ? 'A' : 'B');
-      const recordText = completed ? playerRecord(userId) : '';
       const highlightClass = completed && winnerId === userId ? ' winner' : '';
       const turnClass = hasTurn ? ' current-turn' : '';
-      const recordHtml = recordText ? `<span class="tourney-schedule-record">${recordText}</span>` : '';
       return `
         <div class="tourney-schedule-live-player-row${turnClass}${highlightClass}">
           <div class="tourney-schedule-live-player-info">
             <img src="${avatarFor(userId, name)}" alt="${name}'s avatar" class="tourney-schedule-live-avatar" />
             <div class="tourney-schedule-live-details">
               <span class="tourney-schedule-live-name">${name}</span>
-              ${recordHtml}
+              <span class="tourney-schedule-player-ppr">${formatPPR(pprFor(userId))}</span>
             </div>
           </div>
-          <span class="tourney-schedule-live-score">${score}</span>
+          <span class="tourney-schedule-live-score">${trailingText}</span>
         </div>
       `;
     };
     const indicatorText = completed
-      ? (isSuddenDeathFinal ? 'Final (SD)' : 'Final')
-      : (showLiveInfo ? (roundText || 'Live now') : '');
+      ? 'Final'
+      : showLiveInfo
+        ? (roundText || 'Live now')
+        : 'vs';
     const indicatorHtml = indicatorText ? `<div class="tourney-schedule-round-indicator">${indicatorText}</div>` : '';
     const liveLineMarkup = `
       <div class="tourney-schedule-live-block${completed ? ' completed' : ''}">
@@ -182,34 +181,13 @@ export class RoundRobinScheduleView {
       </div>
     `;
     const metaParts: string[] = [];
-    if (roundText && showLiveInfo) metaParts.push(`<span>${roundText}</span>`);
-    if (ballDisplay) metaParts.push(`<span>${ballDisplay}</span>`);
+    if (ballDisplay) metaParts.push(`<span class="tourney-schedule-ball-display">Balls left ${ballDisplay}</span>`);
     const metaLine = metaParts.length
       ? `<div class="tourney-schedule-live-meta-line">${metaParts.join('')}</div>`
       : '';
-    const fallbackMeta = !showLiveInfo && !completed ? `
-      <div class="tourney-schedule-match-inner">
-        ${this.renderPlayerColumn({
-          userId: match.playerA.userId,
-          name: playerAName,
-          isBye: match.playerA.userId === BYE_USER_ID,
-          resolveAvatar: options.resolveAvatar,
-          resolveTournamentPPR: options.resolveTournamentPPR
-        })}
-        <div class="tourney-schedule-vs">${match.playerA.userId === BYE_USER_ID || match.playerB.userId === BYE_USER_ID ? 'BYE' : 'vs'}</div>
-        ${this.renderPlayerColumn({
-          userId: match.playerB.userId,
-          name: playerBName,
-          isBye: match.playerB.userId === BYE_USER_ID,
-          resolveAvatar: options.resolveAvatar,
-          resolveTournamentPPR: options.resolveTournamentPPR
-        })}
-        <div class="tourney-schedule-score">${result ? `${result.aScore}-${result.bScore}` : ''}</div>
-      </div>
-    ` : '';
-    const statusLabel = completed ? 'Final' : (showLiveInfo ? 'Live now' : '');
+    const statusLabel = completed ? 'Final' : (showLiveInfo ? 'Live now' : 'Pending');
     return {
-      html: `${showLiveInfo || completed ? liveLineMarkup : fallbackMeta}${metaLine}`,
+      html: `${liveLineMarkup}${metaLine}`,
       isLiveOrCompleted: showLiveInfo || completed,
       statusLabel
     };

@@ -111,7 +111,7 @@ export class TournamentLobbyView {
       bar.style.display = 'flex';
       bar.style.alignItems = 'center';
       bar.style.justifyContent = 'flex-end';
-      bar.style.margin = '4px 0 6px 0';
+      bar.style.margin = '4px 10px 6px 0';
       bar.innerHTML = `
         <div style="display:flex; align-items:center;">
           <span id="tourneyToggleLeftLabel" class="lobby-toggle-label">Bracket</span>
