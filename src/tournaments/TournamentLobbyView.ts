@@ -525,7 +525,7 @@ export class TournamentLobbyView {
     mineBox.className = 'tourney-my-awards';
     const headerWrap = document.createElement('div');
     headerWrap.className = 'tourney-pane-header';
-    const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '??';
+    const icon = document.createElement('div'); icon.className = 'tourney-trophy'; icon.textContent = '🏆';
     const header = document.createElement('div');
     header.className = 'tourney-pane-title';
     header.textContent = (focusAwardWinnerName || displayAwards[0].winner || '') + "'s Awards";
@@ -700,6 +700,253 @@ export class TournamentLobbyView {
     wrap.appendChild(this.createDividerElement());
     wrap.appendChild(this.createPPRList(opts.pprRows || []));
     return wrap;
+  }
+
+  public showRoundRobinResultsCarousel(
+    podium: { first?: any; second?: any; third?: any },
+    standingsEntries: StandingsViewEntry[],
+    totalMatches: number,
+    currentUserId?: string,
+    awards?: Array<{ label: string; winner?: string; value?: string }>,
+    focusAwardWinnerName?: string
+  ) {
+    if (!this.leaderboardHost) return;
+    this.ensureScheduleHidden();
+    if (this.listEl) this.listEl.style.display = 'none';
+    if (this.bracketHost) this.bracketHost.style.display = 'none';
+    if (this.scheduleHost) this.scheduleHost.style.display = 'none';
+    this.leaderboardHost.style.display = 'block';
+    if (this.startBtn) this.startBtn.style.display = 'none';
+    if (this.cancelBtn) this.cancelBtn.style.display = 'none';
+    if (this.leaveBtn) this.leaveBtn.style.display = 'none';
+    if (this.refreshBtn) this.refreshBtn.style.display = 'none';
+    if (this.codeEl) this.codeEl.style.display = 'none';
+    this.ensureStandingsHidden();
+    this.leftToggle?.classList.remove('selected');
+    this.rightToggle?.classList.add('selected');
+
+    const wrap = document.createElement('div');
+    wrap.className = 'tourney-results';
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.gap = '12px';
+    wrap.style.width = '100%';
+    wrap.style.maxWidth = '100%';
+    wrap.style.boxSizing = 'border-box';
+
+    const podiumWrap = this.createPodiumWrap(podium);
+    wrap.appendChild(podiumWrap);
+
+    if (awards && awards.length) {
+      const { carousel, dots } = this.createRoundRobinResultsCarousel(
+        awards,
+        standingsEntries,
+        totalMatches,
+        currentUserId,
+        focusAwardWinnerName
+      );
+      wrap.appendChild(carousel);
+      wrap.appendChild(dots);
+    }
+
+    this.leaderboardHost.innerHTML = '';
+    this.leaderboardHost.appendChild(wrap);
+  }
+
+  private createRoundRobinResultsCarousel(
+    awards: Array<{ label: string; winner?: string; value?: string }>,
+    standingsEntries: StandingsViewEntry[],
+    totalMatches: number,
+    currentUserId?: string,
+    focusAwardWinnerName?: string
+  ): { carousel: HTMLDivElement; dots: HTMLDivElement } {
+    const carousel = document.createElement('div');
+    carousel.className = 'tourney-carousel';
+    const inner = document.createElement('div');
+    inner.className = 'tourney-carousel-inner';
+    carousel.appendChild(inner);
+
+    // Pane 1: Current player's awards
+    const pane1 = document.createElement('div');
+    pane1.className = 'tourney-carousel-pane';
+    const myAwards = awards.filter(a => a.winner === focusAwardWinnerName);
+    const displayAwards = myAwards.length ? myAwards : [awards[0]];
+    const mineBox = document.createElement('div');
+    mineBox.className = 'tourney-my-awards';
+    const headerWrap = document.createElement('div');
+    headerWrap.className = 'tourney-pane-header';
+    const icon = document.createElement('div');
+    icon.className = 'tourney-trophy';
+    icon.textContent = '🏆';
+    const header = document.createElement('div');
+    header.className = 'tourney-pane-title';
+    header.textContent = (focusAwardWinnerName || displayAwards[0].winner || '') + "'s Awards";
+    headerWrap.appendChild(icon);
+    headerWrap.appendChild(header);
+    mineBox.appendChild(headerWrap);
+    const gridMine = document.createElement('div');
+    gridMine.style.display = 'grid';
+    gridMine.style.gridTemplateColumns = 'repeat(2, 1fr)';
+    gridMine.style.gap = '12px';
+    gridMine.style.width = '100%';
+    displayAwards.forEach((a) => {
+      const card = document.createElement('div');
+      card.className = 'achievement-card';
+      const emoji = document.createElement('div');
+      emoji.className = 'achievement-emoji';
+      emoji.textContent = this.pickAwardEmoji(a.label);
+      const label = document.createElement('div');
+      label.className = 'achievement-label';
+      label.textContent = a.label;
+      const winner = document.createElement('div');
+      winner.className = 'achievement-value';
+      winner.textContent = a.winner || '';
+      const value = document.createElement('div');
+      value.style.fontSize = '12px';
+      value.style.color = '#ffa500';
+      value.style.fontWeight = '500';
+      value.textContent = a.value || '';
+      card.appendChild(emoji);
+      card.appendChild(label);
+      card.appendChild(winner);
+      card.appendChild(value);
+      gridMine.appendChild(card);
+    });
+    mineBox.appendChild(gridMine);
+    pane1.appendChild(mineBox);
+
+    // Pane 2: All awards
+    const pane2 = document.createElement('div');
+    pane2.className = 'tourney-carousel-pane';
+    const grid = document.createElement('div');
+    grid.style.display = 'grid';
+    grid.style.gridTemplateColumns = 'repeat(2, 1fr)';
+    grid.style.gap = '12px';
+    grid.style.width = '100%';
+    for (const a of awards) {
+      const card = document.createElement('div');
+      card.className = 'achievement-card';
+      const emoji = document.createElement('div');
+      emoji.className = 'achievement-emoji';
+      emoji.textContent = this.pickAwardEmoji(a.label);
+      const label = document.createElement('div');
+      label.className = 'achievement-label';
+      label.textContent = a.label;
+      const winner = document.createElement('div');
+      winner.className = 'achievement-value';
+      winner.textContent = a.winner || '';
+      const value = document.createElement('div');
+      value.style.fontSize = '12px';
+      value.style.color = '#ffa500';
+      value.style.fontWeight = '500';
+      value.textContent = a.value || '';
+      card.appendChild(emoji);
+      card.appendChild(label);
+      card.appendChild(winner);
+      card.appendChild(value);
+      grid.appendChild(card);
+    }
+    pane2.appendChild(grid);
+
+    // Pane 3: Standings (with original styling)
+    const pane3 = document.createElement('div');
+    pane3.className = 'tourney-carousel-pane tourney-carousel-pane-standings';
+    pane3.style.flex = '0 0 100%';
+    pane3.style.minWidth = '100%';
+    pane3.style.boxSizing = 'border-box';
+    pane3.style.padding = '12px';
+
+    // Use StandingsView to render the standings table
+    const standingsView = new StandingsView();
+    const tempDiv = document.createElement('div');
+    standingsView.mount(tempDiv);
+    standingsView.render(standingsEntries, totalMatches, currentUserId);
+
+    // Extract the standings view content and add it to the pane
+    if (tempDiv.firstChild) {
+      pane3.appendChild(tempDiv.firstChild as Node);
+    }
+
+    inner.appendChild(pane1);
+    inner.appendChild(pane2);
+    inner.appendChild(pane3);
+
+    const dots = document.createElement('div');
+    dots.className = 'tourney-dots';
+    const mkDot = (active: boolean) => {
+      const d = document.createElement('div');
+      d.className = 'tourney-dot' + (active ? ' active' : '');
+      return d;
+    };
+    const dotEls = [mkDot(true), mkDot(false), mkDot(false)];
+    dotEls.forEach(d => dots.appendChild(d));
+
+    let index = 0;
+    let startX = 0;
+    let dx = 0;
+    let touching = false;
+    const updateTransform = () => {
+      const w = carousel.clientWidth;
+      inner.style.transform = `translateX(${-index * w}px)`;
+    };
+    const setIndex = (i: number) => {
+      index = Math.max(0, Math.min(2, i));
+      updateTransform();
+      dotEls.forEach((d, j) => (d.style.background = j === index ? '#fff' : 'rgba(255,255,255,0.4)'));
+    };
+    carousel.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length !== 1) return;
+        touching = true;
+        startX = e.touches[0].clientX;
+        dx = 0;
+      },
+      { passive: true }
+    );
+    carousel.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!touching) return;
+        dx = e.touches[0].clientX - startX;
+      },
+      { passive: true }
+    );
+    carousel.addEventListener('touchend', () => {
+      if (!touching) return;
+      touching = false;
+      if (Math.abs(dx) > 40) setIndex(index + (dx < 0 ? 1 : -1));
+      dx = 0;
+    });
+    let dragging = false;
+    let mouseStartX = 0;
+    let mouseDx = 0;
+    carousel.style.cursor = 'grab';
+    const onMouseDown = (e: MouseEvent) => {
+      dragging = true;
+      mouseStartX = e.clientX;
+      mouseDx = 0;
+      carousel.style.cursor = 'grabbing';
+      e.preventDefault();
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!dragging) return;
+      mouseDx = e.clientX - mouseStartX;
+    };
+    const onMouseUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      carousel.style.cursor = 'grab';
+      if (Math.abs(mouseDx) > 40) setIndex(index + (mouseDx < 0 ? 1 : -1));
+      mouseDx = 0;
+    };
+    carousel.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove, { passive: true });
+    window.addEventListener('mouseup', onMouseUp, { passive: true });
+    window.addEventListener('resize', updateTransform);
+    setIndex(0);
+
+    return { carousel, dots };
   }
 
   private playerRow(p: TournamentPlayerVM): string {

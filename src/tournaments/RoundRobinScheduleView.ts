@@ -127,9 +127,10 @@ export class RoundRobinScheduleView {
     const statusKey = `${match.round}:${match.matchIndex}`;
     const liveStatus = options.liveStatuses?.[statusKey];
     const showLiveInfo = Boolean(liveStatus && !liveStatus.isFinal && liveStatus.phase !== 'over');
+    const isSuddenDeathLive = showLiveInfo && liveStatus?.phase === 'sudden_death';
     const roundNumber = liveStatus?.round ?? 0;
     const roundText = showLiveInfo
-      ? (roundNumber ? `Round ${roundNumber}` : '')
+      ? (isSuddenDeathLive ? 'Round SD' : (roundNumber ? `Round ${roundNumber}` : ''))
       : '';
     const ballsLeft = showLiveInfo ? Math.max(0, Math.min(liveStatus!.ballsLeft ?? 0, 12)) : 0;
     const ballDisplay = ballsLeft > 0 ? Array(ballsLeft).fill('⚪').join(' ') : '';
@@ -154,21 +155,28 @@ export class RoundRobinScheduleView {
       const hasTurn = showLiveInfo && liveStatus?.currentPlayerSide === (isA ? 'A' : 'B');
       const highlightClass = completed && winnerId === userId ? ' winner' : '';
       const turnClass = hasTurn ? ' current-turn' : '';
+      const detailParts = [];
+      const recordText = playerRecord(userId);
+      if (recordText) detailParts.push(`W-L: ${recordText}`);
+      const pprText = formatPPR(pprFor(userId));
+      detailParts.push(pprText);
+      const detailLine = detailParts.join(' | ');
       return `
         <div class="tourney-schedule-live-player-row${turnClass}${highlightClass}">
           <div class="tourney-schedule-live-player-info">
             <img src="${avatarFor(userId, name)}" alt="${name}'s avatar" class="tourney-schedule-live-avatar" />
             <div class="tourney-schedule-live-details">
               <span class="tourney-schedule-live-name">${name}</span>
-              <span class="tourney-schedule-player-ppr">${formatPPR(pprFor(userId))}</span>
+              <span class="tourney-schedule-player-ppr">${detailLine}</span>
             </div>
           </div>
           <span class="tourney-schedule-live-score">${trailingText}</span>
         </div>
       `;
     };
+    const isSuddenDeathFinal = liveStatus?.phase === 'sudden_death' && liveStatus?.isFinal;
     const indicatorText = completed
-      ? 'Final'
+      ? (isSuddenDeathFinal ? 'Final (SD)' : 'Final')
       : showLiveInfo
         ? (roundText || 'Live now')
         : 'vs';

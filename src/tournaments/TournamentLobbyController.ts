@@ -334,17 +334,17 @@ export class TournamentLobbyController {
           const aRolls = debug.playerAPointsFromRolls;
           const bMatch = debug.playerBPointsStored === undefined ? '(no stored)' : debug.playerBPointsStored;
           const bRolls = debug.playerBPointsFromRolls;
-          const aCheck = debug.playerAPointsStored === debug.playerAPointsFromRolls ? '?o"' : '?o-';
-          const bCheck = debug.playerBPointsStored === debug.playerBPointsFromRolls ? '?o"' : '?o-';
-          console.log(`  [${debug.matchIndex}] ${match}: A ${aMatch}?+'${aRolls}${aCheck} | B ${bMatch}?+'${bRolls}${bCheck}`);
+          const aCheck = debug.playerAPointsStored === debug.playerAPointsFromRolls ? '[OK]' : '[DIFF]';
+          const bCheck = debug.playerBPointsStored === debug.playerBPointsFromRolls ? '[OK]' : '[DIFF]';
+          console.log(`  [${debug.matchIndex}] ${match}: A ${aMatch}->${aRolls}${aCheck} | B ${bMatch}->${bRolls}${bCheck}`);
         }
         console.log('[RR STANDINGS DEBUG] Total PF/PA comparison:');
         for (const entry of standingsData) {
           const fromRolls = standingsFromRolls.get(entry.userId);
           if (!fromRolls) continue;
-          const pfMatch = entry.pointsFor === fromRolls.pointsFor ? '?o"' : '?o-';
-          const paMatch = entry.pointsAgainst === fromRolls.pointsAgainst ? '?o"' : '?o-';
-          console.log(`  ${resolveName(entry.userId)}: PF ${entry.pointsFor}?+'${fromRolls.pointsFor}${pfMatch} | PA ${entry.pointsAgainst}?+'${fromRolls.pointsAgainst}${paMatch}`);
+          const pfMatch = entry.pointsFor === fromRolls.pointsFor ? '[OK]' : '[DIFF]';
+          const paMatch = entry.pointsAgainst === fromRolls.pointsAgainst ? '[OK]' : '[DIFF]';
+          console.log(`  ${resolveName(entry.userId)}: PF ${entry.pointsFor}->${fromRolls.pointsFor}${pfMatch} | PA ${entry.pointsAgainst}->${fromRolls.pointsAgainst}${paMatch}`);
         }
       } catch (err) {
         console.warn('[RR STANDINGS DEBUG] Failed to calculate from roll histories:', err);
@@ -386,13 +386,26 @@ export class TournamentLobbyController {
         };
       }
 
-      this.view.showRoundRobinStandings(rows, totalMatches, this.currentUserId, {
-        awards: awardsData?.awards,
-        focusAwardWinnerName: awardsData?.focusAwardWinnerName,
-        podium: awardsData?.podium,
-        isCompleted,
-        pprRows
-      });
+      if (isCompleted && awardsData?.awards && awardsData.awards.length) {
+        // Show carousel results for completed tournament with awards
+        this.view.showRoundRobinResultsCarousel(
+          awardsData.podium || {},
+          rows,
+          totalMatches,
+          this.currentUserId,
+          awardsData.awards,
+          awardsData.focusAwardWinnerName
+        );
+      } else {
+        // Show standings without carousel if not completed or no awards
+        this.view.showRoundRobinStandings(rows, totalMatches, this.currentUserId, {
+          awards: awardsData?.awards,
+          focusAwardWinnerName: awardsData?.focusAwardWinnerName,
+          podium: awardsData?.podium,
+          isCompleted,
+          pprRows
+        });
+      }
       if (!updateOnly && isCompleted) {
         try { await this.maybeShowAwardsShow(); } catch (e) { console.warn('Awards show display failed', e); }
       }
@@ -1441,7 +1454,7 @@ export class TournamentLobbyController {
   private startPolling() {
     // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 3000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 200000);
   }
 
   private async pollForUpdates() {
