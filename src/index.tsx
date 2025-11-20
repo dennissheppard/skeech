@@ -120,6 +120,7 @@ class Skeech {
   private currentTournamentContext: { tournamentId: string; round: number; matchIndex: number } | null = null;
   private currentTournamentType: 'bracket' | 'round_robin' | null = null;  // Tournament type (round robin vs bracket)
   private tournamentPlayerRecords: Record<string, { wins: number; losses: number }> = {};  // Tournament-specific W-L
+  private suddenDeathRoundJustStarted = false;  // Flag to prevent ballsLeft-- when starting new sudden death round due to tie
   isMyTurn = true;             // am I the active player?
   isHost = false;              // did I send the invite? (host = player 0, guest = player 1)
   lastForfeitTime: number = 0; // Timestamp of last forfeit event received
@@ -260,6 +261,7 @@ class Skeech {
   };
   opponentRollResult!: RollResult;
   pendingBallReset = false;
+  private offlineWarningShown = false;
 
   constructor() {
     this.renderer.setTutorialManager(this.tutorialManager);
@@ -412,6 +414,7 @@ class Skeech {
           getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
           recordTournamentMatchResult: async (args) => await (this.repo as any).sb.recordTournamentMatchResult(args),
           calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+          calculateStandingsFromRollHistories: async (tid: string, matches: any) => await (this.repo as any).sb.calculateStandingsFromRollHistories(tid, matches),
           upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
           resumeGame: async (gid: string) => {
             try {
@@ -1851,11 +1854,9 @@ class Skeech {
       const player0Score = this.suddenDeathScores[0];
       const player1Score = this.suddenDeathScores[1];
 
-      if (player1Score > player0Score) {// Walk-off winner! Player 1 has exceeded Player 0's score                
-        this.currentPlayer = 0;
+      if (player1Score > player0Score) {// Walk-off winner! Player 1 has exceeded Player 0's score
         this.evaluateSuddenDeathRound();
       } else if (this.ballsLeft === 0) {
-        this.currentPlayer = 0;
         this.evaluateSuddenDeathRound();
       } else {
         //console.log('ÃƒÂ°Ã…Â¸Ã¢â‚¬ÂÃ‚Â CONTINUING TURN: ballsLeft =', this.ballsLeft, 'currentPlayer =', this.currentPlayer);
@@ -1869,8 +1870,9 @@ class Skeech {
     const player0Score = this.suddenDeathScores[0];
     const player1Score = this.suddenDeathScores[1];
 
-    if (player0Score === player1Score) {      
+    if (player0Score === player1Score) {
       this.suddenDeathRound += 1;
+      this.suddenDeathRoundJustStarted = true; // Prevent nextBall() from decrementing ballsLeft
       this.startSuddenDeath(); // This will reset scores and start with player 0 again
     } else if (player1Score > player0Score) {
       const winner = this.player2;
@@ -2003,11 +2005,17 @@ class Skeech {
     }
 
     // Skip decrement if sudden death transition already applied the new turn state
-    if (!this.suddenDeathTransitionApplied) {
+    // OR if we just started a new sudden death round due to a tie
+    if (!this.suddenDeathTransitionApplied && !this.suddenDeathRoundJustStarted) {
       this.ballsLeft--;
     } else {
-      // Clear flag after using it
-      this.suddenDeathTransitionApplied = false;
+      // Clear flags after using them
+      if (this.suddenDeathTransitionApplied) {
+        this.suddenDeathTransitionApplied = false;
+      }
+      if (this.suddenDeathRoundJustStarted) {
+        this.suddenDeathRoundJustStarted = false;
+      }
     }
     this.rollsThisGame += 1;
 
@@ -2248,7 +2256,33 @@ class Skeech {
     // At this point, ballsLeft has been decremented and turn transitions have occurred,
     // so both players have the authoritative state
     const gameState = this.getCurrentGameState();
-    await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
+    try {
+      await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
+      this.offlineWarningShown = false;
+    } catch (error) {
+      console.warn('[saveGameStateToDb] Failed to persist game state:', error);
+      this.showOfflineConnectionMessage('Connection lost; your game progress will sync once you reconnect.');
+    }
+  }
+
+  private showOfflineConnectionMessage(message: string) {
+    if (this.offlineWarningShown) return;
+    this.offlineWarningShown = true;
+    try {
+      this.renderer.showPositionedMessage(message, {
+        positioning: {
+          color: 'red',
+          duration: 4200,
+          mode: 'fixed',
+          startX: 0.5,
+          startY: 0.35,
+          fontSize: 22
+        },
+        type: 'custom'
+      });
+    } catch (err) {
+      console.warn('[showOfflineConnectionMessage] Failed to display message:', err);
+    }
   }
 
   private handleTurnTransition() {
@@ -2631,6 +2665,22 @@ class Skeech {
             score2 = this.suddenDeathScores[1];
           }
 
+          const sumRollHistory = (history?: any[] | null): number | null => {
+            if (!Array.isArray(history) || history.length === 0) return null;
+            let total = 0;
+            for (const value of history) {
+              const num = typeof value === 'number' ? value : (typeof value === 'string' ? Number(value) : NaN);
+              if (Number.isFinite(num)) total += num;
+            }
+            return total;
+          };
+          const p1RollHistory = Array.isArray(gameRow.p1_roll_history) ? gameRow.p1_roll_history : [];
+          const p2RollHistory = Array.isArray(gameRow.p2_roll_history) ? gameRow.p2_roll_history : [];
+          const p1RollTotal = sumRollHistory(p1RollHistory);
+          const p2RollTotal = sumRollHistory(p2RollHistory);
+          let playerAPoints: number | null = p1RollTotal;
+          let playerBPoints: number | null = p2RollTotal;
+
           const tournamentRow = await (this.repo as any).sb.getTournamentById(gameRow.tournament_id);
           const tournamentType = tournamentRow?.tournament_type || 'bracket';
 
@@ -2675,11 +2725,15 @@ class Skeech {
                     aScore = score1;
                     bScore = score2;
                     winnerUserId = score1 >= score2 ? dbP1UserId : dbP2UserId;
+                    playerAPoints = p1RollTotal;
+                    playerBPoints = p2RollTotal;
                   } else {
                     // database p1 is in position B, database p2 is in position A
                     aScore = score2;
                     bScore = score1;
                     winnerUserId = score2 >= score1 ? dbP2UserId : dbP1UserId;
+                    playerAPoints = p2RollTotal;
+                    playerBPoints = p1RollTotal;
                   }
 
                   console.log('[finishGameSave] After position mapping:', {
@@ -2715,14 +2769,24 @@ class Skeech {
             const recordResult = tournamentType === 'round_robin'
               ? (params: any) => (this.repo as any).sb.recordRoundRobinMatchResult(params)
               : (params: any) => (this.repo as any).sb.recordTournamentMatchResult(params);
-            const updatedTourney = await recordResult({
+            const payload: any = {
               tournamentId: gameRow.tournament_id,
               round: gameRow.tournament_round,
               matchIndex: gameRow.tournament_match,
               aScore,
               bScore,
               winnerUserId
-            });
+            };
+            const safePlayerAPoints = (typeof playerAPoints === 'number' && Number.isFinite(playerAPoints)) ? playerAPoints : undefined;
+            const safePlayerBPoints = (typeof playerBPoints === 'number' && Number.isFinite(playerBPoints)) ? playerBPoints : undefined;
+            if (safePlayerAPoints !== undefined) {
+              payload.playerAPoints = safePlayerAPoints;
+            }
+            if (safePlayerBPoints !== undefined) {
+              payload.playerBPoints = safePlayerBPoints;
+            }
+
+            const updatedTourney = await recordResult(payload);
             try {
               // If that result completed the tournament, celebrate the champion on the winner's client
               if (updatedTourney && updatedTourney.status === 'completed') {
@@ -3507,6 +3571,7 @@ class Skeech {
       getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
       recordTournamentMatchResult: async (args: any) => await (this.repo as any).sb.recordTournamentMatchResult(args),
       calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+      calculateStandingsFromRollHistories: async (tid: string, matches: any) => await (this.repo as any).sb.calculateStandingsFromRollHistories(tid, matches),
       upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
       resumeGame: async (gid: string) => {
         try {
@@ -3637,6 +3702,7 @@ class Skeech {
         getGameById: async (gid: string) => await (this.repo as any).sb.getGameById(gid),
         recordTournamentMatchResult: async (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => await (this.repo as any).sb.recordTournamentMatchResult(args),
         calculateUserPPRForTournament: async (tid: string, uid: string) => await (this.repo as any).sb.calculateUserPPRForTournament(tid, uid),
+        calculateStandingsFromRollHistories: async (tid: string, matches: any) => await (this.repo as any).sb.calculateStandingsFromRollHistories(tid, matches),
         upsertTournamentPlayerStats: async (tid: string, uid: string, delta: any) => await (this.repo as any).sb.upsertTournamentPlayerStats(tid, uid, delta),
         findLatestGameBetweenUsers: async (a: string, b: string) => await (this.repo as any).sb.findLatestGameBetweenUsers(a, b),
         findTournamentGame: async (a: string, b: string, tid: string, round: number, matchIdx: number) => await (this.repo as any).sb.findTournamentGame(a, b, tid, round, matchIdx),

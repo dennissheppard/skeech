@@ -38,6 +38,7 @@ export class TournamentLobbyController {
     findTournamentGame: (userAId: string, userBId: string, tournamentId: string, round: number, matchIndex: number) => Promise<any | null>;
     recordTournamentMatchResult: (args: { tournamentId: string; round: number; matchIndex: number; aScore: number; bScore: number; winnerUserId: string }) => Promise<any>;
     calculateUserPPRForTournament: (tournamentId: string, userId: string) => Promise<number>;
+    calculateStandingsFromRollHistories: (tournamentId: string, matches: Array<{ playerA: { userId: string }; playerB: { userId: string }; result?: any }>) => Promise<any>;
     upsertTournamentPlayerStats: (tournamentId: string, userId: string, delta: any) => Promise<any>;
     showStartMatchModal: (args: { meId: string; opponentId: string; title?: string; matchId?: string; tournamentId: string; round: number; matchIndex: number; startingPlayerId?: string }) => Promise<void>;
     getTournamentMatchGame?: (tournamentId: string, round: number, matchIndex: number) => Promise<{ gameId: string; matchId: string; player1: any; player2: any } | null>;
@@ -191,63 +192,40 @@ export class TournamentLobbyController {
       avatarMap.set(p.user_id, u?.profile_image_url || undefined);
     }
 
-    // Determine champion from bracket final
+    // Determine champion from bracket final or round robin standings
     let championName: string | undefined;
     try {
-      const bd = t.bracket_data as any;
-      const totalRounds = bd?.rounds?.length || 0;
-      if (totalRounds > 0) {
-        const final = bd.rounds[totalRounds - 1]?.matches?.[0];
-        if (final && final.result && (final.a?.user_id || final.b?.user_id)) {
-          const aScore = final.result.aScore ?? 0;
-          const bScore = final.result.bScore ?? 0;
-          const aWon = aScore >= bScore;
-          const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
-          championName = nameMap.get(winnerId) || undefined;
+      if (this.tournamentType === 'round_robin') {
+        const standings = Array.isArray(t.round_robin_data?.standings) ? (t.round_robin_data!.standings as any[]) : [];
+        const championEntry = standings.find(e => e?.rank === 1) || standings[0];
+        if (championEntry?.userId) {
+          championName = nameMap.get(championEntry.userId) || undefined;
+        }
+      } else {
+        const bd = t.bracket_data as any;
+        const totalRounds = bd?.rounds?.length || 0;
+        if (totalRounds > 0) {
+          const final = bd.rounds[totalRounds - 1]?.matches?.[0];
+          if (final && final.result && (final.a?.user_id || final.b?.user_id)) {
+            const aScore = final.result.aScore ?? 0;
+            const bScore = final.result.bScore ?? 0;
+            const aWon = aScore >= bScore;
+            const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
+            championName = nameMap.get(winnerId) || undefined;
+          }
         }
       }
     } catch {}
 
-    // Compute awards similar to showLeaderboard
-    const awards: Array<{ label: string; winner?: string; value?: string }> = [];
-    const pickMax = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
-      let bestId: string | null = null; let bestVal: number | undefined = undefined;
-      for (const p of players as any[]) {
-        const v = Number(p?.stats?.[key] ?? 0);
-        if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
-      }
-      if (bestId !== null && bestVal !== undefined && bestVal > 0) {
-        const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
-        awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
-      }
-    };
-    const pickMinPos = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
-      let bestId: string | null = null; let bestVal: number | undefined = undefined;
-      for (const p of players as any[]) {
-        const raw = p?.stats?.[key];
-        const v = (typeof raw === 'number' && raw>0) ? raw : undefined;
-        if (v === undefined) continue;
-        if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
-      }
-      if (bestId !== null && bestVal !== undefined) {
-        const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
-        awards.push({ label, winner: nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
-      }
-    };
-    // We don’t recompute PPR here to keep this call lightweight.
-    pickMax('skeechCount', undefined, 'Most Skrollrs');
-    pickMax('busts');
-    pickMax('highestTurnScore');
-    pickMax('longestNoDitchStreak');
-    pickMax('popUps', undefined, 'Most Pop Ups');
-    pickMax('orbits', (v:any) => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`, 'Longest Orbit');
-    pickMax('fastestRoll', (v:any) => `${v?.toFixed ? v.toFixed(2) : v} m/s`);
-    pickMinPos('slowestRoll', (v:any) => `${v?.toFixed ? v.toFixed(2) : v} m/s`);
+        // Build award candidates (used for the overlay)
+    const candidateAwards = this.buildAwardCandidates({
+      players: players as any[],
+      nameMap,
+      includePPR: false
+    });
+    const distributed = this.distributeAwards(candidateAwards, players as any[], nameMap, championName);
 
-    // Ensure everyone has at least one award (use existing helper)
-    const distributed = this.distributeAwards(awards, players as any[], nameMap, championName);
-
-    // Group by winner name -> awards list
+// Group by winner name -> awards list
     const byName = new Map<string, Array<{ label: string; value?: string }>>();
     for (const a of distributed) {
       const nm = a.winner || '';
@@ -314,13 +292,21 @@ export class TournamentLobbyController {
     this.view.setToggleLabels?.('Schedule', 'Standings');
     const matches: RoundRobinMatch[] = Array.isArray(this.roundRobinData.schedule) ? this.roundRobinData.schedule : [];
     const totalMatches = this.roundRobinData.totalMatchCount ?? matches.filter(m => m.playerA?.userId !== BYE_USER_ID && m.playerB?.userId !== BYE_USER_ID).length;
-    const { resolveName, resolveAvatar, resolveTournamentPPR } = await this.buildRoundRobinResolvers(this.getRoundRobinPlayerIds(matches));
+    const rrPlayerIds = this.getRoundRobinPlayerIds(matches);
+    const { resolveName, resolveAvatar, resolveTournamentPPR } = await this.buildRoundRobinResolvers(rrPlayerIds);
     const standingsData = Array.isArray(this.roundRobinData.standings) ? this.roundRobinData.standings : [];
     const playerRecords: Record<string, { wins: number; losses: number }> = {};
     standingsData.forEach((entry: any) => {
       if (!entry?.userId) return;
       playerRecords[entry.userId] = { wins: entry.wins ?? 0, losses: entry.losses ?? 0 };
     });
+
+    const pprRows = rrPlayerIds.map(id => ({
+      userId: id,
+      userName: resolveName(id),
+      ppr: resolveTournamentPPR(id) ?? 0,
+      isMe: id === this.currentUserId
+    }));
 
     if (this.roundRobinViewMode === 'standings') {
       const rows = standingsData.map((entry: any) => ({
@@ -334,13 +320,87 @@ export class TournamentLobbyController {
         matchesPlayed: entry.matchesPlayed ?? 0,
         isCurrentUser: entry.userId === this.currentUserId
       }));
-      this.view.showRoundRobinStandings(rows, totalMatches, this.currentUserId);
+
+      // TEMP DEBUG: Compare standings calculated from roll histories vs playerAPoints/playerBPoints
+      try {
+        const { standingsFromRolls, matchDebug } = await this.deps.calculateStandingsFromRollHistories(
+          this.tournamentId,
+          matches
+        );
+        console.log('[RR STANDINGS DEBUG] Match-by-match comparison (Stored vs From Rolls):');
+        for (const debug of matchDebug) {
+          const match = `${debug.playerA.substring(0, 8)} vs ${debug.playerB.substring(0, 8)}`;
+          const aMatch = debug.playerAPointsStored === undefined ? '(no stored)' : debug.playerAPointsStored;
+          const aRolls = debug.playerAPointsFromRolls;
+          const bMatch = debug.playerBPointsStored === undefined ? '(no stored)' : debug.playerBPointsStored;
+          const bRolls = debug.playerBPointsFromRolls;
+          const aCheck = debug.playerAPointsStored === debug.playerAPointsFromRolls ? '?o"' : '?o-';
+          const bCheck = debug.playerBPointsStored === debug.playerBPointsFromRolls ? '?o"' : '?o-';
+          console.log(`  [${debug.matchIndex}] ${match}: A ${aMatch}?+'${aRolls}${aCheck} | B ${bMatch}?+'${bRolls}${bCheck}`);
+        }
+        console.log('[RR STANDINGS DEBUG] Total PF/PA comparison:');
+        for (const entry of standingsData) {
+          const fromRolls = standingsFromRolls.get(entry.userId);
+          if (!fromRolls) continue;
+          const pfMatch = entry.pointsFor === fromRolls.pointsFor ? '?o"' : '?o-';
+          const paMatch = entry.pointsAgainst === fromRolls.pointsAgainst ? '?o"' : '?o-';
+          console.log(`  ${resolveName(entry.userId)}: PF ${entry.pointsFor}?+'${fromRolls.pointsFor}${pfMatch} | PA ${entry.pointsAgainst}?+'${fromRolls.pointsAgainst}${paMatch}`);
+        }
+      } catch (err) {
+        console.warn('[RR STANDINGS DEBUG] Failed to calculate from roll histories:', err);
+      }
+
+      const isCompleted = this.status === 'completed';
+      let awardsData: {
+        awards?: Array<{ label: string; winner?: string; value?: string }>;
+        focusAwardWinnerName?: string;
+        podium?: { first?: any; second?: any; third?: any };
+      } | undefined;
+
+      if (isCompleted) {
+        const statsPlayers = await this.deps.listTournamentPlayers(this.tournamentId);
+        const nameMap = new Map<string,string>();
+        statsPlayers.forEach(p => {
+          nameMap.set(p.user_id, resolveName(p.user_id));
+        });
+        if (this.currentUserId && !nameMap.has(this.currentUserId)) {
+          nameMap.set(this.currentUserId, resolveName(this.currentUserId));
+        }
+        const makePodiumEntry = (entry?: any) => entry?.userId ? { name: resolveName(entry.userId), avatar: resolveAvatar(entry.userId) } : undefined;
+        const podium = {
+          first: makePodiumEntry(standingsData[0]),
+          second: makePodiumEntry(standingsData[1]),
+          third: makePodiumEntry(standingsData[2])
+        };
+        const candidateAwards = this.buildAwardCandidates({
+          players: statsPlayers as any[],
+          nameMap,
+          includePPR: true,
+          pprRows
+        });
+        const distributedAwards = this.distributeAwards(candidateAwards, statsPlayers as any[], nameMap, podium.first?.name);
+        awardsData = {
+          awards: distributedAwards,
+          focusAwardWinnerName: this.currentUserId ? resolveName(this.currentUserId) : undefined,
+          podium
+        };
+      }
+
+      this.view.showRoundRobinStandings(rows, totalMatches, this.currentUserId, {
+        awards: awardsData?.awards,
+        focusAwardWinnerName: awardsData?.focusAwardWinnerName,
+        podium: awardsData?.podium,
+        isCompleted,
+        pprRows
+      });
+      if (!updateOnly && isCompleted) {
+        try { await this.maybeShowAwardsShow(); } catch (e) { console.warn('Awards show display failed', e); }
+      }
       return;
     }
 
     const liveStatuses = await this.buildRoundRobinLiveStatuses(matches, resolveName);
 
-    // If this is an incremental update (from polling), use the faster updateMatches method
     if (updateOnly) {
       (this.view as any).updateScheduleMatches?.(matches, {
         currentUserId: this.currentUserId,
@@ -828,6 +888,61 @@ export class TournamentLobbyController {
     return out;
   }
 
+  private buildAwardCandidates(params: {
+    players: Array<{ user_id: string; stats?: any }>;
+    nameMap: Map<string,string>;
+    includePPR?: boolean;
+    pprRows?: Array<{ userName: string; ppr: number; isMe?: boolean }>;
+  }): Array<{ label: string; winner?: string; value?: string }> {
+    const awards: Array<{ label: string; winner?: string; value?: string }> = [];
+    const pickMax = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
+      let bestId: string | null = null;
+      let bestVal: number | undefined = undefined;
+      for (const p of params.players as any[]) {
+        const v = Number(p?.stats?.[key] ?? 0);
+        if (bestVal === undefined || v > bestVal) { bestVal = v; bestId = p.user_id; }
+      }
+      if (bestId !== null && bestVal !== undefined && bestVal > 0) {
+        const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+        awards.push({ label, winner: params.nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+      }
+    };
+    const pickMinPos = (key: string, fmt?: (v:any)=>string, customLabel?: string) => {
+      let bestId: string | null = null;
+      let bestVal: number | undefined = undefined;
+      for (const p of params.players as any[]) {
+        const raw = p?.stats?.[key];
+        const v = (typeof raw === 'number' && raw>0) ? raw : undefined;
+        if (v === undefined) continue;
+        if (bestVal === undefined || v < bestVal) { bestVal = v; bestId = p.user_id; }
+      }
+      if (bestId !== null && bestVal !== undefined) {
+        const label = customLabel || key.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+        awards.push({ label, winner: params.nameMap.get(bestId) || bestId, value: fmt ? fmt(bestVal) : String(bestVal) });
+      }
+    };
+    const pickPPR = () => {
+      const rows = params.pprRows ?? [];
+      if (!rows.length) return;
+      const best = rows.reduce((acc, r) => (r.ppr > (acc?.ppr ?? -Infinity) ? r : acc), undefined as any);
+      if (best && typeof best.ppr === 'number' && best.userName) {
+        awards.push({ label: 'Efficiency (PPR)', winner: best.userName, value: best.ppr.toFixed(2) });
+      }
+    };
+    pickMax('skeechCount', undefined, 'Most Skrollrs');
+    pickMax('busts');
+    pickMax('highestTurnScore');
+    pickMax('longestNoDitchStreak');
+    pickMax('popUps', undefined, 'Most Pop Ups');
+    pickMax('orbits', (v:any) => `${(typeof v === 'number' && !isNaN(v)) ? v.toFixed(2) : v}`, 'Longest Orbit');
+    pickMax('fastestRoll', (v:any) => `${v?.toFixed ? v.toFixed(2) : v} m/s`);
+    pickMinPos('slowestRoll', (v:any) => `${v?.toFixed ? v.toFixed(2) : v} m/s`);
+    if (params.includePPR) {
+      pickPPR();
+    }
+    return awards;
+  }
+
   private async loadPlayers(): Promise<TournamentPlayerVM[]> {
     const rows = await this.deps.listTournamentPlayers(this.tournamentId);
     const players: TournamentPlayerVM[] = [];
@@ -1175,13 +1290,13 @@ export class TournamentLobbyController {
     const statuses: Record<string, MatchLiveStatus | undefined> = {};
     const tasks: Array<Promise<void>> = [];
     for (const match of matches) {
-      if (match.result) continue;
+      const includeCompleted = Boolean(match.result);
       const aId = match.playerA?.userId;
       const bId = match.playerB?.userId;
       if (!aId || !bId) continue;
       if (aId === BYE_USER_ID || bId === BYE_USER_ID) continue;
       tasks.push((async () => {
-        const status = await this.loadLiveStatusForMatch(match.round, match.matchIndex, aId, bId, false, resolveName);
+        const status = await this.loadLiveStatusForMatch(match.round, match.matchIndex, aId, bId, includeCompleted, resolveName);
         if (status) {
           statuses[`${match.round}:${match.matchIndex}`] = status;
         }
@@ -1222,7 +1337,10 @@ export class TournamentLobbyController {
       };
 
       if (game.status === 'active' && game.game_state_json) {
-        const { aScore, bScore } = Array.isArray(gs.scores) ? mapScoresFromArray(gs.scores) : mapScoresFromColumns();
+        const useSuddenDeathScores = gs.phase === 'sudden_death' && Array.isArray(gs.suddenDeathScores);
+        const { aScore, bScore } = useSuddenDeathScores
+          ? mapScoresFromArray(gs.suddenDeathScores)
+          : (Array.isArray(gs.scores) ? mapScoresFromArray(gs.scores) : mapScoresFromColumns());
         const currentPlayerIndex = gs.currentPlayer ?? 0;
         let currentPlayerId = currentPlayerIndex === 0 ? game.p1_user_id : game.p2_user_id;
         currentPlayerId = currentPlayerId || playerAId;
@@ -1323,7 +1441,7 @@ export class TournamentLobbyController {
   private startPolling() {
     // Poll immediately, then every 10 seconds for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 8000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), 800000);
   }
 
   private async pollForUpdates() {

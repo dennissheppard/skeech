@@ -665,6 +665,8 @@ export class SupabaseRepo {
     aScore: number;
     bScore: number;
     winnerUserId: string;
+    playerAPoints?: number;
+    playerBPoints?: number;
   }): Promise<any> {
     const { tournamentId, matchIndex, aScore, bScore, winnerUserId } = params;
 
@@ -694,12 +696,18 @@ export class SupabaseRepo {
     }
     if (match.result) throw new Error('Match already recorded');
 
-    match.result = {
+    const makeSafeNumber = (value: any) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+    const result: any = {
       aScore,
       bScore,
       winnerUserId,
       completedAt: new Date().toISOString()
     };
+    const safePlayerAPoints = makeSafeNumber(params.playerAPoints);
+    const safePlayerBPoints = makeSafeNumber(params.playerBPoints);
+    if (safePlayerAPoints !== undefined) result.playerAPoints = safePlayerAPoints;
+    if (safePlayerBPoints !== undefined) result.playerBPoints = safePlayerBPoints;
+    match.result = result;
 
     const totalMatches = rrData.totalMatchCount ?? countActualRoundRobinMatches(schedule);
     rrData.totalMatchCount = totalMatches;
@@ -738,6 +746,104 @@ export class SupabaseRepo {
     }
 
     return data;
+  }
+
+  /**
+   * TEMP DEBUG: Calculate standings from actual roll histories in the games table
+   * This allows us to compare with playerAPoints/playerBPoints to verify data accuracy
+   */
+  async calculateStandingsFromRollHistories(
+    tournamentId: string,
+    matches: Array<{ playerA: { userId: string }; playerB: { userId: string }; result?: any }>
+  ): Promise<{
+    standingsFromRolls: Map<string, { pointsFor: number; pointsAgainst: number }>;
+    matchDebug: Array<{
+      matchIndex: number;
+      playerA: string;
+      playerB: string;
+      playerAPointsStored?: number;
+      playerBPointsStored?: number;
+      playerAPointsFromRolls: number;
+      playerBPointsFromRolls: number;
+      match: string;
+    }>;
+  }> {
+    const standingsFromRolls = new Map<string, { pointsFor: number; pointsAgainst: number }>();
+
+    // Initialize entries for all players
+    for (const match of matches) {
+      if (!standingsFromRolls.has(match.playerA.userId)) {
+        standingsFromRolls.set(match.playerA.userId, { pointsFor: 0, pointsAgainst: 0 });
+      }
+      if (!standingsFromRolls.has(match.playerB.userId)) {
+        standingsFromRolls.set(match.playerB.userId, { pointsFor: 0, pointsAgainst: 0 });
+      }
+    }
+
+    const matchDebug = [];
+
+    // For each completed match, fetch the game row and sum roll histories
+    for (let i = 0; i < matches.length; i++) {
+      const match = matches[i];
+      if (!match.result) continue; // Skip incomplete matches
+
+      const playerAId = match.playerA.userId;
+      const playerBId = match.playerB.userId;
+      const gameId = `${tournamentId}:${(match as any).round}:${(match as any).matchIndex}`;
+
+      // Try to find the game row for this tournament match
+      const { data: games, error } = await sb
+        .from('games')
+        .select('p1_user_id,p2_user_id,p1_roll_history,p2_roll_history')
+        .eq('tournament_id', tournamentId)
+        .or(`and(p1_user_id.eq.${playerAId},p2_user_id.eq.${playerBId}),and(p1_user_id.eq.${playerBId},p2_user_id.eq.${playerAId})`)
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (error || !games || games.length === 0) {
+        console.warn(`[calculateStandingsFromRollHistories] No game row found for match between ${playerAId} and ${playerBId}`);
+        continue;
+      }
+
+      const game = games[0];
+      const p1Id = game.p1_user_id;
+      const p1Rolls = game.p1_roll_history || [];
+      const p2Rolls = game.p2_roll_history || [];
+
+      const p1PointsFromRolls = p1Rolls.reduce((sum: number, r: number) => sum + r, 0);
+      const p2PointsFromRolls = p2Rolls.reduce((sum: number, r: number) => sum + r, 0);
+
+      // Map to player A/B slots
+      const playerAPointsFromRolls = p1Id === playerAId ? p1PointsFromRolls : p2PointsFromRolls;
+      const playerBPointsFromRolls = p1Id === playerAId ? p2PointsFromRolls : p1PointsFromRolls;
+
+      // Get stored playerAPoints/playerBPoints if available
+      const playerAPointsStored = match.result?.playerAPoints;
+      const playerBPointsStored = match.result?.playerBPoints;
+
+      // Update standings from roll totals
+      const aEntry = standingsFromRolls.get(playerAId);
+      const bEntry = standingsFromRolls.get(playerBId);
+      if (aEntry && bEntry) {
+        aEntry.pointsFor += playerAPointsFromRolls;
+        aEntry.pointsAgainst += playerBPointsFromRolls;
+        bEntry.pointsFor += playerBPointsFromRolls;
+        bEntry.pointsAgainst += playerAPointsFromRolls;
+      }
+
+      matchDebug.push({
+        matchIndex: (match as any).matchIndex ?? i,
+        playerA: playerAId,
+        playerB: playerBId,
+        playerAPointsStored,
+        playerBPointsStored,
+        playerAPointsFromRolls,
+        playerBPointsFromRolls,
+        match: `${playerAId} vs ${playerBId}`
+      });
+    }
+
+    return { standingsFromRolls, matchDebug };
   }
 
   async listUserTournaments(userId: string): Promise<TournamentRow[]> {

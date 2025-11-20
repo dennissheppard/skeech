@@ -21,7 +21,9 @@ export class StandingsView {
 
   public render(entries: StandingsViewEntry[], totalMatches: number, currentUserId?: string) {
     if (!this.root) return;
-    const completedMatches = entries[0]?.matchesPlayed ?? 0;
+    const completedMatches = entries.length
+      ? entries.reduce((sum, entry) => sum + entry.matchesPlayed, 0) / 2
+      : 0;
     const html = `
       <div class="tourney-standings-container">
         <div class="tourney-standings-header">

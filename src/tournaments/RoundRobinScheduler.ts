@@ -8,6 +8,8 @@ export interface RoundRobinMatchResult {
   bScore: number;
   winnerUserId: string;
   completedAt: string;
+  playerAPoints?: number;
+  playerBPoints?: number;
 }
 
 export interface RoundRobinMatch {

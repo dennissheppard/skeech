@@ -22,7 +22,7 @@ type StandingsEntryMap = Map<string, RoundRobinStandingsEntry>;
 
 export function calculateStandings(
   players: Array<{ userId: string; seed: number | null | undefined }>,
-  matches: Array<{ playerA: { userId: string }; playerB: { userId: string }; result?: { aScore: number; bScore: number; winnerUserId: string } | null }>,
+  matches: Array<{ playerA: { userId: string }; playerB: { userId: string }; result?: { aScore: number; bScore: number; winnerUserId: string; playerAPoints?: number; playerBPoints?: number } | null }>,
   tiebreakers: RoundRobinTiebreakerRule[] = DEFAULT_TIEBREAKERS
 ): RoundRobinStandingsEntry[] {
   const standings = buildInitialStandings(players);
@@ -51,10 +51,12 @@ export function calculateStandings(
     aEntry.matchesPlayed++;
     bEntry.matchesPlayed++;
 
-    aEntry.pointsFor += result.aScore;
-    aEntry.pointsAgainst += result.bScore;
-    bEntry.pointsFor += result.bScore;
-    bEntry.pointsAgainst += result.aScore;
+    const aPointsFor = (typeof result.playerAPoints === 'number' && Number.isFinite(result.playerAPoints)) ? result.playerAPoints : (result.aScore ?? 0);
+    const bPointsFor = (typeof result.playerBPoints === 'number' && Number.isFinite(result.playerBPoints)) ? result.playerBPoints : (result.bScore ?? 0);
+    aEntry.pointsFor += aPointsFor;
+    aEntry.pointsAgainst += bPointsFor;
+    bEntry.pointsFor += bPointsFor;
+    bEntry.pointsAgainst += aPointsFor;
 
     aEntry.pointDifferential = aEntry.pointsFor - aEntry.pointsAgainst;
     bEntry.pointDifferential = bEntry.pointsFor - bEntry.pointsAgainst;

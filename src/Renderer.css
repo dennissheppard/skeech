@@ -1722,6 +1722,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .pf-col, .pa-col, .diff-col {
   text-align: center;
   width: 80px;
+  color: #555;
 }
 
 .diff-col.positive {
@@ -1776,7 +1777,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   overscroll-behavior-x: contain;
   /* Dynamic lane width: scales with viewport, but stays in a sweet spot */
   width: 100%;
-  max-width: clamp(300px, calc(100vw - 56px), 744px);
+  max-width: clamp(300px, calc(100vw - 40px), 744px);
   margin: 0 auto;
 }
 
@@ -1788,6 +1789,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   background: #fff;
   border-radius: 10px;
   padding: clamp(12px, 3vw, 16px);
+  padding-left: 5px; padding-right: 5px;
   box-shadow: 0 2px 12px rgba(0,0,0,0.08);
   flex: 0 0 min(calc(100vw - 64px), 520px);
   scroll-snap-align: center;
@@ -1835,20 +1837,43 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   gap: 8px;
 }
 
-.tourney-schedule-live-line {
-  margin-top: 10px;
-  padding: 10px 12px;  
+.tourney-schedule-live-block {  
+  padding: 5px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-auto-rows: auto;
+  gap: 12px 18px;
+  align-items: center;
+  background: #fafafa;
+  border-radius: 6px;
+}
+.tourney-schedule-live-player-row {
+  grid-column: 1;
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
 }
-.tourney-schedule-live-player {
+.tourney-schedule-live-player-info {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1;
   min-width: 0;
+}
+.tourney-schedule-live-meta-line {
+  grid-column: 1;
+  margin-top: 6px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: rgba(44, 62, 80, 0.75);
+}
+.tourney-schedule-live-meta-line span {
+  background: rgba(255, 255, 255, 0.6);
+  padding: 2px 8px;
+  border-radius: 999px;
 }
 .tourney-schedule-live-avatar {
   width: clamp(35px, 7.5vw, 40px);
@@ -1871,10 +1896,10 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.tourney-schedule-live-player.current-turn .tourney-schedule-live-name {
+.tourney-schedule-live-player-row.current-turn .tourney-schedule-live-name {
   text-decoration: underline;
 }
-.tourney-schedule-live-player.winner .tourney-schedule-live-name {
+.tourney-schedule-live-player-row.winner .tourney-schedule-live-name {
   color: #ffd700;
 }
 .tourney-schedule-record {
@@ -1884,82 +1909,20 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-schedule-live-score {
   font-weight: 700;
   color: #2c3e50;
-  margin-left: auto;
+  flex-shrink: 0;
 }
-.tourney-schedule-live-separator {
-  font-size: 20px;
-  color: #7f8c8d;
-  padding: 0 6px;
-}
-.tourney-schedule-live-meta-line {
-  margin-top: 6px;
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
+.tourney-schedule-round-indicator {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  justify-self: center;
   font-size: 12px;
-  color: rgba(44, 62, 80, 0.75);
-}
-.tourney-schedule-live-meta-line span {
-  background: rgba(255, 255, 255, 0.6);
-  padding: 2px 8px;
+  color: #7f8c8d;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.8);
+  padding: 4px 10px;
   border-radius: 999px;
-}
-
-.tourney-schedule-live-line {
-  margin-top: 10px;
-  padding: 10px 2px;  
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.tourney-schedule-live-player {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1;
-  min-width: 0;
-}
-.tourney-schedule-live-avatar {
-  width: clamp(35px, 7.5vw, 40px);
-  height: clamp(35px, 7.5vw, 40px);
-  border-radius: 50%;
-  object-fit: cover;
   border: 1px solid rgba(0,0,0,0.08);
-}
-.tourney-schedule-live-name {
-  font-weight: 600;
-  color: #2c3e50;
-  font-size: clamp(15px, 3.75vw, 17.5px);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tourney-schedule-live-player.current-turn .tourney-schedule-live-name {
-  text-decoration: underline;
-}
-.tourney-schedule-live-score {
-  font-weight: 700;
-  color: #2c3e50;
-  margin-left: auto;
-}
-.tourney-schedule-live-separator {
-  font-size: 20px;
-  color: #7f8c8d;
-  padding: 0 6px;
-}
-.tourney-schedule-live-meta-line {
-  margin-top: 6px;
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: rgba(44, 62, 80, 0.75);
-}
-.tourney-schedule-live-meta-line span {
-  background: rgba(255, 255, 255, 0.6);
-  padding: 2px 8px;
-  border-radius: 999px;
 }
 
 .tourney-schedule-player {
