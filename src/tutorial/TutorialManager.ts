@@ -245,7 +245,7 @@ export class TutorialManager {
         text: ['Skip to the next ball with that button \n ↙️'],
         positioning: {
           mode: 'fixed',
-          startX: 0.3,
+          startX: 0.38,
           startY: 0.8,
           duration: 9000,
           fontSize: 40,
@@ -305,7 +305,7 @@ export class TutorialManager {
           text: ['Your score is here \n       ⬅️'],
           positioning: {
             mode: 'fixed',
-            startX: 0.38,
+            startX: 0.43,
             startY: 0.60,
             duration: 1500,
             fontSize: 40,

@@ -70,6 +70,7 @@ export type MatchCancelled = {
   matchId: string;
   from: { userId: string; userName: string };
   to: { userId: string; userName: string };
+  isTournament?: boolean;
 };
 
 // Observer messages

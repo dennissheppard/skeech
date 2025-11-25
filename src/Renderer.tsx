@@ -978,8 +978,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 // Show W-L for round-robin tournaments (which have tournament records)
                 // Show W-L for non-tournament games
                 // Hide W-L for bracket tournaments (no tournament records)
-                if (this.isTournamentGame && !tournamentRecord) {
-                    // Bracket tournament - hide W-L
+                // Hide W-L for AI challenge mode
+                const isAIChallenge = p2?.id === 'ai_robo_roller';
+                if ((this.isTournamentGame && !tournamentRecord) || isAIChallenge) {
+                    // Bracket tournament or AI challenge - hide W-L
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">PPR</span>
@@ -1032,8 +1034,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 // Show W-L for round-robin tournaments (which have tournament records)
                 // Show W-L for non-tournament games
                 // Hide W-L for bracket tournaments (no tournament records)
-                if (this.isTournamentGame && !tournamentRecord) {
-                    // Bracket tournament - hide W-L
+                // Hide W-L for AI challenge mode
+                const isAIChallenge = p2.id === 'ai_robo_roller';
+                if ((this.isTournamentGame && !tournamentRecord) || isAIChallenge) {
+                    // Bracket tournament or AI challenge - hide W-L
                     statsEl.innerHTML = `
                         <div class="stat">
                             <span class="stat-label">PPR</span>

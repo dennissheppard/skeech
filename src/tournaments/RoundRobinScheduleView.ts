@@ -193,7 +193,7 @@ export class RoundRobinScheduleView {
     const metaLine = metaParts.length
       ? `<div class="tourney-schedule-live-meta-line">${metaParts.join('')}</div>`
       : '';
-    const statusLabel = completed ? 'Final' : (showLiveInfo ? 'Live now' : 'Pending');
+    const statusLabel = completed ? 'Final' : '';
     return {
       html: `${liveLineMarkup}${metaLine}`,
       isLiveOrCompleted: showLiveInfo || completed,

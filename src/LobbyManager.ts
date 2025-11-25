@@ -68,6 +68,7 @@ export class LobbyManager {
   private searchingForMatch = false;
   private playerReadyState: { [matchId: string]: { [userId: string]: boolean } } = {};
   private matches: { [matchId: string]: MatchFoundMessage } = {};
+  private shownMatchIntros: Set<string> = new Set(); // Track which match intros have been shown to this player
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
@@ -169,6 +170,8 @@ export class LobbyManager {
           profile_image_url: this.currentUser.profile_image_url
         };
         this.handlers.onMatchFound?.(opponent as any, msg.matchId);
+        // Mark that we've shown the match intro to this player
+        this.shownMatchIntros.add(msg.matchId);
         this.handlers.showMatchIntroduction?.(currentPlayer, opponent as any, isStarting, msg.matchId, () => {
           if (!this.playerReadyState[msg.matchId]) this.playerReadyState[msg.matchId] = {};
           this.playerReadyState[msg.matchId][this.currentUser.id] = true;
@@ -184,9 +187,10 @@ export class LobbyManager {
           }
         }, () => {
           // User clicked cancel
-          this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: msg.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent as any } });
+          this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: msg.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent as any, isTournament: false } });
           delete this.playerReadyState[msg.matchId];
           delete this.matches[msg.matchId];
+          this.shownMatchIntros.delete(msg.matchId);
           // Stop searching and return to lobby
           this.cancelMatchSearch();
         });
@@ -273,11 +277,15 @@ export class LobbyManager {
       } else if (msg.kind === 'player_forfeit' && msg.to.userId === this.currentUser.id) {
         this.handlers.showOpponentQuit?.(msg.from.userName);
       } else if (msg.kind === 'match_cancelled' && msg.to.userId === this.currentUser.id) {
-        // Opponent cancelled the match during intro screen
-        this.handlers.showMatchCancelled?.(msg.from.userName);
+        // Only show cancellation notification if we've actually seen the match intro
+        // Skip notification entirely for tournament games
+        if (this.shownMatchIntros.has(msg.matchId) && !msg.isTournament) {
+          this.handlers.showMatchCancelled?.(msg.from.userName);
+        }
         // Clean up match state
         delete this.playerReadyState[msg.matchId];
         delete this.matches[msg.matchId];
+        this.shownMatchIntros.delete(msg.matchId);
       } else if (msg.kind === 'match_found' && msg.to.userId === this.currentUser.id) {
         // Store and wait for user to click bracket match to open intro
         this.searchingForMatch = false;
@@ -830,6 +838,8 @@ export class LobbyManager {
     }
 
     // Show intro only on user click path (initiator)
+    // Mark that we've shown the match intro to this player
+    this.shownMatchIntros.add(matchId);
     this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, matchId, () => {
       if (!this.playerReadyState[matchId]) {
         this.playerReadyState[matchId] = {};
@@ -865,9 +875,10 @@ export class LobbyManager {
       }
     }, () => {
       // User clicked cancel
-      this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: { userId: opponent.userId, userName: opponent.userName } } });
+      this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: { userId: opponent.userId, userName: opponent.userName }, isTournament: opts?.isTournament } });
       delete this.playerReadyState[matchId];
       delete this.matches[matchId];
+      this.shownMatchIntros.delete(matchId);
       // For tournaments: just close modal (no return to search)
     }, opts?.titleText, opts?.isTournament);
   }
@@ -885,6 +896,8 @@ export class LobbyManager {
         profile_image_url: this.currentUser.profile_image_url
       };
       this.handlers.onMatchFound?.(opponent, existing.matchId);
+      // Mark that we've shown the match intro to this player
+      this.shownMatchIntros.add(existing.matchId);
       this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, existing.matchId, () => {
         if (!this.playerReadyState[existing.matchId]) this.playerReadyState[existing.matchId] = {};
         this.playerReadyState[existing.matchId][this.currentUser.id] = true;
@@ -900,9 +913,10 @@ export class LobbyManager {
         }
       }, () => {
         // User clicked cancel
-        this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: existing.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent } });
+        this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <MatchCancelled>{ kind: 'match_cancelled', matchId: existing.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent, isTournament: opts?.isTournament } });
         delete this.playerReadyState[existing.matchId];
         delete this.matches[existing.matchId];
+        this.shownMatchIntros.delete(existing.matchId);
         // For tournaments: just close modal (no return to search)
       }, opts?.titleText, opts?.isTournament);
       return;

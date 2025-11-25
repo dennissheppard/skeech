@@ -284,13 +284,14 @@ export const RendererTemplates = {
     </div>
   `,
   // Match introduction dialog template
-  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean) => {
-    const currentPlayerStats = isTournament
+  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean, isAIChallenge?: boolean) => {
+    const isAIMode = isAIChallenge || opponent.id === 'ai_robo_roller';
+    const currentPlayerStats = isTournament || isAIMode
       ? `<div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`
       : `<div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
          <div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`;
 
-    const opponentStats = isTournament
+    const opponentStats = isTournament || isAIMode
       ? `<div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`
       : `<div>W-L: ${opponent.wins}-${opponent.losses}</div>
          <div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`;
