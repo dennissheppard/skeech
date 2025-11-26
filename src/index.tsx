@@ -1034,7 +1034,10 @@ class Skeech {
   }
 
   private getDisplayScores(): number[] {
-    return this.phase === 'sudden_death' ? this.suddenDeathScores : this.scores;
+    const inSuddenDeathContext =
+      this.phase === 'sudden_death' ||
+      (this.phase === 'over' && this.phaseHistory.some(entry => entry.phase === 'sudden_death'));
+    return inSuddenDeathContext ? this.suddenDeathScores : this.scores;
   }
 
   // Appearance helpers: keep ball color in sync with the active roller
@@ -1502,20 +1505,13 @@ class Skeech {
     }
     if (this.phase === 'sudden_death') {
       this.suddenDeathScores[this.currentPlayer] += pts;
-      // Check for immediate walk-off win in sudden death (Player B only)
-      if (this.currentPlayer === 1 && this.suddenDeathScores[1] > this.suddenDeathScores[0]) {
-        // Trigger immediate game end via evaluation
-        this.currentPlayer = 0; // Reset for evaluation
-        this.evaluateSuddenDeathRound();
-        return; // Skip remaining processing since game ended
-      }
     } else {
       this.scores[this.currentPlayer] += pts;
     }
     this.turnHits.push(pts);
-    const displayScores = this.getDisplayScores();
-    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
+    // CRITICAL: Track roll and update stats BEFORE any early returns
+    // This ensures the final roll is saved to DB even for walk-off wins
     let playerToUpdate: IUser | null = null;
     if (this.isMultiplayer) {
         playerToUpdate = this.currentPlayer === 0 ? this.player1 : this.player2;
@@ -1528,6 +1524,19 @@ class Skeech {
     }
 
     this.trackRoll(pts);
+
+    // Now update UI and check for game-ending conditions
+    const displayScores = this.getDisplayScores();
+    const suddenDeathWalkoff = this.phase === 'sudden_death' && this.currentPlayer === 1 && this.suddenDeathScores[1] > this.suddenDeathScores[0];
+    this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
+
+    if (suddenDeathWalkoff) {
+      console.log('[onScore] Sudden death walk-off detected - trackRoll already called for pts:', pts);
+      // Trigger immediate game end via evaluation after reflecting the final score on the board
+      this.currentPlayer = 0; // Reset for evaluation
+      this.evaluateSuddenDeathRound();
+      return; // Skip remaining processing since game ended
+    }
 
     if (this.turnHits.length === 1 && pts > 0 && !this.turnHasFailed) {
       this.isSkeechPossible = true;
@@ -1561,6 +1570,7 @@ class Skeech {
         const displayScores = this.getDisplayScores();
         this.renderer.updateHUD(this.currentPlayer, displayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
 
+        console.log('[onScore] Skeech detected - trackRoll already called for turn hits:', this.turnHits);
         this.handleReached21('skeech');
         return;
     }
@@ -1865,6 +1875,7 @@ class Skeech {
 
     const player0Score = this.suddenDeathScores[0];
     const player1Score = this.suddenDeathScores[1];
+    const suddenDeathDisplayScores: [number, number] = [this.suddenDeathScores[0], this.suddenDeathScores[1]];
 
     if (player0Score === player1Score) {
       console.log('[SD_EVAL] TIE DETECTED - Starting new sudden death round', {
@@ -1878,7 +1889,8 @@ class Skeech {
       this.startSuddenDeath(); // This will reset scores and start with player 0 again
     } else if (player1Score > player0Score) {
       const winner = this.player2;
-      const loser = this.player1;      
+      const loser = this.player1;
+      this.renderer.updateHUD(this.currentPlayer, suddenDeathDisplayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       this.renderer.hideSuddenDeathOverlay();
       this.phase = 'over';
       this.finishGamePromise = this.finishGameSave();
@@ -1907,6 +1919,7 @@ class Skeech {
     } else if (player0Score > player1Score && this.ballsLeft === 0) { // Player A wins (only after Player B finished all balls)      
       const winner = this.player1;
       const loser = this.player2;
+      this.renderer.updateHUD(this.currentPlayer, suddenDeathDisplayScores, this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
       this.renderer.hideSuddenDeathOverlay();
       this.phase = 'over';
       this.finishGamePromise = this.finishGameSave();      
