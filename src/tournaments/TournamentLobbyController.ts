@@ -5,6 +5,7 @@ import { sb } from '../data';
 import { showTournamentAwardsShow } from './AwardsShow';
 import { BYE_USER_ID } from './RoundRobinScheduler';
 import type { RoundRobinMatch } from './RoundRobinScheduler';
+import { showBoxscoreModal } from '../boxscore';
 
 export class TournamentLobbyController {
   private view: TournamentLobbyView;
@@ -21,6 +22,7 @@ export class TournamentLobbyController {
   private roundRobinData: any = null;
   private roundRobinViewMode: 'schedule' | 'standings' = 'schedule';
   private pollInterval: any = null;
+  private playerNameCache: Map<string, string> = new Map();
   // Feature flag: show awards on leaderboard even before tournament is completed
   private showAwardsEarly: boolean = false;
 
@@ -438,7 +440,16 @@ export class TournamentLobbyController {
   }
 
   private async handleRoundRobinMatchClick(match: RoundRobinMatch) {
-    if (!match || match.result) return;
+    if (!match) return;
+    if (match.result) {
+      await this.showTournamentMatchBoxscore({
+        round: match.round,
+        matchIndex: match.matchIndex,
+        playerAId: match.playerA.userId,
+        playerBId: match.playerB.userId
+      });
+      return;
+    }
     if (match.playerA.userId === BYE_USER_ID || match.playerB.userId === BYE_USER_ID) return;
     const isPlayerA = match.playerA.userId === this.currentUserId;
     const isPlayerB = match.playerB.userId === this.currentUserId;
@@ -1047,6 +1058,75 @@ export class TournamentLobbyController {
     return null;
   }
 
+  private async resolvePlayerName(userId?: string | null): Promise<string> {
+    if (!userId) return 'Player';
+    if (this.playerNameCache.has(userId)) return this.playerNameCache.get(userId)!;
+    try {
+      const user = await this.deps.getUserById(userId);
+      const name = user?.user_name || 'Player';
+      this.playerNameCache.set(userId, name);
+      return name;
+    } catch {
+      return 'Player';
+    }
+  }
+
+  private async showTournamentMatchBoxscore(params: { round: number; matchIndex: number; playerAId?: string | null; playerBId?: string | null }) {
+    const { round, matchIndex, playerAId, playerBId } = params;
+    let [p1Name, p2Name] = await Promise.all([
+      this.resolvePlayerName(playerAId),
+      this.resolvePlayerName(playerBId)
+    ]);
+
+    let gameRow: any = null;
+    if (playerAId && playerBId && this.deps.findTournamentGame) {
+      try {
+        gameRow = await this.deps.findTournamentGame(playerAId, playerBId, this.tournamentId, round, matchIndex);
+      } catch (e) {
+        console.warn('[Boxscore] Failed to load tournament game via findTournamentGame', e);
+      }
+    }
+
+    if (!gameRow && this.deps.getGameById) {
+      try {
+        const deterministicId = uuidv5(`${this.tournamentId}:${round}:${matchIndex}`, uuidv5.URL);
+        gameRow = await this.deps.getGameById(deterministicId);
+      } catch (e) {
+        console.warn('[Boxscore] Failed to load deterministic tournament game row', e);
+      }
+    }
+
+    if (!gameRow && playerAId && playerBId && this.deps.findLatestGameBetweenUsers) {
+      try {
+        gameRow = await this.deps.findLatestGameBetweenUsers(playerAId, playerBId);
+      } catch (e) {
+        console.warn('[Boxscore] Failed to load latest game between users', e);
+      }
+    }
+
+    const subtitle = `Round ${round} - Match ${matchIndex}`;
+    const p1Rolls = Array.isArray(gameRow?.p1_roll_history) ? gameRow.p1_roll_history : [];
+    const p2Rolls = Array.isArray(gameRow?.p2_roll_history) ? gameRow.p2_roll_history : [];
+    const hasHistory = p1Rolls.length > 0 || p2Rolls.length > 0;
+
+    if (gameRow?.p1_user_id) {
+      p1Name = await this.resolvePlayerName(gameRow.p1_user_id);
+    }
+    if (gameRow?.p2_user_id) {
+      p2Name = await this.resolvePlayerName(gameRow.p2_user_id);
+    }
+
+    showBoxscoreModal({
+      title: 'Tournament Boxscore',
+      subtitle,
+      contextNote: hasHistory ? undefined : 'No roll history found for this match.',
+      p1Name,
+      p2Name,
+      p1Rolls,
+      p2Rolls
+    });
+  }
+
   private async handleMatchClick(info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) {
     const a = info.aUserId || null;
     const b = info.bUserId || null;
@@ -1059,7 +1139,12 @@ export class TournamentLobbyController {
 
     // Ended? (has result)
     if (info.result) {
-      // TODO: In future, show summary/observer. For now, do nothing.
+      await this.showTournamentMatchBoxscore({
+        round: info.round,
+        matchIndex: info.matchIndex,
+        playerAId: info.aUserId,
+        playerBId: info.bUserId
+      });
       return;
     }
     // Not started or in-progress

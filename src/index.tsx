@@ -351,6 +351,7 @@ class Skeech {
       requestRestart: async () => await this.requestRestart(),
       requestQuit: () => this.requestQuit(),
       returnToLobby: () => this.returnToLobby(),
+      getGameById: async (gameId: string) => await (this.repo as any).sb.getGameById(gameId),
       createTournament: async ({ name, joinCode, maxPlayers, type }) => {
         // Try a few times in case of join_code uniqueness races
         const attempts = 4;
@@ -837,6 +838,7 @@ class Skeech {
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.resetBall();
     this.matchControls = await this.lobbyManager.startMatch(matchId);
+    this.renderer.setCurrentMatchId(matchId);
     this.opponentInRoom = true; // Reset presence flag on (re)join
     // If match was started as a tournament game or tournament lobby is open, update renderer menu mode
     const tournamentLobbyOpen = !!(this as any).tournamentLobby;
@@ -864,6 +866,7 @@ class Skeech {
     // Reset per-match trackers when resuming
     this.achievementsTracker.reset();
     this.renderer.isAIGame = false;
+    this.renderer.setCurrentMatchId(gameId);
     (this.renderer as any).testMode = false; // Ensure test mode is off when loading game
     this.renderer.hideLobby();
     this.lobbyController?.hide();
@@ -3378,6 +3381,7 @@ class Skeech {
     this.isMultiplayer = true;
     this.players = 2;
     this.observerMatchId = matchId;
+    this.renderer.setCurrentMatchId(matchId);
     this.isMyTurn = false; // Observers are always passive
 
     // Store tournament context if provided

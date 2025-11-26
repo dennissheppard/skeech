@@ -8,12 +8,12 @@ type GameWithPlayerNames = GameRow & {
 };
 
 export class ActiveGamesDisplay {
-    private onGameSelected: (gameId: string) => void;
+    private onGameSelected: (game: GameWithPlayerNames) => void;
     private onForfeitRequested: (gameId: string, isMyTurn: boolean, updatedAt: string) => void;
 
     constructor(
         private container: HTMLElement,
-        onGameSelected: (gameId: string) => void,
+        onGameSelected: (game: GameWithPlayerNames) => void,
         onForfeitRequested: (gameId: string, isMyTurn: boolean, updatedAt: string) => void
     ) {
         this.onGameSelected = onGameSelected;
@@ -84,7 +84,7 @@ export class ActiveGamesDisplay {
                     gameCard.appendChild(forfeitStamp);
                 }
                 // Archived games: click to open; no forfeit gestures
-                gameCard.onclick = () => this.onGameSelected(game.id);
+                gameCard.onclick = () => this.onGameSelected(game);
             } else {
                 // --- Gesture Handling ---
                 let pressTimer: number;
@@ -117,7 +117,7 @@ export class ActiveGamesDisplay {
                 };
 
                 // Regular click to enter the game
-                gameCard.onclick = () => this.onGameSelected(game.id);
+                gameCard.onclick = () => this.onGameSelected(game);
 
                 // Add gesture event listeners
                 gameCard.addEventListener('pointerdown', onPointerDown);

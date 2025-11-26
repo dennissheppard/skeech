@@ -16,6 +16,7 @@ import { WidgetManager } from './widgets/WidgetManager';
 import { sidePanelConfig } from './widgets/widgetConfig';
 import { TurnScore, deriveTurnScoreHistory } from './index';
 import { TutorialManager } from './tutorial/TutorialManager';
+import { showBoxscoreModal, reconstructGame } from './boxscore';
 export type BallView = { pos:{x:number;y:number}; r:number };
 // Cap devicePixelRatio to reduce overdraw on high-DPI 4K displays (Chrome on Windows)
 const MAX_DPR = 1.5;
@@ -26,6 +27,7 @@ export type RendererHandlers = {
   requestRestart?: () => void;
   requestQuit?: () => void;
   returnToLobby?: () => void;
+  getGameById?: (gameId: string) => Promise<any>;
   nextBall?: () => void;
   forgetUserLocal?: () => void;
   update?: (n:number) => void;
@@ -102,6 +104,10 @@ export class Renderer {
   private _isObserver = false;
   public gameState: GameState | null = null;
   public stats: IUser | null = null;
+  private currentMatchId: string | null = null;
+  private lastP1: IUser | null = null;
+  private lastP2: IUser | null = null;
+  private lastPhase: 'normal' | 'over' | 'retribution' | 'sudden_death' | undefined;
   private leftWidgetManager?: WidgetManager;
   private rightWidgetManager?: WidgetManager;
   // When true, we are in a special phase (retribution or sudden death) and
@@ -117,6 +123,7 @@ export class Renderer {
     this.opponentHasQuit = false;
     this.isGameOver = false;
     this.isObserver = false;
+    this.currentMatchId = null;
   }
 
   ovHTML: string = RendererTemplates.overlay;
@@ -204,6 +211,10 @@ export class Renderer {
 
   public setStats(stats: IUser) {
     this.stats = stats;
+  }
+
+  public setCurrentMatchId(matchId: string | null) {
+    this.currentMatchId = matchId;
   }
   
   private floaters: Array<{x:number;y:number;pts:number;born:number;dur:number}> = [];
@@ -777,11 +788,12 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     menuDropdown.className = "menu-dropdown";
     menuDropdown.id = "bottom-menu-dropdown";
 
-    const menuItems: Array<{ label: string; handler: () => void }> = [];
+    const menuItems: Array<{ label: string; handler: () => void | Promise<void> }> = [];
     if (this.isObserver) {
       // Observers should not be able to restart/quit; provide exit-only
       menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
     } else {
+      menuItems.push({ label: "Show scoring summary", handler: async () => { this.hideMenu('bottom-menu-dropdown'); await this.showScoringSummary(); } });
       menuItems.push({ label: "Back to Lobby", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.returnToLobby?.(); } });
       menuItems.push({ label: "Restart", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestRestart?.(); } });
       menuItems.push({ label: "Quit", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.requestQuit?.(); } });
@@ -828,6 +840,50 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     if (dropdown) {
       dropdown.classList.remove("visible");
     }
+  }
+
+  private async showScoringSummary() {
+    const p1Name = this.lastP1?.userName || 'Player 1';
+    const p2Name = this.lastP2?.userName || 'Player 2';
+    let p1Rolls = this.lastP1?.current_game_rolls || [];
+    let p2Rolls = this.lastP2?.current_game_rolls || [];
+    let status: string | undefined;
+
+    // Fetch freshest roll history if we know the match ID
+    if (this.currentMatchId && this.handlers.getGameById) {
+      try {
+        const row = await this.handlers.getGameById(this.currentMatchId);
+        if (row) {
+          p1Rolls = Array.isArray(row.p1_roll_history) ? row.p1_roll_history : p1Rolls;
+          p2Rolls = Array.isArray(row.p2_roll_history) ? row.p2_roll_history : p2Rolls;
+          status = row.status;
+        }
+      } catch (e) {
+        console.warn('[Boxscore] Failed to refresh roll history for match', this.currentMatchId, e);
+      }
+    }
+
+    const isFinal = status === 'completed';
+    const reconstructed = reconstructGame(p1Rolls, p2Rolls);
+    const last = reconstructed.summaries[reconstructed.summaries.length - 1];
+    let subtitle = `Round ${this.round}`;
+    if (last?.phase === 'retribution') {
+      subtitle = 'Retribution';
+    } else if (last?.phase === 'sudden_death') {
+      const sdRound = last.suddenDeathRound ? ` ${last.suddenDeathRound}` : '';
+      subtitle = `Sudden Death${sdRound}`;
+    }
+
+    showBoxscoreModal({
+      title: 'Scoring Summary',
+      subtitle,
+      p1Name,
+      p2Name,
+      p1Rolls,
+      p2Rolls,
+      showWinnerBadges: isFinal,
+      contextNote: (!p1Rolls.length && !p2Rolls.length) ? 'No rolls recorded yet in this game.' : undefined
+    });
   }
 
   private updateBallDots(container: HTMLElement) {
@@ -890,7 +946,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     // Clear existing items
     menuDropdown.innerHTML = '';
 
-    const menuItems: Array<{ label: string; handler: () => void }> = [];
+    const menuItems: Array<{ label: string; handler: () => void | Promise<void> }> = [];
     const renderMenuItems = () => {
       menuItems.forEach((item) => {
         const menuItem = document.createElement("button");
@@ -923,6 +979,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Always provide a way back
     const backLabel = this.isTournamentGame ? "Back to Tournament" : "Back to Lobby";
+    if (!this.isGameOver) {
+      menuItems.push({ label: "Show scoring summary", handler: async () => { this.hideMenu('game-menu-dropdown'); await this.showScoringSummary(); } });
+    }
     menuItems.push({ label: backLabel, handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.returnToLobby?.(); } });
 
     if (this.isTournamentGame) {
@@ -1421,6 +1480,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         // Derive turn score history from roll history
         const p1Rolls = p1?.current_game_rolls || [];
         const p2Rolls = p2?.current_game_rolls || [];
+
+        // Cache last seen players/phase for live boxscore modal
+        this.lastP1 = p1 || null;
+        this.lastP2 = p2 || null;
+        this.lastPhase = phase;
 
         const turnScoreHistory = deriveTurnScoreHistory(p1Rolls, p2Rolls);
 

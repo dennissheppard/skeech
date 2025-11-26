@@ -1,6 +1,7 @@
 import { RepoAsync } from "./repoToggle";
 import { IUser } from "./IUser";
 import { ActiveGamesDisplay } from "./ActiveGamesDisplay";
+import { showBoxscoreModal } from "./boxscore";
 
 type LobbyControllerHandlers = {
     loadGame: (gameId: string) => void;
@@ -91,8 +92,13 @@ export class LobbyController {
         
         this.activeGamesDisplay = new ActiveGamesDisplay(
             gamesContainer,
-            (gameId) => {
-                this.handlers.loadGame(gameId);
+            (game) => {
+                const isArchived = game.status === 'completed' || game.status === 'forfeited';
+                if (isArchived) {
+                    this.showArchivedBoxscore(game);
+                    return;
+                }
+                this.handlers.loadGame(game.id);
             },
             (gameId, isMyTurn, updatedAt) => {
                 this.handlers.forfeitGame(gameId, isMyTurn, updatedAt);
@@ -146,6 +152,34 @@ export class LobbyController {
 
         // Show the display
         this.activeGamesDisplay.show(gamesToShow, this.currentUser.id, this.lastSeenTime);
+    }
+
+    private showArchivedBoxscore(game: any) {
+        const p1Name = game?.p1?.user_name || 'Player 1';
+        const p2Name = game?.p2?.user_name || 'Player 2';
+        const subtitleParts: string[] = [];
+        if (game?.updated_at) {
+            try {
+                subtitleParts.push(new Date(game.updated_at).toLocaleString());
+            } catch {}
+        }
+        if (game?.status === 'forfeited') {
+            subtitleParts.push('Forfeit');
+        } else if (game?.status === 'completed') {
+            subtitleParts.push('Final');
+        }
+        const subtitle = subtitleParts.filter(Boolean).join(' | ');
+        const contextNote = game?.status === 'forfeited' ? 'Game ended by forfeit.' : undefined;
+
+        showBoxscoreModal({
+            title: 'Match Summary',
+            subtitle,
+            contextNote,
+            p1Name,
+            p2Name,
+            p1Rolls: Array.isArray(game?.p1_roll_history) ? game.p1_roll_history : [],
+            p2Rolls: Array.isArray(game?.p2_roll_history) ? game.p2_roll_history : [],
+        });
     }
 
     public hide() {
