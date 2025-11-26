@@ -56,6 +56,7 @@ export type MatchFoundMessage = {
   from: { userId: string; userName: string; wins: number; losses: number; avgPPR: number };
   to: { userId: string; userName: string };
   startingPlayer: string; // userId of who starts
+  isTournament?: boolean; // Flag to distinguish tournament matches from regular matchmaking
 };
 
 export type PlayerReady = {

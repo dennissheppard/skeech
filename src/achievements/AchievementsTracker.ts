@@ -12,6 +12,7 @@ export type TournamentStatsDelta = {
   orbits?: number;
   fastestRoll?: number; // m/s
   slowestRoll?: number; // m/s (min non-zero)
+  achievements?: string[]; // Unlocked achievement IDs for this tournament
 };
 
 export class AchievementsTracker {
@@ -97,6 +98,7 @@ export class AchievementsTracker {
       slowestRoll: this.slowestRoll,
       orbits: this.maxOrbits,
       popUps: this.popUps,
+      achievements: this.getUnlockedAchievements(),
     };
   }
 

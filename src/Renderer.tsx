@@ -952,8 +952,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public refreshMenu() { this.renderGameMenu(); }
 
   public updatePlayerCards(p1?: IUser | null, p2?: IUser | null) {
-    console.log(`[PPR] updatePlayerCards CALLED | P1: ${p1?.userName}=${p1?.avgPPR} | P2: ${p2?.userName}=${p2?.avgPPR}`);
-
     const leftCard = document.getElementById("player-card-0");
     const rightCard = document.getElementById("player-card-1");
 
@@ -972,8 +970,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const tournamentRecord = p1.id ? this.tournamentPlayerRecords[p1.id] : undefined;
                 const wins = tournamentRecord ? tournamentRecord.wins : (p1.wins || 0);
                 const losses = tournamentRecord ? tournamentRecord.losses : (p1.losses || 0);
-
-                console.log(`[PPR] Display P1: ${p1.userName} showing PPR=${ppr} (avg=${p1.avgPPR})`);
 
                 // Show W-L for round-robin tournaments (which have tournament records)
                 // Show W-L for non-tournament games
@@ -1028,8 +1024,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
                 const tournamentRecord = p2.id ? this.tournamentPlayerRecords[p2.id] : undefined;
                 const wins = tournamentRecord ? tournamentRecord.wins : (p2.wins || 0);
                 const losses = tournamentRecord ? tournamentRecord.losses : (p2.losses || 0);
-
-                console.log(`[PPR] Display P2: ${p2.userName} showing PPR=${ppr} (avg=${p2.avgPPR})`);
 
                 // Show W-L for round-robin tournaments (which have tournament records)
                 // Show W-L for non-tournament games
@@ -1427,18 +1421,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
         // Derive turn score history from roll history
         const p1Rolls = p1?.current_game_rolls || [];
         const p2Rolls = p2?.current_game_rolls || [];
-
-        // Debug logging for roll data
-        if (p1Rolls.length > 0 || p2Rolls.length > 0) {
-          console.log('[Renderer.updateHUD] Roll data for widget:', {
-            currentUser: this.currentUser.userName,
-            p1Name: p1?.userName,
-            p1Rolls,
-            p2Name: p2?.userName,
-            p2Rolls,
-            currentPlayer
-          });
-        }
 
         const turnScoreHistory = deriveTurnScoreHistory(p1Rolls, p2Rolls);
 

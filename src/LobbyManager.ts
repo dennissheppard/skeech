@@ -155,8 +155,8 @@ export class LobbyManager {
                 }
             }
         }
-      } else if ((msg as MatchFoundMessage).kind === 'match_found' && this.searchingForMatch && msg.to.userId === this.currentUser.id) {
-        // Auto-open only in "Find a match" flow for the receiving player
+      } else if ((msg as MatchFoundMessage).kind === 'match_found' && this.searchingForMatch && !msg.isTournament && msg.to.userId === this.currentUser.id) {
+        // Auto-open only in "Find a match" flow for the receiving player (not for tournament matches)
         if (this.matchControls) {
           return; // already in a match; ignore
         }
@@ -287,9 +287,11 @@ export class LobbyManager {
         delete this.matches[msg.matchId];
         this.shownMatchIntros.delete(msg.matchId);
       } else if (msg.kind === 'match_found' && msg.to.userId === this.currentUser.id) {
-        // Store and wait for user to click bracket match to open intro
-        this.searchingForMatch = false;
-        this.matches[msg.matchId] = msg as any;
+        // Store tournament matches and wait for user to click bracket match to open intro
+        // Only cancel search if this is a tournament match (don't interfere with regular matchmaking)
+        if (msg.isTournament) {
+          this.matches[msg.matchId] = msg as any;
+        }
       }
     });
   }
@@ -724,6 +726,7 @@ export class LobbyManager {
           userName: opponent.userName
         },
         startingPlayer
+        // isTournament is undefined for regular matchmaking
       };
 
       // Send the match message
@@ -813,7 +816,8 @@ export class LobbyManager {
         userId: opponent.userId,
         userName: opponent.userName
       },
-      startingPlayer
+      startingPlayer,
+      isTournament: opts?.isTournament
     };
 
     // Store match locally; opponent will also store on broadcast receive
