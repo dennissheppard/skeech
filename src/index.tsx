@@ -599,14 +599,10 @@ class Skeech {
     const loginResult = await this.loginManager.initLoginFlow();
     this.currentUser = loginResult.user;
     if(!this.currentUser) return;
-    this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();
-    console.log('user created when? '+ this.currentUser.createdAt);    
+    this.lastSeenTime = new Date(localStorage.getItem('lastSeenTime') || 0).getTime();    
     this.renderer.buildDOM();
-
     const createdAtMs = new Date(this.currentUser.createdAt).getTime();
     const diff = Date.now() - createdAtMs;
-    console.log('now is: ' + Date.now());
-    console.log('and created - now is: ' + diff);
     const shouldRunTutorial = createdAtMs > 0 && diff <= 10000;
     this.tutorialManager.setActive(shouldRunTutorial);    
     
@@ -1505,14 +1501,6 @@ class Skeech {
         const isPlayer1 = this.player1 && player.id === this.player1.id;
         const rollHistory = isPlayer1 ? (this.player1?.current_game_rolls || []) : (this.player2?.current_game_rolls || []);
 
-        console.log('[updatePersistentPPRAfterRoll]', {
-          player: player.userName,
-          isPlayer1,
-          rollCount: rollHistory.length,
-          lastRoll: rollHistory[rollHistory.length - 1],
-          phase: this.phase
-        });
-
         // Only send the key for the player who just rolled to avoid wiping the other player's history
         // Also include the latest game_state_json so DB never has null state while history exists
         const payload: Partial<IGame> = {
@@ -1521,8 +1509,7 @@ class Skeech {
             : { p2_roll_history: this.player2?.current_game_rolls || [] }),
           // NOTE: game_state_json is saved in nextBall() after ballsLeft-- and turn transitions
         } as any;
-        await this.repo.updateGame(this.matchControls.matchId, payload);
-        console.log('[updatePersistentPPRAfterRoll] Successfully saved roll history to DB');
+        await this.repo.updateGame(this.matchControls.matchId, payload);        
       }
 
       // Recalculate PPR - use tournament-specific calculation if in tournament
@@ -2031,13 +2018,11 @@ class Skeech {
       return;
     }
     // Observers should never process ball completion - they're just watching path playback
-    if (this.isObserver) {
-      console.log('[nextBall] Observer mode - ignoring nextBall call');
+    if (this.isObserver) {      
       return;
     }
     // Early exit if game is over - don't process anything
     if (this.phase === 'over') {
-      console.log('[nextBall] Game is over, ignoring nextBall call');
       return;
     }
 
@@ -2069,24 +2054,13 @@ class Skeech {
     // Skip decrement if sudden death transition already applied the new turn state
     // OR if we just started a new sudden death round due to a tie
     if (!this.suddenDeathTransitionApplied && !this.suddenDeathRoundJustStarted) {
-      console.log('[NEXTBALL_DECREMENT] Normal decrement: ballsLeft', this.ballsLeft, '→', this.ballsLeft - 1);
       this.ballsLeft--;
-    } else {
-      console.log('[NEXTBALL_SKIP] SKIPPING ballsLeft decrement!', {
-        ballsLeft: this.ballsLeft,
-        suddenDeathTransitionApplied: this.suddenDeathTransitionApplied,
-        suddenDeathRoundJustStarted: this.suddenDeathRoundJustStarted,
-        currentPlayer: this.currentPlayer,
-        phase: this.phase,
-        suddenDeathRound: this.suddenDeathRound
-      });
+    } else {      
       // Clear flags after using them
       if (this.suddenDeathTransitionApplied) {
-        console.log('[NEXTBALL_SKIP] Clearing suddenDeathTransitionApplied flag');
         this.suddenDeathTransitionApplied = false;
       }
       if (this.suddenDeathRoundJustStarted) {
-        console.log('[NEXTBALL_SKIP] Clearing suddenDeathRoundJustStarted flag');
         this.suddenDeathRoundJustStarted = false;
       }
     }
@@ -2144,7 +2118,6 @@ class Skeech {
           this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
           return;
         }
-        console.log('[nextBall] 4th ball completed - setting pendingTurnTransition, waiting for opponent ReadyForNext');
         this.pendingTurnTransition = true;
         // If opponent has left the room or channel is gone, transition immediately next frame.
         if (!this.opponentInRoom || !this.matchControls) {
@@ -4085,7 +4058,7 @@ class Skeech {
       to:{ userId: target.userId, userName: target.userName }
     });
 
-    this.renderer.showOverlay(`Waiting for ${target.userName}...`, "?", () => {
+    this.renderer.showOverlay(`Waiting for ${target.userName}...`, "❌", () => {
       this.lobbyManager.sendInvite({
         kind: 'invite_cancel',
         from: from,
@@ -4621,7 +4594,6 @@ class Skeech {
 
       // Store final game state if this is the last chunk
       if (chunk.isComplete && chunk.finalGameState) {
-        console.log('[handlePathChunk] Storing final game state from path chunk:', chunk.finalGameState);
         this.pendingFinalState = this.mergeFinalGameState(this.pendingFinalState, chunk.finalGameState);
       }
 
@@ -4896,22 +4868,14 @@ class Skeech {
     }
 
     // Handle turn setup - delay if sink animation is playing
-    const setupTurn = () => {
-      console.log('[setupTurn] Called with:', {
-        isMyTurn: this.isMyTurn,
-        ballsLeft: this.ballsLeft,
-        ballsPerTurn: this.ballsPerTurn,
-        phase: this.phase
-      });
+    const setupTurn = () => {      
 
       if (this.isMyTurn && this.ballsLeft === this.ballsPerTurn) {
-        // It's now my turn (first ball of my turn)
-        console.log('[setupTurn] Setting up MY turn');
+        // It's now my turn (first ball of my turn)        
 
         // CRITICAL: Clear any lingering sink animation from opponent's roll
         // to prevent physics.step() from firing onSink with opponent's pts
         if (this.physics.sink.active) {
-          console.log('[setupTurn] Clearing opponent sink animation (pts:', this.physics.sink.pts, ')');
           this.physics.sink.active = false;
           this.physics.sink.pts = 0;
         }
@@ -4919,15 +4883,13 @@ class Skeech {
         this.setupMyTurn();
       } else if (this.isMyTurn && this.phase === 'sudden_death') {
         // Edge case: in sudden death, if we get out-of-order state (ballsLeft !== 4),
-        // still reset the ball so it's not stuck in a hole
-        console.log('[setupTurn] Sudden death - resetting ball despite wrong ballsLeft');
+        // still reset the ball so it's not stuck in a hole        
         this.resetBall();
       } else if (!this.isMyTurn && this.ballsLeft > 0) {
-        // Still opponent's turn, more balls to watch - reset ball for next roll
-        console.log('[setupTurn] Resetting ball for next opponent roll');
+        // Still opponent's turn, more balls to watch - reset ball for next roll        
         this.resetBall();
       } else {
-        console.log('[setupTurn] No action taken - conditions not met');
+        // console.log('[setupTurn] No action taken - conditions not met');
       }
 
       // Send ready signal after ball setup (observers never send signals)

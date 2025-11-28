@@ -7,13 +7,13 @@ export function uuid() { return Math.random().toString(36).slice(2) + Date.now()
 export interface IUser {
   id: string;
   userName: string;
-  wins?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
-  losses?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
+  wins?: number; // calculated on-the-fly via calculateWinLoss()
+  losses?: number; // calculated on-the-fly via calculateWinLoss()
   numOfSkeeches: number;
   pointsTotal: number;
   rollsTotal: number;
   roundsTotal: number;
-  gamesPlayed?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
+  gamesPlayed?: number; // calculated on-the-fly via calculateWinLoss()
   avgPPR: number; // derived from game roll histories (actual roll values, not point totals)
   createdAt: number;
   updatedAt: number;

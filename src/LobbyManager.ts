@@ -638,10 +638,8 @@ export class LobbyManager {
 
         // Calculate fresh W-L (excludes tournaments and AI games)
         if (this.repo.calculateWinLoss) {
-          try {
-            console.log(`[LobbyManager] Calculating W-L for ${user.userName} (${user.userId})`);
-            freshWL = await this.repo.calculateWinLoss(user.userId, { excludeTournaments: true, excludeAI: true });
-            console.log(`[LobbyManager] Got W-L for ${user.userName}:`, freshWL);
+          try {            
+            freshWL = await this.repo.calculateWinLoss(user.userId, { excludeTournaments: true, excludeAI: true });            
           } catch (e) {
             console.error('Failed to calculate W-L for', user.userName, e);
           }
@@ -656,9 +654,7 @@ export class LobbyManager {
           losses: freshWL.losses,
           avgPPR: freshPPR,
           profile_image_url: freshUser.profile_image_url
-        };
-        console.log(`[LobbyManager] Pushing user to list:`, userObject);
-        console.log(`[LobbyManager] Specifically - wins=${userObject.wins}, losses=${userObject.losses}`);
+        };        
         updatedList.push(userObject);
       } else {
         // If fetch fails, keep the cached presence data
@@ -747,11 +743,8 @@ export class LobbyManager {
       let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
       try {
         if (this.repo.calculateWinLoss) {
-          console.log('[LobbyManager.checkForMatch] Calculating W-L for match intro');
           currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
           opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
-          console.log('[LobbyManager.checkForMatch] Current player W-L:', currentWL);
-          console.log('[LobbyManager.checkForMatch] Opponent W-L:', opponentWL);
         }
       } catch (e) {
         console.error('[LobbyManager.checkForMatch] Failed to calculate W-L for match intro', e);
@@ -858,11 +851,8 @@ export class LobbyManager {
     if (!opts?.isTournament && opponent.userId !== 'ai_robo_roller') {
       try {
         if (this.repo.calculateWinLoss) {
-          console.log('[LobbyManager.startDirectMatch] Calculating W-L for match intro');
           currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
           opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
-          console.log('[LobbyManager.startDirectMatch] Current player W-L:', currentWL);
-          console.log('[LobbyManager.startDirectMatch] Opponent W-L:', opponentWL);
         }
       } catch (e) {
         console.error('[LobbyManager.startDirectMatch] Failed to calculate W-L for match intro', e);

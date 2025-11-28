@@ -172,13 +172,11 @@ export class SupabaseRepoAdapter implements RepoAsync {
     const upd = {
       id: existing.id,
       user_name: existing.userName,
-      wins: user.wins,
-      losses: user.losses,
+      // NOTE: wins, losses, and games_played are calculated on-the-fly, not stored in DB
       num_of_skeeches: user.numOfSkeeches,
       points_total: user.pointsTotal,
       rolls_total: user.rollsTotal,
       rounds_total: user.roundsTotal,
-      games_played: user.gamesPlayed,
       avg_ppr: user.avgPPR,
     };
     const row = await this.sb.updateUser(upd);
@@ -190,13 +188,11 @@ export class SupabaseRepoAdapter implements RepoAsync {
 
     // Map IUser fields to UserRow fields (snake_case)
     if (userData.userName !== undefined) upd.user_name = userData.userName;
-    if (userData.wins !== undefined) upd.wins = userData.wins;
-    if (userData.losses !== undefined) upd.losses = userData.losses;
+    // NOTE: wins, losses, and gamesPlayed are calculated on-the-fly, not stored in DB
     if (userData.numOfSkeeches !== undefined) upd.num_of_skeeches = userData.numOfSkeeches;
     if (userData.pointsTotal !== undefined) upd.points_total = userData.pointsTotal;
     if (userData.rollsTotal !== undefined) upd.rolls_total = userData.rollsTotal;
     if (userData.roundsTotal !== undefined) upd.rounds_total = userData.roundsTotal;
-    if (userData.gamesPlayed !== undefined) upd.games_played = userData.gamesPlayed;
     if (userData.avgPPR !== undefined) upd.avg_ppr = userData.avgPPR;
     // Handle profile_image_url, allowing it to be set to null
     if (Object.prototype.hasOwnProperty.call(userData, 'profile_image_url')) {

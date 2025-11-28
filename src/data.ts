@@ -150,9 +150,7 @@ export class SupabaseRepo {
       .eq('is_solo_game', 'false')
       .is('tournament_id', null)
       .order('updated_at', { ascending: false });
-    if (error) throw error;
-
-    console.log(`[listCompletedMultiplayerGamesByUser] Fetched ${data?.length ?? 0} completed non-tournament multiplayer games for user ${userId}`);
+    if (error) throw error;    
     return data ?? [];
   }
 
@@ -240,10 +238,8 @@ export class SupabaseRepo {
   async calculateWinLoss(userId: string, options?: {
     excludeTournaments?: boolean;
     excludeAI?: boolean;
-  }): Promise<{ wins: number; losses: number; gamesPlayed: number }> {
-    console.log(`[calculateWinLoss] Called for user ${userId} with options:`, options);
-    const games = await this.listGamesByUser(userId);
-    console.log(`[calculateWinLoss] Found ${games.length} total games for user ${userId}`);
+  }): Promise<{ wins: number; losses: number; gamesPlayed: number }> {    
+    const games = await this.listGamesByUser(userId);    
 
     let wins = 0;
     let losses = 0;
@@ -285,8 +281,7 @@ export class SupabaseRepo {
       // Note: winner_id should always be set for completed/forfeited games
       // If it's missing, we skip counting it as win/loss (shouldn't happen in new games)
     }
-
-    console.log(`[calculateWinLoss] RESULT for ${userId}: ${wins}-${losses} (${gamesPlayed} games counted, ${excluded} excluded)`);
+    
     return { wins, losses, gamesPlayed };
   }
 

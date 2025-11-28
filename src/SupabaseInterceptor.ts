@@ -28,7 +28,6 @@ export function installFetchInterceptorEarly() {
  */
 export function initSupabaseInterceptor(rendererInstance: any) {
   renderer = rendererInstance;
-  console.log('[SupabaseInterceptor] Renderer set, modals will now work');
 
   // Install interceptor if not already installed (backwards compatibility)
   if (!isInterceptorInstalled) {
@@ -63,16 +62,12 @@ function isNetworkError(error: any): boolean {
  * Show connection error modal
  */
 function showConnectionError() {
-  console.log('[SupabaseInterceptor] Connection error detected');
-
   if (isModalShowing) {
-    console.log('[SupabaseInterceptor] Modal already showing, skipping duplicate');
     return;
   }
 
   if (renderer && typeof renderer.showModal === 'function') {
     isModalShowing = true;
-    console.log('[SupabaseInterceptor] Showing connection error modal');
 
     renderer.showModal({
       title: "Connection Issue",
@@ -80,7 +75,6 @@ function showConnectionError() {
       button: "OK",
       onClose: () => {
         isModalShowing = false;
-        console.log('[SupabaseInterceptor] Modal dismissed');
       }
     });
   } else {
@@ -93,10 +87,8 @@ function showConnectionError() {
  */
 function installFetchInterceptor() {
   const originalFetch = window.fetch;
-  console.log('[SupabaseInterceptor] Installing fetch wrapper...');
 
   window.fetch = async function(...args) {
-    console.log('[SupabaseInterceptor] Fetch called:', args[0]);
     try {
       const response = await originalFetch.apply(this, args);
 
@@ -126,20 +118,9 @@ function installFetchInterceptor() {
 
       return response;
     } catch (error: any) {
-      console.log('[SupabaseInterceptor] Fetch threw error:', {
-        url: args[0],
-        errorName: error?.name,
-        errorMessage: error?.message,
-        error
-      });
-
       // Check if this is a Supabase request
       const url = args[0] as string;
       const isSupabaseRequest = url?.includes(process.env.REACT_APP_SUPA_URL || '');
-
-      console.log('[SupabaseInterceptor] Is Supabase request?', isSupabaseRequest);
-      console.log('[SupabaseInterceptor] Is network error?', isNetworkError(error));
-
       if (isSupabaseRequest && isNetworkError(error)) {
         console.warn('[SupabaseInterceptor] Network error detected for Supabase request (handled with modal)');
         showConnectionError();
@@ -162,7 +143,6 @@ function installFetchInterceptor() {
     }
   };
 
-  console.log('[SupabaseInterceptor] Fetch interceptor installed');
 }
 
 /**
@@ -173,16 +153,8 @@ function installUnhandledRejectionHandler() {
   window.addEventListener('unhandledrejection', (event) => {
     const error = event.reason;
 
-    console.log('[SupabaseInterceptor] Unhandled rejection detected:', {
-      error,
-      message: error?.message,
-      details: error?.details,
-      type: typeof error
-    });
-
     // Check if this is an error we already handled
     if (handledErrors.has(error)) {
-      console.log('[SupabaseInterceptor] ✅ Suppressing browser error for already-handled network issue (exact match)');
       event.preventDefault();
       return;
     }
@@ -192,11 +164,6 @@ function installUnhandledRejectionHandler() {
     if (error && typeof error === 'object') {
       const message = error.message?.toLowerCase() || '';
       const details = error.details?.toLowerCase() || '';
-
-      console.log('[SupabaseInterceptor] Checking if wrapped network error:', {
-        messageCheck: message.includes('failed to fetch'),
-        detailsCheck: details.includes('failed to fetch')
-      });
 
       // Check if the wrapped error is a network error
       const isWrappedNetworkError =
@@ -208,16 +175,12 @@ function installUnhandledRejectionHandler() {
         details.includes('typeerror: fetch');
 
       if (isWrappedNetworkError) {
-        console.log('[SupabaseInterceptor] ✅ Suppressing browser error for Supabase-wrapped network issue');
         event.preventDefault();
         return;
       }
     }
 
-    console.log('[SupabaseInterceptor] ❌ Not suppressing - not a network error we handle');
   });
-
-  console.log('[SupabaseInterceptor] Unhandled rejection handler installed');
 }
 
 /**

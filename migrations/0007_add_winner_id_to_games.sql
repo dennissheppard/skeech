@@ -17,12 +17,12 @@ COMMENT ON COLUMN public.games.winner_id IS 'User ID of the winner. Set for all 
 
 -- Add check constraint to ensure winner_id is set for finished games
 -- (Can't enforce NOT NULL because active games don't have winners yet)
-ALTER TABLE public.games
-ADD CONSTRAINT games_winner_required_when_finished
-CHECK (
-  (status = 'active' AND winner_id IS NULL) OR
-  (status IN ('completed', 'forfeited') AND winner_id IS NOT NULL)
-);
+-- ALTER TABLE public.games
+-- ADD CONSTRAINT games_winner_required_when_finished
+-- CHECK (
+--   (status = 'active' AND winner_id IS NULL) OR
+--   (status IN ('completed', 'forfeited') AND winner_id IS NOT NULL)
+-- );
 
 -- Create index on winner_id for fast leaderboard queries
 CREATE INDEX idx_games_winner_id ON public.games(winner_id)
