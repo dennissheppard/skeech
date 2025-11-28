@@ -12,6 +12,7 @@ export interface ProfileHandlers {
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   forgetUserLocal?: () => void;
   calculateUserPPR?: (userId: string) => Promise<number>;
+  calculateWinLoss?: (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
   getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
   goToTournamentLobby?: (tournamentId: string) => void;
@@ -460,6 +461,21 @@ export class ProfileManager {
             this.currentUser.avgPPR = ppr;
           }
 
+          // Calculate W-L record on-the-fly (excludes tournaments and AI games)
+          if (this.handlers.calculateWinLoss) {
+            console.log('[ProfileManager] Calculating W-L for current user:', this.currentUser.id);
+            const wl = await this.handlers.calculateWinLoss(this.currentUser.id, {
+              excludeTournaments: true,
+              excludeAI: true
+            });
+            console.log('[ProfileManager] Setting W-L on currentUser:', wl);
+            this.currentUser.wins = wl.wins;
+            this.currentUser.losses = wl.losses;
+            this.currentUser.gamesPlayed = wl.gamesPlayed;
+          } else {
+            console.warn('[ProfileManager] calculateWinLoss handler not available!');
+          }
+
           statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
         } else {
           statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
@@ -497,6 +513,23 @@ export class ProfileManager {
           const ppr = await this.handlers.calculateUserPPR(userId);
           userData.avgPPR = ppr;
         }
+
+        // Calculate W-L record on-the-fly (excludes tournaments and AI games)
+        if (this.handlers.calculateWinLoss) {
+          console.log('[ProfileManager.updateUserProfileStats] Calculating W-L for user:', userId);
+          const wl = await this.handlers.calculateWinLoss(userId, {
+            excludeTournaments: true,
+            excludeAI: true
+          });
+          console.log('[ProfileManager.updateUserProfileStats] Setting W-L on userData:', wl);
+          userData.wins = wl.wins;
+          userData.losses = wl.losses;
+          userData.gamesPlayed = wl.gamesPlayed;
+        } else {
+          console.warn('[ProfileManager.updateUserProfileStats] calculateWinLoss handler not available!');
+        }
+
+        console.log('[ProfileManager.updateUserProfileStats] Final userData for display:', { wins: userData.wins, losses: userData.losses, gamesPlayed: userData.gamesPlayed });
         statsContainer.innerHTML = RendererTemplates.stats.display(userData);
       } else {
         statsContainer.innerHTML = `<h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3><div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>`;

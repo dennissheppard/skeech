@@ -24,8 +24,10 @@ export interface RepoAsync {
   getUserPreferences(userId: string): Promise<any>;
   upsertUserPreferences(userId: string, prefs: any): Promise<any>;
   getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
-  forfeitGame(gameId: string): Promise<void>;
+  getGameById(gameId: string): Promise<any | null>;
+  forfeitGame(gameId: string, forfeiterUserId: string): Promise<void>;
   calculateUserPPR(userId: string): Promise<number>;
+  calculateWinLoss(userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }): Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any>;
   joinTournamentByCode(userId: string, joinCode: string): Promise<{ tournament: any; player: any }>;
   listUserTournaments(userId: string): Promise<any[]>;
@@ -76,12 +78,20 @@ class LocalRepoAsyncAdapter implements RepoAsync {
     console.warn("LocalRepoAsyncAdapter.getUnfinishedGameById not implemented.");
     return null;
   }
-  async forfeitGame(gameId: string): Promise<void> {
+  async getGameById(gameId: string): Promise<any | null> {
+    console.warn("LocalRepoAsyncAdapter.getGameById not implemented.");
+    return null;
+  }
+  async forfeitGame(gameId: string, forfeiterUserId: string): Promise<void> {
     console.warn("LocalRepoAsyncAdapter.forfeitGame not implemented.");
   }
   async calculateUserPPR(userId: string): Promise<number> {
     console.warn("LocalRepoAsyncAdapter.calculateUserPPR not implemented.");
     return 0;
+  }
+  async calculateWinLoss(userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }): Promise<{ wins: number; losses: number; gamesPlayed: number }> {
+    console.warn("LocalRepoAsyncAdapter.calculateWinLoss not implemented.");
+    return { wins: 0, losses: 0, gamesPlayed: 0 };
   }
   async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any> {
     throw new Error('Tournaments not available in Local mode');
@@ -266,12 +276,19 @@ export class SupabaseRepoAdapter implements RepoAsync {
     return await this.sb.getUnfinishedGameById(gameId);
   }
 
-  async forfeitGame(gameId: string): Promise<void> {
-    await this.sb.forfeitGame(gameId);
+  async getGameById(gameId: string): Promise<any | null> {
+    return await this.sb.getGameById(gameId);
+  }
+
+  async forfeitGame(gameId: string, forfeiterUserId: string): Promise<void> {
+    await this.sb.forfeitGame(gameId, forfeiterUserId);
   }
 
   async calculateUserPPR(userId: string): Promise<number> {
     return await this.sb.calculateUserPPR(userId);
+  }
+  async calculateWinLoss(userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }): Promise<{ wins: number; losses: number; gamesPlayed: number }> {
+    return await this.sb.calculateWinLoss(userId, options);
   }
   async createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any> {
     return await this.sb.createTournament(params);

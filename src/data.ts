@@ -2,7 +2,11 @@ import { createClient } from '@supabase/supabase-js';
 import type { IUser } from './IUser';
 import { generateRoundRobinSchedule, RoundRobinPlayer, BYE_USER_ID } from './tournaments/RoundRobinScheduler';
 import { calculateStandings, DEFAULT_TIEBREAKERS } from './tournaments/RoundRobinStandings';
+import { installFetchInterceptorEarly } from './SupabaseInterceptor';
 
+// CRITICAL: Install fetch interceptor BEFORE creating Supabase client
+// so the client uses the wrapped fetch instead of capturing the original
+installFetchInterceptorEarly();
 
 const url = process.env.REACT_APP_SUPA_URL;
 const anon = process.env.REACT_APP_SUPA_KEY;
@@ -35,6 +39,7 @@ export type GameRow = {
   updated_at: string;
   p1_roll_history: number[] | null; // Player 1's individual roll values
   p2_roll_history: number[] | null; // Player 2's individual roll values
+  winner_id?: string | null; // User ID of winner (only set for forfeited games)
   // Tournament context (optional)
   tournament_id?: string | null;
   tournament_round?: number | null;
@@ -146,7 +151,143 @@ export class SupabaseRepo {
       .is('tournament_id', null)
       .order('updated_at', { ascending: false });
     if (error) throw error;
+
+    console.log(`[listCompletedMultiplayerGamesByUser] Fetched ${data?.length ?? 0} completed non-tournament multiplayer games for user ${userId}`);
     return data ?? [];
+  }
+
+  async diagnoseWinLossRecord(userId: string): Promise<void> {
+    console.log(`\n[DIAGNOSE W-L] ===== Analyzing games for user ${userId} =====`);
+
+    // Fetch ALL games for this user
+    const allGames = await this.listGamesByUser(userId);
+    console.log(`[DIAGNOSE W-L] Total games found: ${allGames.length}`);
+
+    let wins = 0;
+    let losses = 0;
+    let ties = 0;
+    let excludedCount = 0;
+    const gameDetails: any[] = [];
+
+    for (const game of allGames as any[]) {
+      const isSolo = game.is_solo_game;
+      const isTournament = !!game.tournament_id;
+      const isAI = game.p1_user_id === 'ai_robo_roller' || game.p2_user_id === 'ai_robo_roller';
+      const isCompletedOrForfeited = game.status === 'completed' || game.status === 'forfeited';
+
+      // Should this game count toward W-L?
+      const shouldCount = !isSolo && !isTournament && !isAI && isCompletedOrForfeited;
+
+      if (!shouldCount) {
+        excludedCount++;
+        console.log(`[DIAGNOSE W-L] EXCLUDED: ${game.id} (solo:${isSolo}, tourney:${isTournament}, AI:${isAI}, status:${game.status})`);
+        continue;
+      }
+
+      // Use winner_id as single source of truth
+      let result = 'UNKNOWN';
+      if (game.winner_id === userId) {
+        wins++;
+        result = game.status === 'forfeited' ? 'FORFEIT WIN' : 'WIN';
+      } else if (game.winner_id) {
+        losses++;
+        result = game.status === 'forfeited' ? 'FORFEIT LOSS' : 'LOSS';
+      } else {
+        // No winner_id (shouldn't happen for new games)
+        result = 'NO WINNER_ID';
+      }
+
+      // Build game details object
+      const detail: any = {
+        id: game.id,
+        p1: game.p1_user_id,
+        p2: game.p2_user_id,
+        winnerId: game.winner_id,
+        result,
+        status: game.status,
+        updated: game.updated_at
+      };
+
+      gameDetails.push(detail);
+    }
+
+    console.log(`\n[DIAGNOSE W-L] ===== CALCULATED W-L RECORD =====`);
+    console.log(`[DIAGNOSE W-L] Wins: ${wins}`);
+    console.log(`[DIAGNOSE W-L] Losses: ${losses}`);
+    console.log(`[DIAGNOSE W-L] Ties: ${ties}`);
+    console.log(`[DIAGNOSE W-L] Games counted: ${gameDetails.length}`);
+    console.log(`[DIAGNOSE W-L] Games excluded: ${excludedCount}`);
+    console.log(`\n[DIAGNOSE W-L] ===== GAME DETAILS =====`);
+    gameDetails.forEach(g => {
+      console.log(`[DIAGNOSE W-L] ${g.result}: Game ${g.id.substring(0, 8)}...`);
+      console.log(`  - Regular: ${g.regularScores}, SuddenDeath: ${g.suddenDeathScores}`);
+      console.log(`  - Used: ${g.finalScores} (suddenDeath: ${g.inSuddenDeath})`);
+      console.log(`  - UserIsP1: ${g.userIsP1}, Updated: ${g.updated}`);
+    });
+
+    // Fetch actual DB record
+    const userData = await this.getUserById(userId);
+    console.log(`\n[DIAGNOSE W-L] ===== DB RECORD =====`);
+    console.log(`[DIAGNOSE W-L] DB Wins: ${userData?.wins ?? 'N/A'}`);
+    console.log(`[DIAGNOSE W-L] DB Losses: ${userData?.losses ?? 'N/A'}`);
+    console.log(`[DIAGNOSE W-L] DB GamesPlayed: ${userData?.games_played ?? 'N/A'}`);
+    console.log(`\n[DIAGNOSE W-L] ===== COMPARISON =====`);
+    console.log(`[DIAGNOSE W-L] Calculated vs DB Wins: ${wins} vs ${userData?.wins ?? 'N/A'} ${wins === userData?.wins ? '✓' : '✗ MISMATCH'}`);
+    console.log(`[DIAGNOSE W-L] Calculated vs DB Losses: ${losses} vs ${userData?.losses ?? 'N/A'} ${losses === userData?.losses ? '✓' : '✗ MISMATCH'}`);
+    console.log(`[DIAGNOSE W-L] ==========================================\n`);
+  }
+
+  async calculateWinLoss(userId: string, options?: {
+    excludeTournaments?: boolean;
+    excludeAI?: boolean;
+  }): Promise<{ wins: number; losses: number; gamesPlayed: number }> {
+    console.log(`[calculateWinLoss] Called for user ${userId} with options:`, options);
+    const games = await this.listGamesByUser(userId);
+    console.log(`[calculateWinLoss] Found ${games.length} total games for user ${userId}`);
+
+    let wins = 0;
+    let losses = 0;
+    let gamesPlayed = 0;
+    let excluded = 0;
+
+    for (const game of games as any[]) {
+      // Only count completed and forfeited games
+      if (game.status !== 'completed' && game.status !== 'forfeited') {
+        excluded++;
+        continue;
+      }
+
+      // Exclude solo games
+      if (game.is_solo_game) {
+        excluded++;
+        continue;
+      }
+
+      // Apply optional filters
+      if (options?.excludeTournaments && game.tournament_id) {
+        excluded++;
+        continue;
+      }
+      if (options?.excludeAI && (game.p1_user_id === 'ai_robo_roller' || game.p2_user_id === 'ai_robo_roller')) {
+        excluded++;
+        continue;
+      }
+
+      gamesPlayed++;
+
+      // Use winner_id as single source of truth for all games
+      if (game.winner_id === userId) {
+        wins++;
+      } else if (game.winner_id) {
+        // winner_id exists but it's not the current user = loss
+        losses++;
+      }
+      // Note: winner_id should always be set for completed/forfeited games
+      // If it's missing, we skip counting it as win/loss (shouldn't happen in new games)
+    }
+
+    console.log(`[calculateWinLoss] RESULT for ${userId}: ${wins}-${losses} (${gamesPlayed} games counted, ${excluded} excluded)`);
+    return { wins, losses, gamesPlayed };
   }
 
   async calculateUserPPR(userId: string): Promise<number> {
@@ -227,10 +368,31 @@ export class SupabaseRepo {
     return data;
   }
 
-  async forfeitGame(gameId: string): Promise<void> {
+  async forfeitGame(gameId: string, forfeiterUserId: string): Promise<void> {
+    // First, fetch the game to determine the winner
+    const { data: game, error: fetchError } = await sb
+      .from('games')
+      .select('p1_user_id, p2_user_id')
+      .eq('id', gameId)
+      .single();
+
+    if (fetchError || !game) {
+      console.error('DATABASE ERROR fetching game for forfeit:', fetchError);
+      throw fetchError || new Error('Game not found');
+    }
+
+    // Determine winner (the player who didn't forfeit)
+    const winnerId = game.p1_user_id === forfeiterUserId ? game.p2_user_id : game.p1_user_id;
+
+    console.log(`[forfeitGame] Game ${gameId}: Forfeiter=${forfeiterUserId}, Winner=${winnerId}`);
+
+    // Update game with forfeited status and winner
     const { data, error } = await sb
       .from('games')
-      .update({ status: 'forfeited' })
+      .update({
+        status: 'forfeited',
+        winner_id: winnerId
+      })
       .eq('id', gameId)
       .select();
 
@@ -238,7 +400,7 @@ export class SupabaseRepo {
       console.error('DATABASE ERROR forfeiting game:', error);
       throw error; // Make the error impossible to ignore
     }
-    
+
   }
 
   async createChannel(channelName: string, presenceKey: string) {

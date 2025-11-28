@@ -23,6 +23,7 @@ import { SupabaseRepoAdapter } from './repoToggle';
 import { LobbyController } from './LobbyController';
 import { messageManager, GameState } from './messageManager';
 import { AIPlayer } from './AIPlayer';
+import { initSupabaseInterceptor } from './SupabaseInterceptor';
 sw.register();
 
 export {};
@@ -302,6 +303,9 @@ class Skeech {
   }
 
   async init() {
+    // Initialize Supabase network interceptor with renderer for modal display
+    initSupabaseInterceptor(this.renderer);
+
     this.renderer.setHandlers({
       showUserProfile: async (userId: string, userName: string) => {
         // Show profile for any user (including current user or opponents)
@@ -335,6 +339,9 @@ class Skeech {
       uploadProfileImage: async (userId: string, file: File) => this.handleUploadProfileImage(userId, file),
       calculateUserPPR: async (userId: string) => {
         return await this.repo.calculateUserPPR(userId);
+      },
+      calculateWinLoss: async (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => {
+        return await this.repo.calculateWinLoss(userId, options);
       },
       getUserTournamentParticipations: async (userId: string) => {
         return await this.repo.getUserTournamentParticipations(userId);
@@ -665,7 +672,26 @@ class Skeech {
               if (Object.keys(payload).length > 0) {
                 try { await this.repo.updateGame(gameId, payload); } catch (e) { console.warn('Pre-forfeit history persist failed', e); }
               }
-              await this.repo.forfeitGame(gameId);
+
+              // Determine who is forfeiting
+              // If canForceForfeit is true, the opponent is forfeiting (it's been their turn for 48+ hours)
+              // Otherwise, the current user is forfeiting
+              const game = await this.repo.getGameById(gameId);
+              if (!game) {
+                throw new Error('Game not found');
+              }
+
+              let forfeiterUserId: string;
+              if (canForceForfeit) {
+                // Force opponent to forfeit - opponent is whoever's turn it is (not us)
+                forfeiterUserId = game.p1_user_id === this.currentUser.id ? game.p2_user_id : game.p1_user_id;
+              } else {
+                // Current user is forfeiting
+                forfeiterUserId = this.currentUser.id;
+              }
+
+              console.log(`[handleForfeitRequest] Forfeiting game ${gameId}, forfeiter: ${forfeiterUserId}, canForceForfeit: ${canForceForfeit}`);
+              await this.repo.forfeitGame(gameId, forfeiterUserId);
             } finally {
               this.renderer.hideOverlay();
               // Refresh the active games list
@@ -696,6 +722,24 @@ class Skeech {
       this.returnToLobby();
       return;
     }
+
+    // Calculate W-L for both players for in-game display
+    try {
+      console.log('[matchStart] Calculating W-L for in-game display');
+      const p1WL = await this.repo.calculateWinLoss(p1.id, { excludeTournaments: true, excludeAI: true });
+      const p2WL = await this.repo.calculateWinLoss(p2.id, { excludeTournaments: true, excludeAI: true });
+      p1.wins = p1WL.wins;
+      p1.losses = p1WL.losses;
+      p1.gamesPlayed = p1WL.gamesPlayed;
+      p2.wins = p2WL.wins;
+      p2.losses = p2WL.losses;
+      p2.gamesPlayed = p2WL.gamesPlayed;
+      console.log('[matchStart] Player 1 W-L:', p1WL);
+      console.log('[matchStart] Player 2 W-L:', p2WL);
+    } catch (e) {
+      console.error('[matchStart] Failed to calculate W-L for in-game display', e);
+    }
+
     this.player1 = p1;
     this.player2 = p2;
     this.opponent = this.currentUser.id === p1.id ? p2 : p1;
@@ -2582,12 +2626,26 @@ class Skeech {
 
       console.log('[finishGameSave] Current user is:', this.currentUser.userName, 'isPlayer1:', isCurrentUserPlayer1, 'myRollCount:', myRolls.length);
 
+      // Determine winner: use sudden death scores if applicable, otherwise regular scores
+      let finalScore1 = this.scores[0];
+      let finalScore2 = this.scores[1];
+      if (this.suddenDeathScores[0] > 0 || this.suddenDeathScores[1] > 0) {
+        finalScore1 = this.suddenDeathScores[0];
+        finalScore2 = this.suddenDeathScores[1];
+        console.log('[finishGameSave] Game went to sudden death:', finalScore1, 'vs', finalScore2);
+      }
+
+      const winnerId = finalScore1 > finalScore2 ? this.player1?.id : this.player2?.id;
+      console.log('[finishGameSave] Winner determined:', winnerId, '(', finalScore1, 'vs', finalScore2, ')');
+
       const finalState: Partial<IGame> = {
         p1Score: this.scores[0],
         p2Score: this.scores[1],
         rounds: this.round,
         skeeches: this.skeechesThisGame,
         status: 'completed',
+        winnerId: winnerId,
+        game_state_json: this.getCurrentGameState(), // Save final game state including phaseHistory and suddenDeathScores
         // Only save current user's roll history (not opponent's)
         ...(isCurrentUserPlayer1 ? { p1_roll_history: p1Rolls } : { p2_roll_history: p2Rolls })
       };
@@ -2624,6 +2682,7 @@ class Skeech {
             skeeches: this.skeechesThisGame,
             timeStamp: Date.now(),
             status: 'completed',
+            winnerId: winnerId, // Use the same winner calculation from above
             game_state_json: this.getCurrentGameState(),
             // Only include current user's roll history in failsafe creation
             ...(isCurrentUserPlayer1
@@ -2902,29 +2961,10 @@ class Skeech {
         // Clear temporary current_game_rolls (already saved to game table)
         u.current_game_rolls = [];
 
-        // Only update W-L records and gamesPlayed for non-tournament games
-        if (!this.currentTournamentContext) {
-          u.gamesPlayed += 1;
-          const player1Won = this.scores[0] > this.scores[1];
-          const player2Won = this.scores[1] > this.scores[0];
+        console.log('[finishGameSave] Game completed. W-L will be calculated on-the-fly when viewing profiles.');
 
-          // Update current user's win/loss record
-          if (this.currentUser.id === this.player1.id) {
-            // Current user is player1
-            if (player1Won) {
-              u.wins += 1;
-            } else if (player2Won) {
-              u.losses += 1;
-            }
-          } else if (this.currentUser.id === this.player2.id) {
-            // Current user is player2
-            if (player2Won) {
-              u.wins += 1;
-            } else if (player1Won) {
-              u.losses += 1;
-            }
-          }
-          // Update opponent's stats (wins/losses, roll_history, etc.)
+        // Update opponent's stats (points, rolls, etc. - NOT W-L)
+        if (!this.currentTournamentContext) {
           const opponentUser = this.currentUser.id === this.player1.id ? this.player2 : this.player1;
           if (opponentUser && opponentUser.id !== this.currentUser.id) {
             try {
@@ -2932,8 +2972,7 @@ class Skeech {
               if (opponentUserData) {
                 const opponentUpdate = { ...opponentUserData };
 
-                // Update opponent's permanent stats
-                opponentUpdate.gamesPlayed += 1;
+                // Update opponent's permanent stats (NOT W-L)
                 const opponentPlayerIndex = this.currentUser.id === this.player1.id ? 1 : 0;
                 opponentUpdate.pointsTotal += this.scores[opponentPlayerIndex];
                 opponentUpdate.roundsTotal += this.round;
@@ -2945,21 +2984,6 @@ class Skeech {
                 // Clear opponent's current_game_rolls (already saved to game table)
                 opponentUpdate.current_game_rolls = [];
 
-                if (this.currentUser.id === this.player1.id) {
-                  // Current user is player1, opponent is player2
-                  if (player2Won) {
-                    opponentUpdate.wins += 1;
-                  } else if (player1Won) {
-                    opponentUpdate.losses += 1;
-                  }
-                } else {
-                  // Current user is player2, opponent is player1
-                  if (player1Won) {
-                    opponentUpdate.wins += 1;
-                  } else if (player2Won) {
-                    opponentUpdate.losses += 1;
-                  }
-                }
                 opponentUpdate.updatedAt = Date.now();
 
                 await this.repo.upsertUser(opponentUpdate);
@@ -3788,8 +3812,8 @@ class Skeech {
               kind: 'player_forfeit_match',
               userId: this.currentUser.id,
               userName: this.currentUser.userName
-            });            
-            await this.repo.forfeitGame(this.matchControls.matchId);
+            });
+            await this.repo.forfeitGame(this.matchControls.matchId, this.currentUser.id);
           }
           // Return to lobby
           await this.returnToLobby();

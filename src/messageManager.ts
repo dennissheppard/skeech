@@ -153,10 +153,10 @@ class MessageManager {
 
         const availableMessages = this.messages.filter(m => {
             if (m.progression) {
-                if (m.progression.minGames && stats.gamesPlayed < m.progression.minGames) {
+                if (m.progression.minGames && ((stats.gamesPlayed ?? 0) ?? 0) < m.progression.minGames) {
                     return false;
                 }
-                if (m.progression.maxGames && stats.gamesPlayed > m.progression.maxGames) {
+                if (m.progression.maxGames && ((stats.gamesPlayed ?? 0) ?? 0) > m.progression.maxGames) {
                     return false;
                 }
                 if (m.progression.minRolls && stats.rollsTotal < m.progression.minRolls) {
@@ -265,10 +265,10 @@ class MessageManager {
 
         const availableMessages = this.messages.filter(m => {
             if (m.progression) {
-                if (m.progression.minGames && stats.gamesPlayed < m.progression.minGames) {
+                if (m.progression.minGames && ((stats.gamesPlayed ?? 0) ?? 0) < m.progression.minGames) {
                     return false;
                 }
-                if (m.progression.maxGames && stats.gamesPlayed > m.progression.maxGames) {
+                if (m.progression.maxGames && ((stats.gamesPlayed ?? 0) ?? 0) > m.progression.maxGames) {
                     return false;
                 }
                 if (m.progression.minRolls && stats.rollsTotal < m.progression.minRolls) {
@@ -524,8 +524,8 @@ class MessageManager {
 
             // Apply progression filters
             if (m.progression) {
-                if (m.progression.minGames && stats.gamesPlayed < m.progression.minGames) return false;
-                if (m.progression.maxGames && stats.gamesPlayed > m.progression.maxGames) return false;
+                if (m.progression.minGames && ((stats.gamesPlayed ?? 0) ?? 0) < m.progression.minGames) return false;
+                if (m.progression.maxGames && ((stats.gamesPlayed ?? 0) ?? 0) > m.progression.maxGames) return false;
                 if (m.progression.minRolls && stats.rollsTotal < m.progression.minRolls) return false;
                 if (m.progression.maxRolls && stats.rollsTotal > m.progression.maxRolls) return false;
                 if (m.progression.minSkeeches && stats.numOfSkeeches < m.progression.minSkeeches) return false;
@@ -699,8 +699,8 @@ class MessageManager {
     private meetsProgressionRequirements(message: Message, stats: IUser): boolean {
         if (!message.progression) return true;
 
-        if (message.progression.minGames && stats.gamesPlayed < message.progression.minGames) return false;
-        if (message.progression.maxGames && stats.gamesPlayed > message.progression.maxGames) return false;
+        if (message.progression.minGames && (stats.gamesPlayed ?? 0) < message.progression.minGames) return false;
+        if (message.progression.maxGames && (stats.gamesPlayed ?? 0) > message.progression.maxGames) return false;
         if (message.progression.minRolls && stats.rollsTotal < message.progression.minRolls) return false;
         if (message.progression.maxRolls && stats.rollsTotal > message.progression.maxRolls) return false;
         if (message.progression.minSkeeches && stats.numOfSkeeches < message.progression.minSkeeches) return false;

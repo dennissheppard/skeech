@@ -37,6 +37,7 @@ export type RendererHandlers = {
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   calculateUserPPR?: (userId: string) => Promise<number>;
+  calculateWinLoss?: (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
   getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
   onUsernameChanged?: (newUsername: string) => void;
@@ -140,6 +141,7 @@ export class Renderer {
       uploadProfileImage: this.handlers.uploadProfileImage,
       forgetUserLocal: this.handlers.forgetUserLocal,
       calculateUserPPR: this.handlers.calculateUserPPR,
+      calculateWinLoss: this.handlers.calculateWinLoss,
       getUserTournamentParticipations: this.handlers.getUserTournamentParticipations,
       getTournamentPlayersWithStats: this.handlers.getTournamentPlayersWithStats,
       updateCurrentUser: async (userData: Partial<IUser>) => {
@@ -2106,7 +2108,7 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public showOpponentQuit(opponentName: string) {
     this.opponentHasQuit = true;
     this.showModal({
-      title: "ðŸŽ‰ Victory!",
+      title: "🏆 Victory!",
       body: RendererTemplates.forfeitNotification(opponentName),
       button: "ðŸ¥‡",
       onClose: () => {

@@ -7,13 +7,13 @@ export function uuid() { return Math.random().toString(36).slice(2) + Date.now()
 export interface IUser {
   id: string;
   userName: string;
-  wins: number;
-  losses: number;
+  wins?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
+  losses?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
   numOfSkeeches: number;
   pointsTotal: number;
   rollsTotal: number;
   roundsTotal: number;
-  gamesPlayed: number;
+  gamesPlayed?: number; // DEPRECATED: Now calculated on-the-fly via calculateWinLoss()
   avgPPR: number; // derived from game roll histories (actual roll values, not point totals)
   createdAt: number;
   updatedAt: number;
@@ -33,6 +33,7 @@ export interface IGame {
   skeeches: number; // any SKEECH occurred
   timeStamp: number;
   status?: 'active' | 'completed' | 'forfeited';
+  winnerId?: string; // User ID of winner (set for all completed/forfeited games)
   game_state_json?: any;
   p1_roll_history?: number[]; // Player 1's individual roll values [1, 3, 5, 0, ...]
   p2_roll_history?: number[]; // Player 2's individual roll values
@@ -41,8 +42,9 @@ export function newUser(userName: string): IUser {
   const now = Date.now();
   return {
     id: uuid(), userName,
-    wins: 0, losses: 0, numOfSkeeches: 0,
-    pointsTotal: 0, rollsTotal: 0, roundsTotal: 0, gamesPlayed: 0,
+    // wins, losses, gamesPlayed are now calculated on-the-fly, not stored
+    numOfSkeeches: 0,
+    pointsTotal: 0, rollsTotal: 0, roundsTotal: 0,
     avgPPR: 0,
     createdAt: now, updatedAt: now,
     current_game_rolls: []

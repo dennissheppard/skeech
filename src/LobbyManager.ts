@@ -126,7 +126,7 @@ export class LobbyManager {
         //console.log('showing lobby');
       };
     })
-    .on('broadcast', { event: 'lobby' }, ({ payload }) => {
+    .on('broadcast', { event: 'lobby' }, async ({ payload }) => {
       const msg = payload as any;
       if (msg.kind === 'player_ready' && msg.to.userId === this.currentUser.id) {
         if (!this.playerReadyState[msg.matchId]) {
@@ -163,16 +163,30 @@ export class LobbyManager {
         const opponent = msg.from; // we are the receiver in search flow
         this.matches[msg.matchId] = msg; // store regardless
         const isStarting = msg.startingPlayer === this.currentUser.id;
+
+        // Calculate fresh W-L for both players
+        let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+        let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+        try {
+          if (this.repo.calculateWinLoss) {
+            currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
+            opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+          }
+        } catch (e) {
+          console.error('Failed to calculate W-L for match intro', e);
+        }
+
         const currentPlayer: PresenceMeta = {
           userId: this.currentUser.id,
           userName: this.currentUser.userName,
-          mode: 'waiting', wins: this.currentUser.wins, losses: this.currentUser.losses, avgPPR: this.currentUser.avgPPR,
+          mode: 'waiting', wins: currentWL.wins, losses: currentWL.losses, avgPPR: this.currentUser.avgPPR,
           profile_image_url: this.currentUser.profile_image_url
         };
-        this.handlers.onMatchFound?.(opponent as any, msg.matchId);
+        const opponentWithWL = { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
+        this.handlers.onMatchFound?.(opponentWithWL as any, msg.matchId);
         // Mark that we've shown the match intro to this player
         this.shownMatchIntros.add(msg.matchId);
-        this.handlers.showMatchIntroduction?.(currentPlayer, opponent as any, isStarting, msg.matchId, () => {
+        this.handlers.showMatchIntroduction?.(currentPlayer, opponentWithWL as any, isStarting, msg.matchId, () => {
           if (!this.playerReadyState[msg.matchId]) this.playerReadyState[msg.matchId] = {};
           this.playerReadyState[msg.matchId][this.currentUser.id] = true;
           this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <PlayerReady>{ kind: 'player_ready', matchId: msg.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent as any } });
@@ -523,8 +537,8 @@ export class LobbyManager {
       userId: this.currentUser.id,
       userName: this.currentUser.userName,
       mode: mode,
-      wins: this.currentUser.wins,
-      losses: this.currentUser.losses,
+      wins: this.currentUser.wins ?? 0,
+      losses: this.currentUser.losses ?? 0,
       avgPPR: this.currentUser.avgPPR,
       profile_image_url: this.currentUser.profile_image_url
     });
@@ -544,8 +558,8 @@ export class LobbyManager {
     await this.lobby.track({
       ...currentState,
       userName: this.currentUser.userName,
-      wins: this.currentUser.wins,
-      losses: this.currentUser.losses,
+      wins: this.currentUser.wins ?? 0,
+      losses: this.currentUser.losses ?? 0,
       avgPPR: this.currentUser.avgPPR,
       profile_image_url: this.currentUser.profile_image_url
     });
@@ -612,6 +626,8 @@ export class LobbyManager {
         // Calculate fresh PPR from game history (excludes tournaments and solo games)
         // DO NOT use the database avg_ppr field - it's stale and includes tournaments!
         let freshPPR = freshUser.avgPPR; // fallback
+        let freshWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+
         if (this.repo.calculateUserPPR) {
           try {
             freshPPR = await this.repo.calculateUserPPR(user.userId);
@@ -620,14 +636,30 @@ export class LobbyManager {
           }
         }
 
-        updatedList.push({
+        // Calculate fresh W-L (excludes tournaments and AI games)
+        if (this.repo.calculateWinLoss) {
+          try {
+            console.log(`[LobbyManager] Calculating W-L for ${user.userName} (${user.userId})`);
+            freshWL = await this.repo.calculateWinLoss(user.userId, { excludeTournaments: true, excludeAI: true });
+            console.log(`[LobbyManager] Got W-L for ${user.userName}:`, freshWL);
+          } catch (e) {
+            console.error('Failed to calculate W-L for', user.userName, e);
+          }
+        } else {
+          console.warn('[LobbyManager] calculateWinLoss not available on repo!');
+        }
+
+        const userObject = {
           ...user,
           userName: freshUser.userName,
-          wins: freshUser.wins,
-          losses: freshUser.losses,
+          wins: freshWL.wins,
+          losses: freshWL.losses,
           avgPPR: freshPPR,
           profile_image_url: freshUser.profile_image_url
-        });
+        };
+        console.log(`[LobbyManager] Pushing user to list:`, userObject);
+        console.log(`[LobbyManager] Specifically - wins=${userObject.wins}, losses=${userObject.losses}`);
+        updatedList.push(userObject);
       } else {
         // If fetch fails, keep the cached presence data
         updatedList.push(user);
@@ -682,7 +714,7 @@ export class LobbyManager {
     await this.updateMode('waiting');
   }
 
-  private checkForMatch(peers: PresenceMeta[]) {
+  private async checkForMatch(peers: PresenceMeta[]) {
     if (!this.searchingForMatch) return;
 
     // Find other users who are searching (excluding ourselves)
@@ -710,6 +742,21 @@ export class LobbyManager {
       // Randomly determine starting player
       const startingPlayer = Math.random() < 0.5 ? this.currentUser.id : opponent.userId;
 
+      // Calculate fresh W-L for both players
+      let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+      let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+      try {
+        if (this.repo.calculateWinLoss) {
+          console.log('[LobbyManager.checkForMatch] Calculating W-L for match intro');
+          currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
+          opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+          console.log('[LobbyManager.checkForMatch] Current player W-L:', currentWL);
+          console.log('[LobbyManager.checkForMatch] Opponent W-L:', opponentWL);
+        }
+      } catch (e) {
+        console.error('[LobbyManager.checkForMatch] Failed to calculate W-L for match intro', e);
+      }
+
       // Send match found message to opponent
       const matchFoundMsg: MatchFoundMessage = {
         kind: 'match_found',
@@ -717,8 +764,8 @@ export class LobbyManager {
         from: {
           userId: this.currentUser.id,
           userName: this.currentUser.userName,
-          wins: this.currentUser.wins,
-          losses: this.currentUser.losses,
+          wins: currentWL.wins,
+          losses: currentWL.losses,
           avgPPR: this.currentUser.avgPPR
         },
         to: {
@@ -741,18 +788,21 @@ export class LobbyManager {
         userId: this.currentUser.id,
         userName: this.currentUser.userName,
         mode: 'waiting',
-        wins: this.currentUser.wins,
-        losses: this.currentUser.losses,
+        wins: currentWL.wins,
+        losses: currentWL.losses,
         avgPPR: this.currentUser.avgPPR
       };
 
       const isStarting = startingPlayer === this.currentUser.id;
 
-      this.handlers.onMatchFound?.(opponent, matchId);
+      // Create opponent object with calculated W-L
+      const opponentWithWL = { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
+
+      this.handlers.onMatchFound?.(opponentWithWL as any, matchId);
       this.matches[matchId] = matchFoundMsg;
 
       // Show introduction dialog
-      this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, matchId, () => {
+      this.handlers.showMatchIntroduction?.(currentPlayer, opponentWithWL as any, isStarting, matchId, () => {
         // User clicked "Start Game"
         if (!this.playerReadyState[matchId]) {
             this.playerReadyState[matchId] = {};
@@ -802,14 +852,31 @@ export class LobbyManager {
     const matchId = opts?.matchId || v4();
     const startingPlayer = opts?.startingPlayerId || (Math.random() < 0.5 ? this.currentUser.id : opponent.userId);
 
+    // Calculate fresh W-L for both players (skip for tournaments/AI)
+    let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+    let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+    if (!opts?.isTournament && opponent.userId !== 'ai_robo_roller') {
+      try {
+        if (this.repo.calculateWinLoss) {
+          console.log('[LobbyManager.startDirectMatch] Calculating W-L for match intro');
+          currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
+          opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+          console.log('[LobbyManager.startDirectMatch] Current player W-L:', currentWL);
+          console.log('[LobbyManager.startDirectMatch] Opponent W-L:', opponentWL);
+        }
+      } catch (e) {
+        console.error('[LobbyManager.startDirectMatch] Failed to calculate W-L for match intro', e);
+      }
+    }
+
     const matchFoundMsg: MatchFoundMessage = {
       kind: 'match_found',
       matchId,
       from: {
         userId: this.currentUser.id,
         userName: this.currentUser.userName,
-        wins: this.currentUser.wins,
-        losses: this.currentUser.losses,
+        wins: opts?.isTournament ? (this.currentUser.wins ?? 0) : currentWL.wins,
+        losses: opts?.isTournament ? (this.currentUser.losses ?? 0) : currentWL.losses,
         avgPPR: this.currentUser.avgPPR
       },
       to: {
@@ -827,12 +894,17 @@ export class LobbyManager {
       userId: this.currentUser.id,
       userName: this.currentUser.userName,
       mode: 'waiting',
-      wins: this.currentUser.wins,
-      losses: this.currentUser.losses,
+      wins: opts?.isTournament ? (this.currentUser.wins ?? 0) : currentWL.wins,
+      losses: opts?.isTournament ? (this.currentUser.losses ?? 0) : currentWL.losses,
       avgPPR: this.currentUser.avgPPR
     };
 
     const isStarting = startingPlayer === this.currentUser.id;
+
+    // Create opponent object with calculated W-L (or use existing for tournaments)
+    const opponentWithWL = opts?.isTournament
+      ? opponent
+      : { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
 
     // Send a broadcast so the opponent receives the same startingPlayer + matchId
     // Only the lexicographically smaller userId will broadcast to avoid duplicates
@@ -844,7 +916,7 @@ export class LobbyManager {
     // Show intro only on user click path (initiator)
     // Mark that we've shown the match intro to this player
     this.shownMatchIntros.add(matchId);
-    this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, matchId, () => {
+    this.handlers.showMatchIntroduction?.(currentPlayer, opponentWithWL as any, isStarting, matchId, () => {
       if (!this.playerReadyState[matchId]) {
         this.playerReadyState[matchId] = {};
       }
@@ -893,16 +965,30 @@ export class LobbyManager {
     if (existing) {
       // Opponent already broadcasted match_found; just show intro using their startingPlayer
       const isStarting = existing.startingPlayer === this.currentUser.id;
+
+      // Calculate fresh W-L for both players (even for tournaments, for display purposes)
+      let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+      let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
+      try {
+        if (this.repo.calculateWinLoss) {
+          currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
+          opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+        }
+      } catch (e) {
+        console.error('Failed to calculate W-L for tournament match intro', e);
+      }
+
       const currentPlayer: PresenceMeta = {
         userId: this.currentUser.id,
         userName: this.currentUser.userName,
-        mode: 'waiting', wins: this.currentUser.wins, losses: this.currentUser.losses, avgPPR: this.currentUser.avgPPR,
+        mode: 'waiting', wins: currentWL.wins, losses: currentWL.losses, avgPPR: this.currentUser.avgPPR,
         profile_image_url: this.currentUser.profile_image_url
       };
-      this.handlers.onMatchFound?.(opponent, existing.matchId);
+      const opponentWithWL = { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
+      this.handlers.onMatchFound?.(opponentWithWL, existing.matchId);
       // Mark that we've shown the match intro to this player
       this.shownMatchIntros.add(existing.matchId);
-      this.handlers.showMatchIntroduction?.(currentPlayer, opponent, isStarting, existing.matchId, () => {
+      this.handlers.showMatchIntroduction?.(currentPlayer, opponentWithWL, isStarting, existing.matchId, () => {
         if (!this.playerReadyState[existing.matchId]) this.playerReadyState[existing.matchId] = {};
         this.playerReadyState[existing.matchId][this.currentUser.id] = true;
         this.lobby.send({ type: 'broadcast', event: 'lobby', payload: <PlayerReady>{ kind: 'player_ready', matchId: existing.matchId, from: { userId: this.currentUser.id, userName: this.currentUser.userName }, to: opponent } });

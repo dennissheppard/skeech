@@ -38,6 +38,88 @@ This is a **React TypeScript tabletop ball game** with real-time multiplayer cap
 - **MultiPlayerModel.tsx**: Type definitions for real-time multiplayer messages
 - **LobbyManager.ts**: Manages multiplayer lobbies, invites, and match coordination using Supabase Realtime
 
+### Network Error Handling
+
+The app uses a **fetch interceptor pattern** to gracefully handle network/connection errors globally, similar to Angular's HTTP interceptors or Axios interceptors.
+
+**Architecture** (`SupabaseInterceptor.ts`):
+- Wraps `window.fetch` at the global level
+- Intercepts all Supabase network requests
+- Detects connection failures before they become runtime errors
+- Shows user-friendly modal on network issues
+
+**Key Features:**
+- **Automatic detection**: Identifies network errors (offline, timeout, failed fetch, etc.)
+- **Modal deduplication**: Prevents modal spam - only shows one modal at a time
+- **Scoped to Supabase**: Only intercepts requests to `REACT_APP_SUPA_URL`, doesn't interfere with other APIs
+- **Zero boilerplate**: New database calls automatically get error handling without wrapping
+- **Error re-throwing**: Errors are re-thrown after modal display so app can handle them if needed
+
+**How It Works:**
+```typescript
+// Global fetch wrapper installed at app init
+window.fetch = async function(...args) {
+  try {
+    const response = await originalFetch.apply(this, args);
+
+    // Check if Supabase request failed
+    if (isSupabaseRequest && !response.ok) {
+      // Handle error details
+    }
+
+    return response;
+  } catch (error) {
+    // Catch network failures (offline, timeout, etc.)
+    if (isSupabaseRequest && isNetworkError(error)) {
+      showConnectionError(); // Show modal
+    }
+    throw error; // Re-throw for app handling
+  }
+}
+```
+
+**Initialization** (two-phase):
+```typescript
+// Phase 1: Install interceptor BEFORE Supabase client creation (in data.ts)
+// CRITICAL: Must happen before createClient() so client uses wrapped fetch
+installFetchInterceptorEarly();
+export const sb = createClient(url, anon);
+
+// Phase 2: Set renderer for modal display (in index.tsx init())
+async init() {
+  // Set renderer so interceptor can show modals
+  initSupabaseInterceptor(this.renderer);
+  // ... rest of init
+}
+```
+
+**Critical Timing Requirement:**
+- The fetch wrapper MUST be installed BEFORE `createClient()` is called
+- When Supabase client is created, it captures a reference to `window.fetch`
+- If we wrap fetch after the client is created, the client still uses the unwrapped version
+- Solution: `data.ts` calls `installFetchInterceptorEarly()` before creating client
+- Renderer is set later via `initSupabaseInterceptor()` when available
+
+**Error Detection Patterns:**
+- `TypeError` with "fetch" in message
+- "failed to fetch", "network", "offline"
+- Timeouts, connection refused, DNS errors
+- Supabase-specific error codes
+
+**Benefits:**
+- ✅ Single point of failure handling (no per-call wrapping)
+- ✅ Maintainable - new code automatically protected
+- ✅ User-friendly - shows "Connection Issue" modal instead of runtime error
+- ✅ Non-intrusive - errors still propagate for app-specific handling
+- ✅ Works for all Supabase operations: queries, mutations, realtime, storage
+
+**Important Notes:**
+- Modal shows once per connection issue, not per failed call
+- User can dismiss modal - it will re-show on next error after dismissal
+- Does NOT cache/retry failed requests - shows modal and lets app handle it
+- Errors are re-thrown for calling code to handle if needed
+- **Browser error suppression**: Uses global `unhandledrejection` handler to suppress browser's ugly error overlay for network errors we've already shown a modal for (tracked via WeakSet)
+
 ### Widget System
 
 The game uses a modular widget system for displaying dynamic UI panels on left/right sides.
