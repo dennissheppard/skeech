@@ -275,6 +275,7 @@ class Skeech {
       this.ball.vel = { x: vx, y: vy };
       this.ball.spin = spin;
       this.ball.rolling = true;
+      this.renderer.updateNextBallButtonState();
       const totalSpeed = Math.hypot(vx, vy);
       this.renderer.updateSpeedWidgets(totalSpeed);
     });
@@ -1003,6 +1004,23 @@ class Skeech {
       } catch (e) {
         console.error('Failed to calculate regular multiplayer PPR on game load', e);
       }
+    }
+
+    // Calculate fresh W-L stats for both players (excludes tournaments/AI, matches matchStart behavior)
+    try {
+      console.log('[loadGame] Calculating fresh W-L for player cards');
+      const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+      const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+      this.player1.wins = p1WL.wins;
+      this.player1.losses = p1WL.losses;
+      this.player1.gamesPlayed = p1WL.gamesPlayed;
+      this.player2.wins = p2WL.wins;
+      this.player2.losses = p2WL.losses;
+      this.player2.gamesPlayed = p2WL.gamesPlayed;
+      console.log('[loadGame] Player 1 W-L:', p1WL);
+      console.log('[loadGame] Player 2 W-L:', p2WL);
+    } catch (e) {
+      console.error('[loadGame] Failed to calculate W-L for player cards', e);
     }
     if (gameState) {
         this.scores = gameState.scores;
@@ -2590,10 +2608,9 @@ class Skeech {
       console.log('[finishGameSave] player1:', this.player1?.userName, 'rolls:', p1Rolls);
       console.log('[finishGameSave] player2:', this.player2?.userName, 'rolls:', p2Rolls);
 
-      // CRITICAL: Only save the current user's roll history!
-      // Each client only has accurate data for their own rolls.
-      // The opponent's local roll history may be incomplete (missed messages, reconnects, etc.)
-      // Both clients call finishGameSave, so each saves their own authoritative data.
+      // ARCHITECTURE: Only the active player (who rolled the winning ball) calls finishGameSave
+      // The active player saves the complete game state including both players' roll histories
+      // The passive player waits for the save to complete, then fetches updated W-L stats
       const isCurrentUserPlayer1 = this.currentUser.id === this.player1?.id;
       const myRolls = isCurrentUserPlayer1 ? p1Rolls : p2Rolls;
 
@@ -2996,6 +3013,26 @@ class Skeech {
         if (this.lobbyManager) {
           this.lobbyManager.refreshPresence();
         }
+
+        // Refresh W-L stats for player cards after game completion
+        try {
+          console.log('[finishGameSave] Refreshing W-L stats for player cards');
+          const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+          const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+          this.player1.wins = p1WL.wins;
+          this.player1.losses = p1WL.losses;
+          this.player1.gamesPlayed = p1WL.gamesPlayed;
+          this.player2.wins = p2WL.wins;
+          this.player2.losses = p2WL.losses;
+          this.player2.gamesPlayed = p2WL.gamesPlayed;
+          console.log('[finishGameSave] Updated Player 1 W-L:', p1WL);
+          console.log('[finishGameSave] Updated Player 2 W-L:', p2WL);
+
+          // Update the player card display with fresh stats
+          this.renderer.updatePlayerCards(this.player1, this.player2);
+        } catch (e) {
+          console.error('[finishGameSave] Failed to refresh W-L stats for player cards', e);
+        }
       }
     }
     // Note: Achievements are automatically saved as part of tournament stats (see line 2810)
@@ -3055,6 +3092,7 @@ class Skeech {
     this.ball.vel = velW;
     this.ball.spin = spin;
     this.ball.rolling = true;
+    this.renderer.updateNextBallButtonState();
     this.rollDeadline = 0;
     // Reset per-roll physics counters for awards
     try { this.physics.popCountThisRoll = 0; } catch {}
@@ -3211,8 +3249,9 @@ class Skeech {
     this.ball.vel = velW;
     this.ball.spin = rollInput.spin;
     this.ball.rolling = true;
+    this.renderer.updateNextBallButtonState();
     this.rollDeadline = 0;
-    
+
     // Update speed widget for AI rolls
     const totalSpeed = Math.hypot(velW.x, velW.y);
     console.log(`AI Initial speed: ${totalSpeed}`);
@@ -4942,6 +4981,12 @@ class Skeech {
         phase: this.phase
       });
 
+      // Passive player: Wait for active player's save, then refresh W-L stats
+      // Active player: Their save will trigger the W-L refresh in finishGameSave()
+      if (!this.isMyTurn && this.isMultiplayer && this.matchControls?.matchId) {
+        this.waitForGameSaveAndRefreshStats(this.matchControls.matchId);
+      }
+
       // In sudden death, use suddenDeathScores to determine winner
       // In normal/retribution phases, use regular scores
       const finalScores = from === 'sudden_death' ? this.suddenDeathScores : this.scores;
@@ -4983,6 +5028,55 @@ class Skeech {
         }, 100);
       }
     }
+  }
+
+  private async waitForGameSaveAndRefreshStats(gameId: string): Promise<void> {
+    console.log('[waitForGameSaveAndRefreshStats] Passive player waiting for active player to save game');
+
+    const maxAttempts = 10;
+    const delayMs = 500;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+
+      try {
+        // Check if game has been marked completed
+        const game = await this.repo.getGameById(gameId);
+
+        if (game && game.status === 'completed') {
+          console.log('[waitForGameSaveAndRefreshStats] Game marked completed, refreshing W-L stats');
+
+          // Fetch fresh W-L stats for both players
+          if (this.player1 && this.player2) {
+            const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+            const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+
+            this.player1.wins = p1WL.wins;
+            this.player1.losses = p1WL.losses;
+            this.player1.gamesPlayed = p1WL.gamesPlayed;
+            this.player2.wins = p2WL.wins;
+            this.player2.losses = p2WL.losses;
+            this.player2.gamesPlayed = p2WL.gamesPlayed;
+
+            console.log('[waitForGameSaveAndRefreshStats] Updated W-L stats:', {
+              player1: { name: this.player1.userName, ...p1WL },
+              player2: { name: this.player2.userName, ...p2WL }
+            });
+
+            // Update player card display
+            this.renderer.updatePlayerCards(this.player1, this.player2);
+          }
+
+          return; // Success - exit
+        }
+
+        console.log(`[waitForGameSaveAndRefreshStats] Attempt ${attempt + 1}/${maxAttempts}: Game not completed yet`);
+      } catch (error) {
+        console.error(`[waitForGameSaveAndRefreshStats] Error checking game status:`, error);
+      }
+    }
+
+    console.warn('[waitForGameSaveAndRefreshStats] Timeout waiting for game save - active player may have disconnected');
   }
 
   private appendRollToPlayer(playerIndex: 0 | 1, rollValue: number) {
@@ -5113,6 +5207,7 @@ class Skeech {
   this.ball.vel = { x: vx, y: vy };
   this.ball.spin = spin;
   this.ball.rolling = true;
+  this.renderer.updateNextBallButtonState();
 
   // Use consistent tilt: base tilt (randomized when entering test mode) + slider offset
   this.physics.tiltX = this.testBaseTilt + tiltOffset;

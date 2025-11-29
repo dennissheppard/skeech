@@ -39,7 +39,7 @@ export type GameRow = {
   updated_at: string;
   p1_roll_history: number[] | null; // Player 1's individual roll values
   p2_roll_history: number[] | null; // Player 2's individual roll values
-  winner_id?: string | null; // User ID of winner (only set for forfeited games)
+  winner_id?: string | null; // User ID of winner (set for completed and forfeited games)
   // Tournament context (optional)
   tournament_id?: string | null;
   tournament_round?: number | null;

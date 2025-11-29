@@ -171,15 +171,25 @@ export class Renderer {
   }
 
   private canUseNextBall(): boolean {
-    return !this.isObserver && this.isMyTurn;
+    return !this.isObserver && this.isMyTurn && this.ball.rolling;
   }
 
-  private updateNextBallButtonState() {
+  updateNextBallButtonState() {
     if (!this.nextBallButton) return;
     const disabled = !this.canUseNextBall();
     this.nextBallButton.disabled = disabled;
     this.nextBallButton.setAttribute('aria-disabled', disabled ? 'true' : 'false');
-    this.nextBallButton.title = disabled ? 'Wait for your turn before skipping ahead.' : 'Skip to the next ball';
+
+    // Determine the appropriate tooltip message
+    let title = 'Skip to the next ball';
+    if (disabled) {
+      if (!this.isMyTurn) {
+        title = 'Wait for your turn before skipping ahead.';
+      } else if (!this.ball.rolling) {
+        title = 'Ball must be rolling to skip.';
+      }
+    }
+    this.nextBallButton.title = title;
   }
 
   public get isObserver(): boolean {
