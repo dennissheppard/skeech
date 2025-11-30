@@ -1551,8 +1551,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
   private modalOpen = false;
 
-  public showModal(opts: { title:string; body:string; button?:string; onClose?:()=>void }) {
-    const { title, body, onClose } = opts;
+  public showModal(opts: { title:string; body:string; button?:string; buttonIcon?: string; onClose?:()=>void }) {
+    const { title, body, onClose, buttonIcon } = opts;
     
     
     // Ensure overlay exists and is attached to DOM
@@ -1571,6 +1571,10 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     
     
     const btn = this.overlay.querySelector<HTMLButtonElement>("#modalBtn");
+    const iconEl = this.overlay.querySelector<HTMLDivElement>(".icon");
+    if (iconEl && buttonIcon) {
+      iconEl.textContent = buttonIcon;
+    }
     if (btn) {
       btn.onclick = () => {
         this.overlay.style.display = "none";

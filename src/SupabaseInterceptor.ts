@@ -9,6 +9,11 @@ let renderer: any = null;
 let isModalShowing = false;
 let isInterceptorInstalled = false;
 let handledErrors = new WeakSet(); // Track errors we've already handled
+let isNetworkPaused = false; // When true, short-circuit outbound fetches
+
+export function setNetworkPaused(paused: boolean) {
+  isNetworkPaused = paused;
+}
 
 /**
  * Install fetch interceptor early (before Supabase client creation)
@@ -89,6 +94,18 @@ function installFetchInterceptor() {
   const originalFetch = window.fetch;
 
   window.fetch = async function(...args) {
+    if (isNetworkPaused) {
+      // Drop outbound calls while paused to avoid background churn
+      return new Response(
+        JSON.stringify([]),
+        {
+          status: 200,
+          statusText: 'OK',
+          headers: { 'Content-Type': 'application/json' }
+        }
+      );
+    }
+
     try {
       const response = await originalFetch.apply(this, args);
 

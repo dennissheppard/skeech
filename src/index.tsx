@@ -23,7 +23,7 @@ import { SupabaseRepoAdapter } from './repoToggle';
 import { LobbyController } from './LobbyController';
 import { messageManager, GameState } from './messageManager';
 import { AIPlayer } from './AIPlayer';
-import { initSupabaseInterceptor } from './SupabaseInterceptor';
+import { initSupabaseInterceptor, setNetworkPaused } from './SupabaseInterceptor';
 sw.register();
 
 export {};
@@ -93,6 +93,9 @@ class Skeech {
   repo: RepoAsync = createRepo();
   currentUser!: IUser;
   lastSeenTime: number = 0;
+  private idleTimer: number | null = null;
+  private idlePaused = false;
+  private readonly idleTimeoutMs = 5 * 60 * 1000; // 5 minutes
  
   // ---------------------------
   // Game state
@@ -302,9 +305,48 @@ class Skeech {
     return new Promise<void>((resolve) => setTimeout(resolve, ms));
   }
 
+  private setupIdleDetection() {
+    const reset = () => this.resetIdleTimer();
+    ['pointerdown', 'touchstart', 'keydown', 'mousemove'].forEach(evt => {
+      window.addEventListener(evt, reset, { passive: true });
+    });
+    this.resetIdleTimer();
+  }
+
+  private resetIdleTimer() {
+    if (this.idlePaused) return;
+    if (this.idleTimer !== null) {
+      window.clearTimeout(this.idleTimer);
+    }
+    this.idleTimer = window.setTimeout(() => this.handleIdleTimeout(), this.idleTimeoutMs);
+  }
+
+  private handleIdleTimeout() {
+    if (this.idlePaused) return;
+    this.idlePaused = true;
+    console.warn('[idle] Pausing network after inactivity');
+    setNetworkPaused(true);
+    try {
+      const channels = (sb as any)?.getChannels?.() || [];
+      channels.forEach((ch: any) => (sb as any)?.removeChannel?.(ch));
+      (sb as any)?.realtime?.disconnect?.();
+    } catch (err) {
+      console.warn('[idle] Failed to detach realtime channels', err);
+    }
+    try {
+      this.renderer.showModal({
+        title: 'Paused for inactivity',
+        body: 'We stopped network calls after 5 minutes idle. Tap to reload and resume.',
+        buttonIcon: '☑',
+        onClose: () => window.location.reload()
+      });
+    } catch {}
+  }
+
   async init() {
     // Initialize Supabase network interceptor with renderer for modal display
     initSupabaseInterceptor(this.renderer);
+    this.setupIdleDetection();
 
     this.renderer.setHandlers({
       showUserProfile: async (userId: string, userName: string) => {

@@ -6,6 +6,7 @@ import { showTournamentAwardsShow } from './AwardsShow';
 import { BYE_USER_ID } from './RoundRobinScheduler';
 import type { RoundRobinMatch } from './RoundRobinScheduler';
 import { showBoxscoreModal } from '../boxscore';
+import { TIMING } from '../constants/timing';
 
 export class TournamentLobbyController {
   private view: TournamentLobbyView;
@@ -1537,9 +1538,9 @@ export class TournamentLobbyController {
   }
 
   private startPolling() {
-    // Poll immediately, then every 10 seconds for live updates
+    // Poll immediately, then at configured interval for live updates
     this.pollForUpdates();
-    this.pollInterval = setInterval(() => this.pollForUpdates(), 5000);
+    this.pollInterval = setInterval(() => this.pollForUpdates(), TIMING.TOURNAMENT_POLL_INTERVAL);
   }
 
   private async pollForUpdates() {

@@ -13,6 +13,11 @@ export const TIMING = {
   // Note: Supabase presence heartbeat (~15s) automatically triggers lobby refreshes
   // No explicit polling needed - see LobbyManager presence sync handler
 
+  // Tournament lobby polling interval
+  // TEMP: Set to 5 minutes to debug excessive API calls
+  // TODO: Reduce back to ~10-15 seconds after optimizing game data fetching
+  TOURNAMENT_POLL_INTERVAL: 5 * 60 * 1000, // 5 minutes (temporary)
+
   // Add other timing constants here as needed
 } as const;
 
