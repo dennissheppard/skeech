@@ -11,6 +11,7 @@ export interface ProfileHandlers {
   getUserData?: (userId: string) => Promise<IUser | null>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
   forgetUserLocal?: () => void;
+  listGamesByUser?: (userId: string) => Promise<any[]>;
   calculateUserPPR?: (userId: string) => Promise<number>;
   calculateWinLoss?: (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
@@ -455,26 +456,12 @@ export class ProfileManager {
           // Update our cached currentUser with fresh data
           this.currentUser = { ...this.currentUser, ...freshUserData };
 
-          // Calculate fresh PPR from game history
-          if (this.handlers.calculateUserPPR) {
-            const ppr = await this.handlers.calculateUserPPR(this.currentUser.id);
-            this.currentUser.avgPPR = ppr;
-          }
-
-          // Calculate W-L record on-the-fly (excludes tournaments and AI games)
-          if (this.handlers.calculateWinLoss) {
-            console.log('[ProfileManager] Calculating W-L for current user:', this.currentUser.id);
-            const wl = await this.handlers.calculateWinLoss(this.currentUser.id, {
-              excludeTournaments: true,
-              excludeAI: true
-            });
-            console.log('[ProfileManager] Setting W-L on currentUser:', wl);
-            this.currentUser.wins = wl.wins;
-            this.currentUser.losses = wl.losses;
-            this.currentUser.gamesPlayed = wl.gamesPlayed;
-          } else {
-            console.warn('[ProfileManager] calculateWinLoss handler not available!');
-          }
+          // OPTIMIZED: Calculate both PPR and W-L from a single stats fetch
+          const stats = await this.calculateUserStats(this.currentUser.id);
+          this.currentUser.avgPPR = stats.ppr;
+          this.currentUser.wins = stats.wins;
+          this.currentUser.losses = stats.losses;
+          this.currentUser.gamesPlayed = stats.gamesPlayed;
 
           statsContainer.innerHTML = RendererTemplates.stats.display(this.currentUser);
         } else {
@@ -509,27 +496,13 @@ export class ProfileManager {
       }
 
       if (userData) {
-        if (this.handlers.calculateUserPPR) {
-          const ppr = await this.handlers.calculateUserPPR(userId);
-          userData.avgPPR = ppr;
-        }
+        // OPTIMIZED: Calculate both PPR and W-L from a single stats fetch
+        const stats = await this.calculateUserStats(userId);
+        userData.avgPPR = stats.ppr;
+        userData.wins = stats.wins;
+        userData.losses = stats.losses;
+        userData.gamesPlayed = stats.gamesPlayed;
 
-        // Calculate W-L record on-the-fly (excludes tournaments and AI games)
-        if (this.handlers.calculateWinLoss) {
-          console.log('[ProfileManager.updateUserProfileStats] Calculating W-L for user:', userId);
-          const wl = await this.handlers.calculateWinLoss(userId, {
-            excludeTournaments: true,
-            excludeAI: true
-          });
-          console.log('[ProfileManager.updateUserProfileStats] Setting W-L on userData:', wl);
-          userData.wins = wl.wins;
-          userData.losses = wl.losses;
-          userData.gamesPlayed = wl.gamesPlayed;
-        } else {
-          console.warn('[ProfileManager.updateUserProfileStats] calculateWinLoss handler not available!');
-        }
-
-        console.log('[ProfileManager.updateUserProfileStats] Final userData for display:', { wins: userData.wins, losses: userData.losses, gamesPlayed: userData.gamesPlayed });
         statsContainer.innerHTML = RendererTemplates.stats.display(userData);
       } else {
         statsContainer.innerHTML = `<h3 style="color: #ffa500; margin-bottom: 10px;">Statistics</h3><div style="text-align: center; opacity: 0.7;">Unable to load player stats</div>`;
@@ -892,6 +865,79 @@ export class ProfileManager {
     if (normalized.includes('efficiency') || normalized.includes('ppr')) return '📊';
     if (normalized.includes('turn') || normalized.includes('score')) return '🎯';
     return '🏅'; // Default ribbon
+  }
+
+  /**
+   * OPTIMIZED: Fetch games once and calculate both PPR and W-L from the same data
+   * Reduces API calls by 50% compared to calling calculateUserPPR and calculateWinLoss separately
+   */
+  private async calculateUserStats(userId: string): Promise<{ ppr: number; wins: number; losses: number; gamesPlayed: number }> {
+    // Fallback values
+    let ppr = 0;
+    let wins = 0;
+    let losses = 0;
+    let gamesPlayed = 0;
+
+    try {
+      // If we have listGamesByUser, use it to fetch once and calculate both
+      if (this.handlers.listGamesByUser) {
+        const allGames = await this.handlers.listGamesByUser(userId);
+
+        // Calculate PPR (excludes tournaments and solo games)
+        const rolls: number[] = [];
+        for (const g of allGames as any[]) {
+          if (g.isSoloGame) continue; // exclude solo
+          if (g.tournament_id) continue; // exclude tournament
+          const h1 = (g.p1UserId === userId) ? g.p1_roll_history : null;
+          const h2 = (g.p2UserId === userId) ? g.p2_roll_history : null;
+          const hist = (h1 && Array.isArray(h1)) ? h1 : ((h2 && Array.isArray(h2)) ? h2 : []);
+          for (const v of hist) {
+            const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+            if (Number.isFinite(n)) rolls.push(n);
+          }
+        }
+        if (rolls.length > 0) {
+          const sum = rolls.reduce((a, b) => a + b, 0);
+          ppr = +(sum / rolls.length).toFixed(3);
+        }
+
+        // Calculate W-L (excludes tournaments and AI games)
+        for (const game of allGames as any[]) {
+          if (game.status !== 'completed' && game.status !== 'forfeited') continue;
+          if (game.isSoloGame) continue;
+          if (game.tournament_id) continue; // exclude tournaments
+          if (game.p1UserId === 'ai_robo_roller' || game.p2UserId === 'ai_robo_roller') continue; // exclude AI
+
+          gamesPlayed++;
+          if (game.winnerId === userId) {
+            wins++;
+          } else if (game.winnerId) {
+            losses++;
+          }
+        }
+
+        return { ppr, wins, losses, gamesPlayed };
+      }
+
+      // Fallback to calling separate methods if listGamesByUser not available
+      if (this.handlers.calculateUserPPR) {
+        ppr = await this.handlers.calculateUserPPR(userId);
+      }
+      if (this.handlers.calculateWinLoss) {
+        const wl = await this.handlers.calculateWinLoss(userId, {
+          excludeTournaments: true,
+          excludeAI: true
+        });
+        wins = wl.wins;
+        losses = wl.losses;
+        gamesPlayed = wl.gamesPlayed;
+      }
+      return { ppr, wins, losses, gamesPlayed };
+
+    } catch (error) {
+      console.error('Failed to calculate user stats:', error);
+      return { ppr: 0, wins: 0, losses: 0, gamesPlayed: 0 };
+    }
   }
 
   public destroy() {

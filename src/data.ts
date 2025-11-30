@@ -285,23 +285,39 @@ export class SupabaseRepo {
     return { wins, losses, gamesPlayed };
   }
 
-  async calculateUserPPR(userId: string): Promise<number> {
-    // Official PPR: multiplayer games only (active + completed), exclude solo and tournaments
-    const games = await this.listGamesByUser(userId);
-    const rolls: number[] = [];
+  async getUserRollHistories(userId: string): Promise<number[]> {
+    // Efficiently fetch only roll histories for PPR calculation
+    // Excludes solo games and tournaments
+    const { data, error } = await sb
+      .from('games')
+      .select('p1_user_id, p2_user_id, p1_roll_history, p2_roll_history')
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
+      .eq('is_solo_game', false)
+      .is('tournament_id', null)
+      .in('status', ['active', 'completed']);
 
-    (games as any[]).forEach((g: any) => {
-      if (g.is_solo_game) return; // exclude solo
-      if (g.tournament_id) return; // exclude tournament games
-      const h1 = (g.p1_user_id === userId) ? g.p1_roll_history : null;
-      const h2 = (g.p2_user_id === userId) ? g.p2_roll_history : null;
-      const hist = (h1 && Array.isArray(h1)) ? h1 : ((h2 && Array.isArray(h2)) ? h2 : []);
-      for (const v of hist) {
-        const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
-        if (Number.isFinite(n)) rolls.push(n);
+    if (error) {
+      console.error('Error fetching roll histories:', error);
+      return [];
+    }
+
+    const rolls: number[] = [];
+    (data || []).forEach((g: any) => {
+      const hist = (g.p1_user_id === userId) ? g.p1_roll_history : g.p2_roll_history;
+      if (Array.isArray(hist)) {
+        for (const v of hist) {
+          const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+          if (Number.isFinite(n)) rolls.push(n);
+        }
       }
     });
 
+    return rolls;
+  }
+
+  async calculateUserPPR(userId: string): Promise<number> {
+    // Official PPR: multiplayer games only (active + completed), exclude solo and tournaments
+    const rolls = await this.getUserRollHistories(userId);
     if (rolls.length === 0) return 0;
     const sum = rolls.reduce((a, b) => a + b, 0);
     return +(sum / rolls.length).toFixed(3);
@@ -457,27 +473,40 @@ export class SupabaseRepo {
     return data ?? null;
   }
 
-  async calculateUserPPRForTournament(tournamentId: string, userId: string): Promise<number> {
-    // Fetch all games for this tournament where the user participated
+  async getTournamentRollHistories(tournamentId: string, userId: string): Promise<number[]> {
+    // Efficiently fetch only roll histories for tournament PPR calculation
     const { data, error } = await sb
       .from('games')
-      .select('p1_user_id,p2_user_id,p1_roll_history,p2_roll_history,status,tournament_id')
+      .select('p1_user_id, p2_user_id, p1_roll_history, p2_roll_history')
       .eq('tournament_id', tournamentId)
-      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`);
-    if (error) throw error;
-    const rows = (data as any[]) || [];
-    let totalPoints = 0;
-    let totalRolls = 0;
-    for (const g of rows) {
-      const isP1 = g.p1_user_id === userId;
-      const history: any[] = (isP1 ? g.p1_roll_history : g.p2_roll_history) || [];
-      for (const v of history) {
-        const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
-        if (Number.isFinite(n)) { totalPoints += n; totalRolls += 1; }
-      }
+      .or(`p1_user_id.eq.${userId},p2_user_id.eq.${userId}`)
+      .in('status', ['active', 'completed']);
+
+    if (error) {
+      console.error('Error fetching tournament roll histories:', error);
+      return [];
     }
-    if (totalRolls === 0) return 0;
-    return +(totalPoints / totalRolls).toFixed(3);
+
+    const rolls: number[] = [];
+    (data || []).forEach((g: any) => {
+      const hist = (g.p1_user_id === userId) ? g.p1_roll_history : g.p2_roll_history;
+      if (Array.isArray(hist)) {
+        for (const v of hist) {
+          const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+          if (Number.isFinite(n)) rolls.push(n);
+        }
+      }
+    });
+
+    return rolls;
+  }
+
+  async calculateUserPPRForTournament(tournamentId: string, userId: string): Promise<number> {
+    // Use the roll histories method for consistency
+    const rolls = await this.getTournamentRollHistories(tournamentId, userId);
+    if (rolls.length === 0) return 0;
+    const sum = rolls.reduce((a, b) => a + b, 0);
+    return +(sum / rolls.length).toFixed(3);
   }
 
   async findLatestGameBetweenUsers(userAId: string, userBId: string): Promise<GameRow | null> {
@@ -627,13 +656,13 @@ export class SupabaseRepo {
     const mapToIUser = (u: any): IUser => ({
       id: u.id,
       userName: u.user_name,
-      wins: u.wins ?? 0,
-      losses: u.losses ?? 0,
+      // Note: wins, losses, gamesPlayed columns were removed in migration 0006
+      // For tournament games: these will be populated from tournamentPlayerRecords (round robin) or hidden (bracket)
+      // For non-tournament games: these will be calculated via calculateWinLoss() in index.tsx
       numOfSkeeches: u.num_of_skeeches ?? 0,
       pointsTotal: u.points_total ?? 0,
       rollsTotal: u.rolls_total ?? 0,
       roundsTotal: u.rounds_total ?? 0,
-      gamesPlayed: u.games_played ?? 0,
       avgPPR: Number(u.avg_ppr ?? 0),
       createdAt: u.created_at ? Date.parse(u.created_at) : Date.now(),
       updatedAt: u.updated_at ? Date.parse(u.updated_at) : Date.now(),

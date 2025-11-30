@@ -26,6 +26,7 @@ export interface RepoAsync {
   getUnfinishedGameById(gameId: string): Promise<GameRow | null>;
   getGameById(gameId: string): Promise<any | null>;
   forfeitGame(gameId: string, forfeiterUserId: string): Promise<void>;
+  getUserRollHistories(userId: string): Promise<number[]>;
   calculateUserPPR(userId: string): Promise<number>;
   calculateWinLoss(userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }): Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   createTournament(params: { name: string; creatorId: string; joinCode: string; maxPlayers?: number; type?: 'bracket' | 'round_robin' }): Promise<any>;
@@ -84,6 +85,10 @@ class LocalRepoAsyncAdapter implements RepoAsync {
   }
   async forfeitGame(gameId: string, forfeiterUserId: string): Promise<void> {
     console.warn("LocalRepoAsyncAdapter.forfeitGame not implemented.");
+  }
+  async getUserRollHistories(userId: string): Promise<number[]> {
+    console.warn("LocalRepoAsyncAdapter.getUserRollHistories not implemented.");
+    return [];
   }
   async calculateUserPPR(userId: string): Promise<number> {
     console.warn("LocalRepoAsyncAdapter.calculateUserPPR not implemented.");
@@ -151,9 +156,12 @@ export class SupabaseRepoAdapter implements RepoAsync {
       points: g.points,
       skeeches: g.skeeches ?? 0,
       timeStamp: g.time_stamp ? Date.parse(g.time_stamp) : Date.now(),
+      status: g.status ?? undefined,
+      winnerId: g.winner_id ?? undefined,
+      game_state_json: g.game_state_json ?? undefined,
       p1_roll_history: g.p1_roll_history ?? [],
       p2_roll_history: g.p2_roll_history ?? [],
-      winnerId: g.winner_id ?? undefined,
+      tournament_id: g.tournament_id ?? undefined,
     };
   }
   async getUserByName(name: string) {
@@ -281,6 +289,10 @@ export class SupabaseRepoAdapter implements RepoAsync {
 
   async forfeitGame(gameId: string, forfeiterUserId: string): Promise<void> {
     await this.sb.forfeitGame(gameId, forfeiterUserId);
+  }
+
+  async getUserRollHistories(userId: string): Promise<number[]> {
+    return await this.sb.getUserRollHistories(userId);
   }
 
   async calculateUserPPR(userId: string): Promise<number> {

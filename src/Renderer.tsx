@@ -36,6 +36,7 @@ export type RendererHandlers = {
   getUserData?: (userId: string) => Promise<any>;
   updateUserData?: (userId: string, userData: Partial<IUser>) => Promise<any>;
   uploadProfileImage?: (userId: string, file: File) => Promise<string | null>;
+  listGamesByUser?: (userId: string) => Promise<any[]>;
   calculateUserPPR?: (userId: string) => Promise<number>;
   calculateWinLoss?: (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
@@ -92,7 +93,6 @@ export class Renderer {
   private lobbyInviteBtn!: HTMLButtonElement;
   private lobbySoloBtn!: HTMLButtonElement;
   private lobbySelected: PresenceMeta | null = null;
-  private lobbyPollTimer: number | null = null;
   private boundResize?: (e: UIEvent) => void;
   private boundClickCloseMenu?: (e: MouseEvent) => void;
   public profileManager!: ProfileManager;
@@ -140,6 +140,7 @@ export class Renderer {
       getUserData: this.handlers.getUserData,
       uploadProfileImage: this.handlers.uploadProfileImage,
       forgetUserLocal: this.handlers.forgetUserLocal,
+      listGamesByUser: this.handlers.listGamesByUser,
       calculateUserPPR: this.handlers.calculateUserPPR,
       calculateWinLoss: this.handlers.calculateWinLoss,
       getUserTournamentParticipations: this.handlers.getUserTournamentParticipations,
@@ -1373,8 +1374,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public dispose() {
     // Stop RAF loop
     this.stopLoop();
-    // Clear timers
-    if (this.lobbyPollTimer) { clearInterval(this.lobbyPollTimer); this.lobbyPollTimer = null; }
     // Remove listeners
     if (this.boundResize) { window.removeEventListener('resize', this.boundResize); this.boundResize = undefined; }
     if (this.boundClickCloseMenu) { document.removeEventListener('click', this.boundClickCloseMenu); this.boundClickCloseMenu = undefined; }
@@ -1757,15 +1756,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       root.style.display = 'none';
     }
     this.renderLobbyList(users);
-
-    // Start polling for lobby updates every 15 seconds
-    this.startLobbyPolling();
+    // Updates will come from presence sync (~every 15s via Supabase heartbeat)
   }
 
   /** Hide lobby and show the board grid */
   public hideLobby() {
-    // Stop polling when leaving lobby
-    this.stopLobbyPolling();
 
     // Defensive guard: Ensure lobby and board are mutually exclusive
     this.lobbyRoot.style.display = 'none';
@@ -1871,26 +1866,6 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
   public updateLobby(users: PresenceMeta[]) {
     if (this.lobbyRoot.style.display !== 'block') return; // ignore if hidden
     this.renderLobbyList(users);
-  }
-
-  private startLobbyPolling() {
-    // Clear any existing timer
-    this.stopLobbyPolling();
-
-    // Poll every 15 seconds
-    this.lobbyPollTimer = window.setInterval(() => {
-      // Trigger a refresh by calling the handler
-      if (this.handlers.refreshLobby) {
-        this.handlers.refreshLobby();
-      }
-    }, 15000);
-  }
-
-  private stopLobbyPolling() {
-    if (this.lobbyPollTimer !== null) {
-      clearInterval(this.lobbyPollTimer);
-      this.lobbyPollTimer = null;
-    }
   }
 
   /** Build list UI from presence users */
@@ -2149,11 +2124,11 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     this.modalOpen = false;
   }
 
-  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) {
+  public showMatchIntroduction(currentPlayer: any, opponent: any, isStarting: boolean, onStartMatch: () => void, onCancel: () => void, titleText?: string, hideWL?: boolean) {
     // Start pinball light show for multiplayer matches
     this.startPinballLightShow();
 
-    this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting, titleText, isTournament);
+    this.overlay.innerHTML = RendererTemplates.matchIntroduction(currentPlayer, opponent, isStarting, titleText, hideWL);
     this.overlay.style.display = 'flex';
     this.modalOpen = true;
 

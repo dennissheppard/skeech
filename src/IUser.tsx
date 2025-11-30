@@ -37,6 +37,7 @@ export interface IGame {
   game_state_json?: any;
   p1_roll_history?: number[]; // Player 1's individual roll values [1, 3, 5, 0, ...]
   p2_roll_history?: number[]; // Player 2's individual roll values
+  tournament_id?: string; // Tournament ID if this is a tournament game (null for regular games)
 }
 export function newUser(userName: string): IUser {
   const now = Date.now();

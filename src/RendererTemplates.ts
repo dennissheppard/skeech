@@ -284,16 +284,18 @@ export const RendererTemplates = {
     </div>
   `,
   // Match introduction dialog template
-  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, isTournament?: boolean, isAIChallenge?: boolean) => {
+  matchIntroduction: (currentPlayer: any, opponent: any, isStarting: boolean, titleText?: string, hideWL?: boolean, isAIChallenge?: boolean) => {
     const isAIMode = isAIChallenge || opponent.id === 'ai_robo_roller';
-    const currentPlayerStats = isTournament || isAIMode
+    // Hide W-L only for bracket tournaments or AI mode (round robin should show W-L)
+    const shouldHideWL = hideWL || isAIMode;
+    const currentPlayerStats = shouldHideWL
       ? `<div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`
-      : `<div>W-L: ${currentPlayer.wins}-${currentPlayer.losses}</div>
+      : `<div>W-L: ${currentPlayer.wins ?? 0}-${currentPlayer.losses ?? 0}</div>
          <div>PPR: ${currentPlayer.avgPPR?.toFixed(2) || '0.00'}</div>`;
 
-    const opponentStats = isTournament || isAIMode
+    const opponentStats = shouldHideWL
       ? `<div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`
-      : `<div>W-L: ${opponent.wins}-${opponent.losses}</div>
+      : `<div>W-L: ${opponent.wins ?? 0}-${opponent.losses ?? 0}</div>
          <div>PPR: ${opponent.avgPPR?.toFixed(2) || '0.00'}</div>`;
 
     return `

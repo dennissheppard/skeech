@@ -9,6 +9,7 @@ import { LobbyInvite, LobbyInviteCancel, LobbyInviteResponse,
   TurnAck, MatchFoundMessage, PlayerReady, PathChunk, MatchCancelled,
   ObserverJoin, ObserverLeave, ObserverList, BoardMessage } from './MultiPlayerModel';
 import { baseTiltX } from './PhysicsEngine';
+import { TIMING } from './constants/timing';
 
 
 export type PresenceMeta = {
@@ -44,7 +45,7 @@ export type LobbyHandlers = {
   showMatchSearching?: (cancelSearch: () => void) => void;
   showAIPrompt?: () => void;
   onMatchFound?: (opponent: PresenceMeta, matchId: string) => void;
-  showMatchIntroduction?: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) => void;
+  showMatchIntroduction?: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, hideWL?: boolean) => void;
   showMatchCancelled?: (fromName: string, onClose?: () => void) => void;
   onObserverJoin?: (observer: { userId: string; userName: string }) => void;
   onObserverLeave?: (observer: { userId: string; userName: string }) => void;
@@ -69,6 +70,7 @@ export class LobbyManager {
   private playerReadyState: { [matchId: string]: { [userId: string]: boolean } } = {};
   private matches: { [matchId: string]: MatchFoundMessage } = {};
   private shownMatchIntros: Set<string> = new Set(); // Track which match intros have been shown to this player
+  private refreshDebounceTimer: NodeJS.Timeout | null = null; // Debounce rapid presence sync refreshes
 
   constructor(repo: RepoAsync) {
     this.repo = repo;    
@@ -120,10 +122,16 @@ export class LobbyManager {
       }
 
       if (me?.mode === "waiting") {
-        // Fetch fresh stats from DB for all online users
-        const freshPeers = await this.refreshAndGetUserList();
-        this.handlers.showLobby?.(freshPeers);
-        //console.log('showing lobby');
+        // Debounce rapid presence syncs to prevent excessive API calls
+        if (this.refreshDebounceTimer) {
+          clearTimeout(this.refreshDebounceTimer);
+        }
+        this.refreshDebounceTimer = setTimeout(async () => {
+          // Fetch fresh stats from DB for all online users
+          const freshPeers = await this.refreshAndGetUserList();
+          this.handlers.showLobby?.(freshPeers);
+          this.refreshDebounceTimer = null;
+        }, TIMING.LOBBY_REFRESH_DEBOUNCE);
       };
     })
     .on('broadcast', { event: 'lobby' }, async ({ payload }) => {
@@ -623,28 +631,54 @@ export class LobbyManager {
     for (const user of currentList) {
       const freshUser = await this.repo.getUserById(user.userId);
       if (freshUser) {
-        // Calculate fresh PPR from game history (excludes tournaments and solo games)
-        // DO NOT use the database avg_ppr field - it's stale and includes tournaments!
-        let freshPPR = freshUser.avgPPR; // fallback
+        // OPTIMIZED: Fetch games once and calculate both PPR and W-L from the same data
+        let freshPPR = 0; // Initialize to 0, will be calculated from game roll histories
         let freshWL = { wins: 0, losses: 0, gamesPlayed: 0 };
 
-        if (this.repo.calculateUserPPR) {
-          try {
-            freshPPR = await this.repo.calculateUserPPR(user.userId);
-          } catch (e) {
-            console.error('Failed to calculate PPR for', user.userName, e);
-          }
-        }
+        try {
+          // Fetch all games for this user ONCE
+          const allGames = await this.repo.listGamesByUser(user.userId);
 
-        // Calculate fresh W-L (excludes tournaments and AI games)
-        if (this.repo.calculateWinLoss) {
-          try {            
-            freshWL = await this.repo.calculateWinLoss(user.userId, { excludeTournaments: true, excludeAI: true });            
-          } catch (e) {
-            console.error('Failed to calculate W-L for', user.userName, e);
+          // Calculate PPR (excludes tournaments and solo games)
+          const rolls: number[] = [];
+          for (const g of allGames as any[]) {
+            if (g.isSoloGame) continue; // exclude solo
+            if (g.tournament_id) continue; // exclude tournament
+            const h1 = (g.p1UserId === user.userId) ? g.p1_roll_history : null;
+            const h2 = (g.p2UserId === user.userId) ? g.p2_roll_history : null;
+            const hist = (h1 && Array.isArray(h1)) ? h1 : ((h2 && Array.isArray(h2)) ? h2 : []);
+            for (const v of hist) {
+              const n = typeof v === 'number' ? v : (typeof v === 'string' ? Number(v) : NaN);
+              if (Number.isFinite(n)) rolls.push(n);
+            }
           }
-        } else {
-          console.warn('[LobbyManager] calculateWinLoss not available on repo!');
+          if (rolls.length > 0) {
+            const sum = rolls.reduce((a, b) => a + b, 0);
+            freshPPR = +(sum / rolls.length).toFixed(3);
+          }
+          // If rolls.length === 0, freshPPR remains 0 (no games played)
+
+          // Calculate W-L (excludes tournaments and AI games)
+          let wins = 0;
+          let losses = 0;
+          let gamesPlayed = 0;
+          for (const game of allGames as any[]) {
+            if (game.status !== 'completed' && game.status !== 'forfeited') continue;
+            if (game.isSoloGame) continue;
+            if (game.tournament_id) continue; // exclude tournaments
+            if (game.p1UserId === 'ai_robo_roller' || game.p2UserId === 'ai_robo_roller') continue; // exclude AI
+
+            gamesPlayed++;
+            if (game.winnerId === user.userId) {
+              wins++;
+            } else if (game.winnerId) {
+              losses++;
+            }
+          }
+          freshWL = { wins, losses, gamesPlayed };
+
+        } catch (e) {
+          console.error('Failed to calculate stats for', user.userName, e);
         }
 
         const userObject = {
@@ -654,7 +688,7 @@ export class LobbyManager {
           losses: freshWL.losses,
           avgPPR: freshPPR,
           profile_image_url: freshUser.profile_image_url
-        };        
+        };
         updatedList.push(userObject);
       } else {
         // If fetch fails, keep the cached presence data
@@ -841,14 +875,37 @@ export class LobbyManager {
   }
 
   // Start a direct match with a known opponent (used for tournaments)
-  async startDirectMatch(opponent: PresenceMeta, opts?: { matchId?: string; startingPlayerId?: string; titleText?: string; isTournament?: boolean }) {
+  async startDirectMatch(opponent: PresenceMeta, opts?: { matchId?: string; startingPlayerId?: string; titleText?: string; isTournament?: boolean; tournamentId?: string }) {
     const matchId = opts?.matchId || v4();
     const startingPlayer = opts?.startingPlayerId || (Math.random() < 0.5 ? this.currentUser.id : opponent.userId);
 
-    // Calculate fresh W-L for both players (skip for tournaments/AI)
+    // Determine tournament type and load appropriate W-L records
+    let hideWL = false; // Default: show W-L
     let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
     let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
-    if (!opts?.isTournament && opponent.userId !== 'ai_robo_roller') {
+
+    if (opts?.tournamentId && (this.repo as any).sb?.getTournamentById) {
+      try {
+        const tournament = await (this.repo as any).sb.getTournamentById(opts.tournamentId);
+        const tournamentType = tournament?.tournament_type as 'bracket' | 'round_robin' | undefined;
+
+        if (tournamentType === 'round_robin' && tournament.round_robin_data?.standings) {
+          // For round robin: load tournament-specific W-L from standings
+          const standings = tournament.round_robin_data.standings;
+          const currentStanding = standings.find((s: any) => s.userId === this.currentUser.id);
+          const opponentStanding = standings.find((s: any) => s.userId === opponent.userId);
+          currentWL = { wins: currentStanding?.wins ?? 0, losses: currentStanding?.losses ?? 0, gamesPlayed: 0 };
+          opponentWL = { wins: opponentStanding?.wins ?? 0, losses: opponentStanding?.losses ?? 0, gamesPlayed: 0 };
+          hideWL = false; // Show tournament-specific W-L
+        } else if (tournamentType === 'bracket') {
+          // For bracket: hide W-L (PPR only)
+          hideWL = true;
+        }
+      } catch (e) {
+        console.error('[LobbyManager.startDirectMatch] Failed to load tournament data for match intro', e);
+      }
+    } else if (!opts?.isTournament && opponent.userId !== 'ai_robo_roller') {
+      // For non-tournament games: calculate overall W-L
       try {
         if (this.repo.calculateWinLoss) {
           currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
@@ -865,8 +922,8 @@ export class LobbyManager {
       from: {
         userId: this.currentUser.id,
         userName: this.currentUser.userName,
-        wins: opts?.isTournament ? (this.currentUser.wins ?? 0) : currentWL.wins,
-        losses: opts?.isTournament ? (this.currentUser.losses ?? 0) : currentWL.losses,
+        wins: currentWL.wins,
+        losses: currentWL.losses,
         avgPPR: this.currentUser.avgPPR
       },
       to: {
@@ -884,17 +941,15 @@ export class LobbyManager {
       userId: this.currentUser.id,
       userName: this.currentUser.userName,
       mode: 'waiting',
-      wins: opts?.isTournament ? (this.currentUser.wins ?? 0) : currentWL.wins,
-      losses: opts?.isTournament ? (this.currentUser.losses ?? 0) : currentWL.losses,
+      wins: currentWL.wins,
+      losses: currentWL.losses,
       avgPPR: this.currentUser.avgPPR
     };
 
     const isStarting = startingPlayer === this.currentUser.id;
 
-    // Create opponent object with calculated W-L (or use existing for tournaments)
-    const opponentWithWL = opts?.isTournament
-      ? opponent
-      : { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
+    // Create opponent object with calculated W-L
+    const opponentWithWL = { ...opponent, wins: opponentWL.wins, losses: opponentWL.losses };
 
     // Send a broadcast so the opponent receives the same startingPlayer + matchId
     // Only the lexicographically smaller userId will broadcast to avoid duplicates
@@ -946,26 +1001,51 @@ export class LobbyManager {
       delete this.matches[matchId];
       this.shownMatchIntros.delete(matchId);
       // For tournaments: just close modal (no return to search)
-    }, opts?.titleText, opts?.isTournament);
+    }, opts?.titleText, hideWL);
   }
 
   // Tournament flow helper: require user to click the bracket match before showing intro.
-  async registerTournamentClick(opponent: PresenceMeta, opts: { matchId: string; titleText?: string; startingPlayerId?: string; isTournament?: boolean }) {
+  async registerTournamentClick(opponent: PresenceMeta, opts: { matchId: string; titleText?: string; startingPlayerId?: string; isTournament?: boolean; tournamentId?: string }) {
     const existing = this.matches[opts.matchId];
     if (existing) {
       // Opponent already broadcasted match_found; just show intro using their startingPlayer
       const isStarting = existing.startingPlayer === this.currentUser.id;
 
-      // Calculate fresh W-L for both players (even for tournaments, for display purposes)
+      // Determine tournament type and load appropriate W-L records
+      let hideWL = false; // Default: show W-L
       let currentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
       let opponentWL = { wins: 0, losses: 0, gamesPlayed: 0 };
-      try {
-        if (this.repo.calculateWinLoss) {
-          currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
-          opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+
+      if (opts?.tournamentId && (this.repo as any).sb?.getTournamentById) {
+        try {
+          const tournament = await (this.repo as any).sb.getTournamentById(opts.tournamentId);
+          const tournamentType = tournament?.tournament_type as 'bracket' | 'round_robin' | undefined;
+
+          if (tournamentType === 'round_robin' && tournament.round_robin_data?.standings) {
+            // For round robin: load tournament-specific W-L from standings
+            const standings = tournament.round_robin_data.standings;
+            const currentStanding = standings.find((s: any) => s.userId === this.currentUser.id);
+            const opponentStanding = standings.find((s: any) => s.userId === opponent.userId);
+            currentWL = { wins: currentStanding?.wins ?? 0, losses: currentStanding?.losses ?? 0, gamesPlayed: 0 };
+            opponentWL = { wins: opponentStanding?.wins ?? 0, losses: opponentStanding?.losses ?? 0, gamesPlayed: 0 };
+            hideWL = false; // Show tournament-specific W-L
+          } else if (tournamentType === 'bracket') {
+            // For bracket: hide W-L (PPR only)
+            hideWL = true;
+          }
+        } catch (e) {
+          console.error('Failed to load tournament data for match intro', e);
         }
-      } catch (e) {
-        console.error('Failed to calculate W-L for tournament match intro', e);
+      } else if (!opts?.isTournament) {
+        // For non-tournament games: calculate overall W-L
+        try {
+          if (this.repo.calculateWinLoss) {
+            currentWL = await this.repo.calculateWinLoss(this.currentUser.id, { excludeTournaments: true, excludeAI: true });
+            opponentWL = await this.repo.calculateWinLoss(opponent.userId, { excludeTournaments: true, excludeAI: true });
+          }
+        } catch (e) {
+          console.error('Failed to calculate W-L for match intro', e);
+        }
       }
 
       const currentPlayer: PresenceMeta = {
@@ -998,11 +1078,11 @@ export class LobbyManager {
         delete this.matches[existing.matchId];
         this.shownMatchIntros.delete(existing.matchId);
         // For tournaments: just close modal (no return to search)
-      }, opts?.titleText, opts?.isTournament);
+      }, opts?.titleText, hideWL);
       return;
     }
     // Not broadcast yet — become initiator
-    await this.startDirectMatch(opponent, { matchId: opts.matchId, titleText: opts.titleText, startingPlayerId: opts.startingPlayerId, isTournament: opts.isTournament });
+    await this.startDirectMatch(opponent, { matchId: opts.matchId, titleText: opts.titleText, startingPlayerId: opts.startingPlayerId, isTournament: opts.isTournament, tournamentId: opts.tournamentId });
   }
 
 }

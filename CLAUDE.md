@@ -439,3 +439,46 @@ if (left <= 0) {
 - Timing is safe because the passive player takes ~1 second to play back the path anyway
 - Phase transitions (retribution/sudden death) can be computed immediately after ball 4 scoring logic
 
+### PPR Calculation Simplification
+
+**Current Implementation (v1):**
+PPR for multiplayer non-tournament games is calculated by:
+1. Fetching roll histories from all completed games at game start
+2. Concatenating arrays into `player1CompleteRollHistory`, `player2CompleteRollHistory`
+3. Maintaining these arrays in memory throughout the game
+4. Appending each new roll and recalculating average
+
+See `ppr_calc.md` for details on current optimization (reduced from 5+ DB calls per roll to 1).
+
+**Proposed Simplification (v2):**
+Use existing `users.points_total` and `users.rolls_total` columns instead:
+
+```typescript
+// At game start: fetch 2 numbers per player
+const { points_total, rolls_total } = await getUserStats(playerId);
+player.totalPoints = points_total;
+player.totalRolls = rolls_total;
+player.avgPPR = points_total / rolls_total;
+
+// After each roll: simple increments
+player.totalPoints += rollValue;
+player.totalRolls += 1;
+player.avgPPR = player.totalPoints / player.totalRolls;
+```
+
+**Benefits:**
+- ✅ Much simpler code (division vs array operations)
+- ✅ Tiny memory footprint (2 integers vs thousands of roll values)
+- ✅ No game history fetch at game start
+- ✅ No array concatenation or maintenance
+- ✅ Trivial local updates
+
+**Important Considerations:**
+- Must verify `points_total`/`rolls_total` currently track only multiplayer non-tournament games
+- Must ensure these columns are NEVER updated during tournament games (tournaments track stats separately)
+- Roll histories still saved to `games` table for other features (boxscore, replay)
+- May want periodic validation job to ensure totals match roll history sums
+
+**Why Defer to v2:**
+Current solution works and is already optimized. This further simplification can wait until after initial release.
+

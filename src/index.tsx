@@ -28,9 +28,6 @@ sw.register();
 
 export {};
 
-// Config toggles
-const ROLL_TIMER_ENABLED = false; // Set to true to enable 10s roll timer, false to disable for testing
-
 type Phase = 'normal' | 'over' | 'retribution' | 'sudden_death';
 
 // Score history for score-by-round widget
@@ -134,6 +131,14 @@ class Skeech {
   // Prevent presence-driven lobby flashes during tournament navigation
   private suppressLobbyAutoShow: boolean = false;
 
+  // Complete roll histories for accurate PPR calculation (all past games + current game)
+  private player1CompleteRollHistory: number[] = [];
+  private player2CompleteRollHistory: number[] = [];
+
+  // Tournament-specific roll histories (all games in current tournament)
+  private player1TournamentRollHistory: number[] = [];
+  private player2TournamentRollHistory: number[] = [];
+
   // Tutorial manager tracks tutorial flags and renders overlays
   tutorialManager = new TutorialManager();
 
@@ -231,12 +236,6 @@ class Skeech {
     lastOrbitFrames: 0,
     maxOrbitFrames: 0,
   };
-
-
-  // Roll timer (10s to initiate a roll)
-  rollTimeoutMs = 10000;
-  rollDeadline = 0;
-  lastRemainSec = -1;
 
   board = new BoardModel();
   world = new WorldSpace();
@@ -338,6 +337,9 @@ class Skeech {
         return await this.repo.updateUser(userId, userData);
       },
       uploadProfileImage: async (userId: string, file: File) => this.handleUploadProfileImage(userId, file),
+      listGamesByUser: async (userId: string) => {
+        return await this.repo.listGamesByUser(userId);
+      },
       calculateUserPPR: async (userId: string) => {
         return await this.repo.calculateUserPPR(userId);
       },
@@ -464,7 +466,7 @@ class Skeech {
                 this.currentUser.avgPPR = myPPR;
               }
 
-              await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId });
+              await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId, tournamentId });
             } catch (e) {
               console.error('Failed to show start match modal', e);
             }
@@ -552,8 +554,8 @@ class Skeech {
       onMatchFound: (opponent: PresenceMeta, matchId: string) => {
         this.renderer.hideSearchingDialog();        
       },
-      showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, isTournament?: boolean) => {
-        this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch, onCancel, titleText, isTournament);
+      showMatchIntroduction: (currentPlayer: PresenceMeta, opponent: PresenceMeta, isStarting: boolean, matchId: string, onStartMatch: () => void, onCancel: () => void, titleText?: string, hideWL?: boolean) => {
+        this.renderer.showMatchIntroduction(currentPlayer, opponent, isStarting, onStartMatch, onCancel, titleText, hideWL);
       },
       showMatchCancelled: (fromName: string, onClose?: () => void) => {
         this.renderer.showMatchCancelled(fromName, onClose);
@@ -805,37 +807,85 @@ class Skeech {
     }
 
     // Recalculate PPR based on game type
-    if (tctx && (this.repo as any).sb?.calculateUserPPRForTournament) {
-      // For tournament games, recalculate PPR to be tournament-specific
+    if (tctx && (this.repo as any).sb?.getTournamentRollHistories) {
+      // For tournament games, fetch complete tournament roll histories for accurate PPR tracking
+      // This includes all games in the tournament (completed + in-progress)
       try {
-        const p1PPR = await (this.repo as any).sb.calculateUserPPRForTournament(tctx.tournamentId, this.player1.id);
-        const p2PPR = await (this.repo as any).sb.calculateUserPPRForTournament(tctx.tournamentId, this.player2.id);
+        const [p1History, p2History] = await Promise.all([
+          (this.repo as any).sb.getTournamentRollHistories(tctx.tournamentId, this.player1.id),
+          (this.repo as any).sb.getTournamentRollHistories(tctx.tournamentId, this.player2.id)
+        ]);
+
+        this.player1TournamentRollHistory = p1History;
+        this.player2TournamentRollHistory = p2History;
+
+        // Calculate initial PPR from tournament histories
+        const p1PPR = p1History.length > 0
+          ? +(p1History.reduce((a: number, b: number) => a + b, 0) / p1History.length).toFixed(3)
+          : 0;
+        const p2PPR = p2History.length > 0
+          ? +(p2History.reduce((a: number, b: number) => a + b, 0) / p2History.length).toFixed(3)
+          : 0;
+
         this.player1.avgPPR = p1PPR;
         this.player2.avgPPR = p2PPR;
+
         // Update currentUser if they're one of the players
         if (this.currentUser.id === this.player1.id) {
           this.currentUser.avgPPR = p1PPR;
         } else if (this.currentUser.id === this.player2.id) {
           this.currentUser.avgPPR = p2PPR;
         }
+
+        console.log('[matchStart] Loaded tournament roll histories:', {
+          tournamentId: tctx.tournamentId,
+          p1Rolls: p1History.length,
+          p2Rolls: p2History.length,
+          p1PPR,
+          p2PPR
+        });
       } catch (e) {
-        console.error('Failed to calculate tournament PPR', e);
+        console.error('Failed to fetch tournament roll histories at game start', e);
       }
     } else {
-      // For regular multiplayer games, recalculate PPR (excludes tournaments and solo)
+      // For regular multiplayer games, fetch complete roll histories for accurate PPR tracking
+      // This avoids fetching all games after every roll
       try {
-        const p1PPR = await this.repo.calculateUserPPR(this.player1.id);
-        const p2PPR = await this.repo.calculateUserPPR(this.player2.id);
+        // Fetch roll histories efficiently (just roll arrays, not full game data)
+        const [p1History, p2History] = await Promise.all([
+          (this.repo as any).sb?.getUserRollHistories?.(this.player1.id) ?? [],
+          (this.repo as any).sb?.getUserRollHistories?.(this.player2.id) ?? []
+        ]);
+
+        this.player1CompleteRollHistory = p1History;
+        this.player2CompleteRollHistory = p2History;
+
+        // Calculate initial PPR from histories
+        const p1PPR = p1History.length > 0
+          ? +(p1History.reduce((a: number, b: number) => a + b, 0) / p1History.length).toFixed(3)
+          : 0;
+        const p2PPR = p2History.length > 0
+          ? +(p2History.reduce((a: number, b: number) => a + b, 0) / p2History.length).toFixed(3)
+          : 0;
+
         this.player1.avgPPR = p1PPR;
         this.player2.avgPPR = p2PPR;
+
         // Update currentUser if they're one of the players
         if (this.currentUser.id === this.player1.id) {
           this.currentUser.avgPPR = p1PPR;
         } else if (this.currentUser.id === this.player2.id) {
           this.currentUser.avgPPR = p2PPR;
         }
+
+        console.log('[matchStart] Loaded roll histories:', {
+          p1Rolls: p1History.length,
+          p2Rolls: p2History.length,
+          p1PPR,
+          p2PPR
+        });
       } catch (e) {
-        console.error('Failed to calculate regular multiplayer PPR', e);
+        console.error('Failed to fetch roll histories at game start', e);
       }
     }
     // Clear pending context after reading
@@ -884,12 +934,14 @@ class Skeech {
     // If match was started as a tournament game or tournament lobby is open, update renderer menu mode
     const tournamentLobbyOpen = !!(this as any).tournamentLobby;
     this.renderer.setTournamentMode(!!this.currentTournamentContext || tournamentLobbyOpen);
-    this.renderer.updatePlayerCards(this.player1, this.player2);
 
     // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    // IMPORTANT: Must be set BEFORE updatePlayerCards() so W-L displays correctly
     if (this.currentTournamentType === 'round_robin') {
       this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
     }
+
+    this.renderer.updatePlayerCards(this.player1, this.player2);
 
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     const initialPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
@@ -970,6 +1022,29 @@ class Skeech {
         matchIndex: gameToLoad.tournament_match,
       };
 
+      // Load tournament data to get type and standings (for round robin W-L records)
+      try {
+        const tournament = await (this.repo as any).sb?.getTournamentById(gameToLoad.tournament_id);
+        if (tournament) {
+          this.currentTournamentType = tournament.tournament_type as 'bracket' | 'round_robin' || 'bracket';
+          console.log('[loadGame] Tournament type:', this.currentTournamentType);
+
+          // For round-robin tournaments, load player W-L records from standings
+          if (this.currentTournamentType === 'round_robin' && tournament.round_robin_data?.standings) {
+            const standings = tournament.round_robin_data.standings;
+            standings.forEach((entry: any) => {
+              this.tournamentPlayerRecords[entry.userId] = {
+                wins: entry.wins ?? 0,
+                losses: entry.losses ?? 0
+              };
+            });
+            console.log('[loadGame] Loaded round-robin W-L records:', this.tournamentPlayerRecords);
+          }
+        }
+      } catch (e) {
+        console.error('[loadGame] Failed to load tournament data:', e);
+      }
+
       // For tournament games, recalculate PPR to be tournament-specific
       if ((this.repo as any).sb?.calculateUserPPRForTournament) {
         try {
@@ -1006,21 +1081,24 @@ class Skeech {
       }
     }
 
-    // Calculate fresh W-L stats for both players (excludes tournaments/AI, matches matchStart behavior)
-    try {
-      console.log('[loadGame] Calculating fresh W-L for player cards');
-      const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
-      const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
-      this.player1.wins = p1WL.wins;
-      this.player1.losses = p1WL.losses;
-      this.player1.gamesPlayed = p1WL.gamesPlayed;
-      this.player2.wins = p2WL.wins;
-      this.player2.losses = p2WL.losses;
-      this.player2.gamesPlayed = p2WL.gamesPlayed;
-      console.log('[loadGame] Player 1 W-L:', p1WL);
-      console.log('[loadGame] Player 2 W-L:', p2WL);
-    } catch (e) {
-      console.error('[loadGame] Failed to calculate W-L for player cards', e);
+    // Calculate fresh W-L stats for both players ONLY for non-tournament games
+    // Tournament games use tournamentPlayerRecords (round robin) or hide W-L (bracket)
+    if (!this.currentTournamentContext) {
+      try {
+        console.log('[loadGame] Calculating fresh W-L for player cards (non-tournament game)');
+        const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+        const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+        this.player1.wins = p1WL.wins;
+        this.player1.losses = p1WL.losses;
+        this.player1.gamesPlayed = p1WL.gamesPlayed;
+        this.player2.wins = p2WL.wins;
+        this.player2.losses = p2WL.losses;
+        this.player2.gamesPlayed = p2WL.gamesPlayed;
+        console.log('[loadGame] Player 1 W-L:', p1WL);
+        console.log('[loadGame] Player 2 W-L:', p2WL);
+      } catch (e) {
+        console.error('[loadGame] Failed to calculate W-L for player cards', e);
+      }
     }
     if (gameState) {
         this.scores = gameState.scores;
@@ -1058,6 +1136,12 @@ class Skeech {
     // If we arrived from a tournament lobby, ensure tournament mode is on
     const tournamentLobbyOpen2 = !!(this as any).tournamentLobby;
     this.renderer.setTournamentMode(!!this.currentTournamentContext || tournamentLobbyOpen2);
+
+    // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    // IMPORTANT: Must be set BEFORE updatePlayerCards() so W-L displays correctly
+    if (this.currentTournamentType === 'round_robin') {
+      this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+    }
 
     // Determine isHost based on player order in saved game
     // In this game's conventions: player1 = guest (currentPlayer 0), player2 = host (currentPlayer 1)
@@ -1321,27 +1405,7 @@ class Skeech {
       // We just need to not override them with other animations
       // NOTE: The radius interpolation happens in updatePathPlayback()
       // This is just to ensure bounce animation state is properly handled
-    }
-
-    // Idle timer for starting a roll - ONLY for active player
-    if (ROLL_TIMER_ENABLED && !b.rolling && this.phase === 'normal' && !this.isAiming && (!this.isMultiplayer || this.isMyTurn)) {
-      if (this.rollDeadline > 0) {
-        const now = performance.now();
-        const remain = Math.max(0, this.rollDeadline - now);
-        const sec = Math.ceil(remain / 1000);
-        if (sec !== this.lastRemainSec) {
-          this.lastRemainSec = sec;
-          if (sec > 0) { 
-            this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
-          }
-        }
-        if (remain <= 0) {           
-          this.renderer.showTimeoutLostRoll();
-          this.nextBall();
-          return;
-        }
-      }
-    }     
+    }         
   }
 
   startSinkHandledByPhysics(pts:number) {
@@ -1514,36 +1578,75 @@ class Skeech {
   private async updatePersistentPPRAfterRoll(player: IUser) {
     try {
       if (!this.isMultiplayer) return; // Only persist in multiplayer
-      // Update active game roll_history in multiplayer so server can compute unified PPR
-      if (this.isMultiplayer && this.matchControls?.matchId) {
-        const isPlayer1 = this.player1 && player.id === this.player1.id;
-        const rollHistory = isPlayer1 ? (this.player1?.current_game_rolls || []) : (this.player2?.current_game_rolls || []);
+      // NOTE: Roll history is now saved in saveGameStateToDb() to combine with game_state_json
+      // This reduces DB calls from 2 per roll to 1 per roll
 
-        // Only send the key for the player who just rolled to avoid wiping the other player's history
-        // Also include the latest game_state_json so DB never has null state while history exists
-        const payload: Partial<IGame> = {
-          ...(isPlayer1
-            ? { p1_roll_history: this.player1?.current_game_rolls || [] }
-            : { p2_roll_history: this.player2?.current_game_rolls || [] }),
-          // NOTE: game_state_json is saved in nextBall() after ballsLeft-- and turn transitions
-        } as any;
-        await this.repo.updateGame(this.matchControls.matchId, payload);        
-      }
-
-      // Recalculate PPR - use tournament-specific calculation if in tournament
+      // Calculate PPR from complete roll history (past games + current game)
+      // This is accurate without fetching from DB on every roll
       const tournamentId = this.currentTournamentContext?.tournamentId;
-      let ppr: number;
+
       if (tournamentId) {
-        // For tournament games, calculate PPR only from tournament games
-        ppr = await (this.repo as any).sb.calculateUserPPRForTournament(tournamentId, player.id);
-        // Don't persist tournament PPR to users table - it's tournament-specific
-        player.avgPPR = ppr;
+        // For tournament games: use complete tournament roll history (all tournament games)
+        const isPlayer1 = this.player1 && player.id === this.player1.id;
+        let tournamentHistory = isPlayer1 ? this.player1TournamentRollHistory : this.player2TournamentRollHistory;
+
+        // Safety check: if history is missing (reconnection?), re-fetch it
+        if (!tournamentHistory || tournamentHistory.length === 0) {
+          console.warn('[updatePersistentPPRAfterRoll] Tournament roll history missing, re-fetching from DB');
+          tournamentHistory = await (this.repo as any).sb?.getTournamentRollHistories?.(tournamentId, player.id) ?? [];
+          if (isPlayer1) {
+            this.player1TournamentRollHistory = tournamentHistory;
+          } else {
+            this.player2TournamentRollHistory = tournamentHistory;
+          }
+        }
+
+        // Append the new roll to tournament history
+        const lastRoll = player.current_game_rolls?.[player.current_game_rolls.length - 1];
+        if (typeof lastRoll === 'number' && Number.isFinite(lastRoll)) {
+          tournamentHistory.push(lastRoll);
+        }
+
+        // Calculate PPR from complete tournament history (all tournament games + current game)
+        if (tournamentHistory.length > 0) {
+          const sum = tournamentHistory.reduce((a, b) => a + b, 0);
+          player.avgPPR = +(sum / tournamentHistory.length).toFixed(3);
+        } else {
+          player.avgPPR = 0;
+        }
       } else {
-        // For non-tournament games, calculate global PPR and persist to users table
-        ppr = await this.repo.calculateUserPPR(player.id);
-        player.avgPPR = ppr;
-        await this.repo.updateUser(player.id, { avgPPR: ppr });
+        // For non-tournament games: use complete roll history (efficient!)
+        const isPlayer1 = this.player1 && player.id === this.player1.id;
+        let completeHistory = isPlayer1 ? this.player1CompleteRollHistory : this.player2CompleteRollHistory;
+
+        // Safety check: if history is missing (reconnection?), re-fetch it
+        if (!completeHistory || completeHistory.length === 0) {
+          console.warn('[updatePersistentPPRAfterRoll] Roll history missing, re-fetching from DB');
+          completeHistory = await (this.repo as any).sb?.getUserRollHistories?.(player.id) ?? [];
+          if (isPlayer1) {
+            this.player1CompleteRollHistory = completeHistory;
+          } else {
+            this.player2CompleteRollHistory = completeHistory;
+          }
+        }
+
+        // Append the new roll to complete history
+        const lastRoll = player.current_game_rolls?.[player.current_game_rolls.length - 1];
+        if (typeof lastRoll === 'number' && Number.isFinite(lastRoll)) {
+          completeHistory.push(lastRoll);
+        }
+
+        // Calculate PPR from complete history (all past games + current game)
+        if (completeHistory.length > 0) {
+          const sum = completeHistory.reduce((a, b) => a + b, 0);
+          player.avgPPR = +(sum / completeHistory.length).toFixed(3);
+        } else {
+          player.avgPPR = 0;
+        }
+
+        // NOTE: We do NOT update the users table here - that happens at game end only
       }
+
       // Refresh UI bits that display PPR
       this.renderer.updatePlayerCards(this.player1, this.player2);
     } catch (e) {
@@ -2309,8 +2412,21 @@ class Skeech {
     // At this point, ballsLeft has been decremented and turn transitions have occurred,
     // so both players have the authoritative state
     const gameState = this.getCurrentGameState();
+
+    // OPTIMIZATION: Combine game_state_json + roll_history into single PATCH
+    // Reduces DB calls from 2 per roll to 1 per roll
+    // Only send the current player's roll history to avoid wiping the other player's history
+    const isPlayer1Turn = this.currentPlayer === 0;
+    const payload: Partial<IGame> = {
+      game_state_json: gameState,
+      // Only include the current player's roll history
+      ...(isPlayer1Turn
+        ? { p1_roll_history: this.player1?.current_game_rolls || [] }
+        : { p2_roll_history: this.player2?.current_game_rolls || [] })
+    };
+
     try {
-      await this.repo.updateGame(this.matchControls.matchId, { game_state_json: gameState });
+      await this.repo.updateGame(this.matchControls.matchId, payload);
       this.offlineWarningShown = false;
     } catch (error) {
       console.warn('[saveGameStateToDb] Failed to persist game state:', error);
@@ -2978,16 +3094,8 @@ class Skeech {
 
                 await this.repo.upsertUser(opponentUpdate);
 
-                // Calculate fresh avgPPR from game history (excludes tournaments and solo games)
-                // This must be done AFTER upsertUser so the game data is available to calculate from
-                if ((this.repo as any).sb?.calculateUserPPR) {
-                  try {
-                    opponentUpdate.avgPPR = await (this.repo as any).sb.calculateUserPPR(opponentUpdate.id);
-                    await this.repo.upsertUser(opponentUpdate); // Update again with correct PPR
-                  } catch (e) {
-                    console.error('Failed to calculate opponent PPR:', e);
-                  }
-                }
+                // NOTE: Opponent's avgPPR is already accurate from their last roll
+                // No need to recalculate from DB - saves unnecessary query
               }
             } catch (error) {
               console.error('Failed to update opponent stats:', error);
@@ -2998,16 +3106,9 @@ class Skeech {
 
         this.currentUser = await this.repo.upsertUser(u);
 
-        // Calculate fresh avgPPR from game history (excludes tournaments and solo games)
-        // This must be done AFTER upsertUser so the game data is available to calculate from
-        if ((this.repo as any).sb?.calculateUserPPR) {
-          try {
-            u.avgPPR = await (this.repo as any).sb.calculateUserPPR(u.id);
-            this.currentUser = await this.repo.upsertUser(u); // Update again with correct PPR
-          } catch (e) {
-            console.error('Failed to calculate current user PPR:', e);
-          }
-        }
+        // NOTE: avgPPR is already accurate from updatePersistentPPRAfterRoll on the last roll
+        // No need to recalculate from DB here - just persist the current value
+        // This saves a massive DB query that fetches all games
 
         // Refresh presence to broadcast updated stats to lobby
         if (this.lobbyManager) {
@@ -3016,20 +3117,42 @@ class Skeech {
 
         // Refresh W-L stats for player cards after game completion
         try {
-          console.log('[finishGameSave] Refreshing W-L stats for player cards');
-          const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
-          const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
-          this.player1.wins = p1WL.wins;
-          this.player1.losses = p1WL.losses;
-          this.player1.gamesPlayed = p1WL.gamesPlayed;
-          this.player2.wins = p2WL.wins;
-          this.player2.losses = p2WL.losses;
-          this.player2.gamesPlayed = p2WL.gamesPlayed;
-          console.log('[finishGameSave] Updated Player 1 W-L:', p1WL);
-          console.log('[finishGameSave] Updated Player 2 W-L:', p2WL);
+          // For round robin tournaments, reload standings to get updated W-L
+          if (this.currentTournamentType === 'round_robin' && this.currentTournamentContext) {
+            console.log('[finishGameSave] Refreshing round-robin W-L stats from tournament standings');
+            const tournament = await (this.repo as any).sb?.getTournamentById(this.currentTournamentContext.tournamentId);
+            if (tournament?.round_robin_data?.standings) {
+              const standings = tournament.round_robin_data.standings;
+              standings.forEach((entry: any) => {
+                this.tournamentPlayerRecords[entry.userId] = {
+                  wins: entry.wins ?? 0,
+                  losses: entry.losses ?? 0
+                };
+              });
+              console.log('[finishGameSave] Updated tournament W-L records:', this.tournamentPlayerRecords);
 
-          // Update the player card display with fresh stats
-          this.renderer.updatePlayerCards(this.player1, this.player2);
+              // Update renderer with fresh tournament records
+              this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+              this.renderer.updatePlayerCards(this.player1, this.player2);
+            }
+          } else if (!this.currentTournamentContext) {
+            // For non-tournament games, calculate W-L from all multiplayer games
+            console.log('[finishGameSave] Refreshing W-L stats for non-tournament game');
+            const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+            const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+            this.player1.wins = p1WL.wins;
+            this.player1.losses = p1WL.losses;
+            this.player1.gamesPlayed = p1WL.gamesPlayed;
+            this.player2.wins = p2WL.wins;
+            this.player2.losses = p2WL.losses;
+            this.player2.gamesPlayed = p2WL.gamesPlayed;
+            console.log('[finishGameSave] Updated Player 1 W-L:', p1WL);
+            console.log('[finishGameSave] Updated Player 2 W-L:', p2WL);
+
+            // Update the player card display with fresh stats
+            this.renderer.updatePlayerCards(this.player1, this.player2);
+          }
+          // Bracket tournaments don't show W-L, so no update needed
         } catch (e) {
           console.error('[finishGameSave] Failed to refresh W-L stats for player cards', e);
         }
@@ -3049,10 +3172,7 @@ class Skeech {
     
     this.ball.pos = startW;    
     this.isAiming = true;
-    this.gesture = { points: [p], start: p, tStart: t };
-    if (ROLL_TIMER_ENABLED) {
-      this.rollDeadline = 0; // pause timer while aiming
-    }    
+    this.gesture = { points: [p], start: p, tStart: t };    
   }
 
   onMoveFromRenderer(p:{x:number;y:number}, _t:number) { 
@@ -3093,7 +3213,7 @@ class Skeech {
     this.ball.spin = spin;
     this.ball.rolling = true;
     this.renderer.updateNextBallButtonState();
-    this.rollDeadline = 0;
+    
     // Reset per-roll physics counters for awards
     try { this.physics.popCountThisRoll = 0; } catch {}
 
@@ -3249,8 +3369,7 @@ class Skeech {
     this.ball.vel = velW;
     this.ball.spin = rollInput.spin;
     this.ball.rolling = true;
-    this.renderer.updateNextBallButtonState();
-    this.rollDeadline = 0;
+    this.renderer.updateNextBallButtonState();    
 
     // Update speed widget for AI rolls
     const totalSpeed = Math.hypot(velW.x, velW.y);
@@ -3516,13 +3635,14 @@ class Skeech {
     this.renderer.isObserver = true;
     this.renderer.showObserverBadge();
 
-    // Update renderer with player info and current game state
-    this.renderer.updatePlayerCards(player1, player2);
-
     // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    // IMPORTANT: Must be set BEFORE updatePlayerCards() so W-L displays correctly
     if (this.currentTournamentType === 'round_robin') {
       this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
     }
+
+    // Update renderer with player info and current game state
+    this.renderer.updatePlayerCards(player1, player2);
 
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, player1, player2, this.players, this.phase, this.bustHistory);
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
@@ -3567,6 +3687,9 @@ class Skeech {
     // Reset multiplayer state
     this.isMultiplayer = false;
     this.players = 1;
+
+    // Reset lobby status to 'waiting' (important for tournament exits)
+    this.lobbyManager.updateMode('waiting');
 
     // Return to tournament bracket
     if (this.currentTournamentContext?.tournamentId) {
@@ -3666,7 +3789,7 @@ class Skeech {
             this.currentUser.avgPPR = myPPR;
           }
 
-          await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId });
+          await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId, tournamentId });
         } catch (e) {
           console.error('Failed to show start match modal', e);
         }
@@ -3682,8 +3805,7 @@ class Skeech {
     try { this.renderer.stopLoop(); } catch {}
     try { this.renderer.dispose(); } catch {}
     try { this.physics.stop(); } catch {}
-    if (this.pathBatchTimer) { clearTimeout(this.pathBatchTimer); this.pathBatchTimer = null as any; }
-    this.rollDeadline = 0;
+    if (this.pathBatchTimer) { clearTimeout(this.pathBatchTimer); this.pathBatchTimer = null as any; }    
     this.renderer.hideRetributionOverlay();
     this.renderer.hideSuddenDeathOverlay();
 
@@ -3713,10 +3835,9 @@ class Skeech {
         await this.matchControls.close();
         this.matchControls = null;
       }
-      // Only update mode to 'waiting' if NOT returning to tournament (prevents main lobby flash)
-      if (!isTournamentContext) {
-        await this.lobbyManager.updateMode('waiting');
-      }
+      // Always reset lobby status when leaving match, even for tournaments
+      // (UI suppression is handled separately via suppressLobbyAutoShow)
+      await this.lobbyManager.updateMode('waiting');
       this.isMultiplayer = false;
       this.players = 1;
     }
@@ -3787,7 +3908,7 @@ class Skeech {
               this.currentUser.avgPPR = myPPR;
             }
 
-            await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId });
+            await this.lobbyManager.registerTournamentClick(opponentPresence, { matchId: matchId as string, titleText: title, startingPlayerId, isTournament: !!tournamentId, tournamentId });
           } catch (e) {
             console.error('Failed to show start match modal', e);
           }
@@ -5048,23 +5169,50 @@ class Skeech {
 
           // Fetch fresh W-L stats for both players
           if (this.player1 && this.player2) {
-            const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
-            const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
+            // For round robin tournaments, reload standings to get updated W-L
+            if (this.currentTournamentType === 'round_robin' && this.currentTournamentContext) {
+              console.log('[waitForGameSaveAndRefreshStats] Refreshing round-robin W-L stats from tournament standings');
+              try {
+                const tournament = await (this.repo as any).sb?.getTournamentById(this.currentTournamentContext.tournamentId);
+                if (tournament?.round_robin_data?.standings) {
+                  const standings = tournament.round_robin_data.standings;
+                  standings.forEach((entry: any) => {
+                    this.tournamentPlayerRecords[entry.userId] = {
+                      wins: entry.wins ?? 0,
+                      losses: entry.losses ?? 0
+                    };
+                  });
+                  console.log('[waitForGameSaveAndRefreshStats] Updated tournament W-L records:', this.tournamentPlayerRecords);
 
-            this.player1.wins = p1WL.wins;
-            this.player1.losses = p1WL.losses;
-            this.player1.gamesPlayed = p1WL.gamesPlayed;
-            this.player2.wins = p2WL.wins;
-            this.player2.losses = p2WL.losses;
-            this.player2.gamesPlayed = p2WL.gamesPlayed;
+                  // Update renderer with fresh tournament records
+                  this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+                  this.renderer.updatePlayerCards(this.player1, this.player2);
+                }
+              } catch (e) {
+                console.error('[waitForGameSaveAndRefreshStats] Failed to refresh tournament W-L', e);
+              }
+            } else if (!this.currentTournamentContext) {
+              // For non-tournament games, calculate W-L from all multiplayer games
+              console.log('[waitForGameSaveAndRefreshStats] Refreshing W-L stats for non-tournament game');
+              const p1WL = await this.repo.calculateWinLoss(this.player1.id, { excludeTournaments: true, excludeAI: true });
+              const p2WL = await this.repo.calculateWinLoss(this.player2.id, { excludeTournaments: true, excludeAI: true });
 
-            console.log('[waitForGameSaveAndRefreshStats] Updated W-L stats:', {
-              player1: { name: this.player1.userName, ...p1WL },
-              player2: { name: this.player2.userName, ...p2WL }
-            });
+              this.player1.wins = p1WL.wins;
+              this.player1.losses = p1WL.losses;
+              this.player1.gamesPlayed = p1WL.gamesPlayed;
+              this.player2.wins = p2WL.wins;
+              this.player2.losses = p2WL.losses;
+              this.player2.gamesPlayed = p2WL.gamesPlayed;
 
-            // Update player card display
-            this.renderer.updatePlayerCards(this.player1, this.player2);
+              console.log('[waitForGameSaveAndRefreshStats] Updated W-L stats:', {
+                player1: { name: this.player1.userName, ...p1WL },
+                player2: { name: this.player2.userName, ...p2WL }
+              });
+
+              // Update player card display
+              this.renderer.updatePlayerCards(this.player1, this.player2);
+            }
+            // Bracket tournaments don't show W-L, so no update needed
           }
 
           return; // Success - exit
@@ -5085,6 +5233,31 @@ class Skeech {
     if (!player.current_game_rolls) {
       player.current_game_rolls = [];
     }
+
+    // PROTECTION: For passive players, check if we're receiving a state sync for a roll we already have
+    // Track expected roll count based on game state (ballsPerTurn=4, so each turn should have 1-4 rolls)
+    // The issue is that state syncs can arrive multiple times with the same lastRollPts
+    if (!this.isMyTurn && !this.isObserver) {
+      // Calculate expected rolls for current turn
+      const expectedRollsThisTurn = this.ballsPerTurn - this.ballsLeft;
+      const currentPlayerRolls = player.current_game_rolls.length;
+
+      // If we already have enough rolls for this turn state, skip appending
+      // (We'll get the authoritative history when turn transitions)
+      if (currentPlayerRolls >= expectedRollsThisTurn && expectedRollsThisTurn > 0) {
+        try {
+          console.log('[appendRollToPlayer] SKIPPED - Already have expected rolls for this turn state', {
+            playerIndex,
+            rollValue,
+            currentRolls: currentPlayerRolls,
+            expectedRolls: expectedRollsThisTurn,
+            ballsLeft: this.ballsLeft
+          });
+        } catch {}
+        return;
+      }
+    }
+
     player.current_game_rolls.push(rollValue);
     try {
       console.log('[appendRollToPlayer]', {
