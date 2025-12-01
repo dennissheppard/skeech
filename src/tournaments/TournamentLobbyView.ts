@@ -65,11 +65,11 @@ export class TournamentLobbyView {
     if (this.rightToggleLabel) this.rightToggleLabel.textContent = rightText;
   }
 
-  public show(params: { tournamentName: string; isCreator: boolean; players: TournamentPlayerVM[]; code?: string; hidePlayerList?: boolean; status?: 'registration' | 'in_progress' | 'completed' }) {
+  public show(params: { tournamentName: string; isCreator: boolean; players: TournamentPlayerVM[]; code?: string; hidePlayerList?: boolean; status?: 'registration' | 'in_progress' | 'completed'; tournamentType?: 'bracket' | 'round_robin' }) {
     this.destroy();
     this.root = document.createElement('div');
     this.root.id = 'tourney-lobby';
-    this.root.innerHTML = this.template(params.tournamentName, params.isCreator, params.code);
+    this.root.innerHTML = this.template(params.tournamentName, params.isCreator, params.code, params.tournamentType);
     document.body.appendChild(this.root);
 
     this.listEl = this.root.querySelector('#tourneyLobbyList') as HTMLDivElement;
@@ -963,7 +963,7 @@ export class TournamentLobbyView {
     `;
   }
 
-  private template(tournamentName: string, isCreator: boolean, code?: string) {
+  private template(tournamentName: string, isCreator: boolean, code?: string, tournamentType?: 'bracket' | 'round_robin') {
     const actions = isCreator
       ? `
           <button id="tourneyCancelBtn" class="skeech-btn-icon"><div class="icon">❌</div><div class="text">Cancel Tournament</div></button>
@@ -974,10 +974,14 @@ export class TournamentLobbyView {
           <button id="tourneyLeaveBtn" class="skeech-btn-icon"><div class="icon">👋</div><div class="text">Leave Tournament</div></button>
           <button id="tourneyBackBtn" class="skeech-btn-icon"><div class="icon">↩️</div><div class="text">Back to Lobby</div></button>
         `;
+    const typeLabel = tournamentType === 'round_robin' ? 'Round Robin' : 'Bracket';
     return `
       <div class="tourney-lobby-wrap">
         <div class="tourney-lobby-header">
-          <div class="tourney-lobby-title">${tournamentName}</div>
+          <div style="display:flex;flex-direction:column;gap:4px;">
+            <div class="tourney-lobby-title">${tournamentName}</div>
+            <div class="tourney-lobby-subtitle" id="tourneyTypeLabel">${typeLabel}</div>
+          </div>
           <div style="display: flex; align-items: center; gap: 8px;">
             <div style="flex: 1;">
               <div id="tourneyPlayerCount" class="tourney-player-count"></div>

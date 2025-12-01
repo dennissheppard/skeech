@@ -41,6 +41,7 @@ export type RendererHandlers = {
   calculateWinLoss?: (userId: string, options?: { excludeTournaments?: boolean; excludeAI?: boolean }) => Promise<{ wins: number; losses: number; gamesPlayed: number }>;
   getUserTournamentParticipations?: (userId: string) => Promise<any[]>;
   getTournamentPlayersWithStats?: (tournamentId: string) => Promise<any[]>;
+  saveTournamentAwardWinners?: (tournamentId: string, awards: any) => Promise<void>;
   onUsernameChanged?: (newUsername: string) => void;
   onCurrentUserUpdated?: (userData: Partial<IUser>) => void;
   showUserProfile?: (userId: string, userName: string) => Promise<void>;

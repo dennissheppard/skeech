@@ -59,6 +59,7 @@ export type TournamentRow = {
   completed_at: string | null;
   tournament_type: 'bracket' | 'round_robin';
   round_robin_data: any | null;
+  award_winners?: any | null;
 };
 
 export type TournamentPlayerRow = {
@@ -1182,9 +1183,18 @@ export class SupabaseRepo {
   }
 
   async getUserTournamentParticipations(userId: string) {
-    const { data, error } = await sb
-      .from('tournament_players')
-      .select(`
+    const selectWithAwards = `
+        tournament_id,
+        stats,
+        tournaments (
+          id,
+          name,
+          status,
+          completed_at,
+          award_winners
+        )
+      `;
+    const selectWithoutAwards = `
         tournament_id,
         stats,
         tournaments (
@@ -1193,9 +1203,26 @@ export class SupabaseRepo {
           status,
           completed_at
         )
-      `)
+      `;
+
+    // First try selecting award_winners; if column doesn't exist (old schema), fall back
+    let { data, error }: { data: any; error: any } = await sb
+      .from('tournament_players')
+      .select(selectWithAwards)
       .eq('user_id', userId)
       .order('tournaments(completed_at)', { ascending: false });
+
+    if (error && error.code === '42703') {
+      // Column missing, retry without it
+      const retry: { data: any; error: any } = await sb
+        .from('tournament_players')
+        .select(selectWithoutAwards)
+        .eq('user_id', userId)
+        .order('tournaments(completed_at)', { ascending: false });
+      data = retry.data;
+      error = retry.error;
+    }
+
     if (error) throw error;
     return data || [];
   }
@@ -1207,6 +1234,14 @@ export class SupabaseRepo {
       .eq('tournament_id', tournamentId);
     if (error) throw error;
     return data || [];
+  }
+
+  async saveTournamentAwardWinners(tournamentId: string, awards: any) {
+    const { error } = await sb
+      .from('tournaments')
+      .update({ award_winners: awards })
+      .eq('id', tournamentId);
+    if (error) throw error;
   }
 
   private mergeTournamentStats(a: any, b: any) {

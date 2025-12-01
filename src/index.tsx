@@ -394,6 +394,9 @@ class Skeech {
       getTournamentPlayersWithStats: async (tournamentId: string) => {
         return await this.repo.getTournamentPlayersWithStats(tournamentId);
       },
+      saveTournamentAwardWinners: async (tournamentId: string, awards: any) => {
+        return await (this.repo as any).sb.saveTournamentAwardWinners(tournamentId, awards);
+      },
       onUsernameChanged: (newUsername: string) => this.handleUsernameChanged(newUsername),
       onCurrentUserUpdated: (userData: Partial<IUser>) => this.handleCurrentUserUpdated(userData),
       lobbyInvite: (target) => this.handleLobbyInvite(target),
@@ -1303,7 +1306,6 @@ class Skeech {
       }
     }
 
-    const b = this.ball;
     // In multiplayer, only run physics callbacks for the active player's rolls
     // The waiting player uses path playback instead of physics simulation
     // Exception: AI games need physics callbacks for both players since AI is local
@@ -1902,6 +1904,7 @@ class Skeech {
         this.renderer.endGame(winner!, loser || null, winnerScore, loserScore, this.currentUser);
       }, 2000);
     }
+    // Skip roll history since we're just updating phase state
     this.saveGameStateToDb();
   }
 
@@ -1988,6 +1991,7 @@ class Skeech {
         this.triggerTurnStartMessage();
       }, 500);
     }, 2500);
+    // Skip roll history since we're just starting sudden death phase
     this.saveGameStateToDb();
   }
 
@@ -2141,8 +2145,9 @@ class Skeech {
         // this.matchControls.sendRollResult(this.myRollResult);
       }
     } else {
-      // Player A is ahead but Player B still has balls left - keep playing!      
+      // Player A is ahead but Player B still has balls left - keep playing!
     }
+    // Skip roll history since we're just evaluating game state
     this.saveGameStateToDb();
   }
 
@@ -2277,6 +2282,7 @@ class Skeech {
           }
 
           // Persist state so reloads reflect the completed retribution
+          // Skip roll history since handleTurnTransition already saved it
           this.saveGameStateToDb();
           this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
           return;
@@ -2457,12 +2463,13 @@ class Skeech {
 
     // OPTIMIZATION: Combine game_state_json + roll_history into single PATCH
     // Reduces DB calls from 2 per roll to 1 per roll
-    // Only send the current player's roll history to avoid wiping the other player's history
-    const isPlayer1Turn = this.currentPlayer === 0;
+    // Each player ONLY saves their OWN roll history, never the opponent's
+    // This prevents overwriting each other's data during turn transitions
+    const amIPlayer1 = this.currentUser.id === this.player1?.id;
     const payload: Partial<IGame> = {
       game_state_json: gameState,
-      // Only include the current player's roll history
-      ...(isPlayer1Turn
+      // Always save MY roll history, never the opponent's
+      ...(amIPlayer1
         ? { p1_roll_history: this.player1?.current_game_rolls || [] }
         : { p2_roll_history: this.player2?.current_game_rolls || [] })
     };
@@ -2643,6 +2650,7 @@ class Skeech {
     this.renderer.setBallsLeft(Math.max(0, this.ballsLeft));
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
     // Persist latest turn owner/ballsLeft so game list reflects correct state
+    // Skip roll history since no new rolls occurred during turn transition
     this.saveGameStateToDb();
     this.resetBall();
     
@@ -4497,6 +4505,7 @@ class Skeech {
     const hostPlayerName = this.currentPlayer === 0 ? this.player1?.userName || 'Player 1' : this.player2?.userName || 'Player 2';
     const isHostPlayerCurrentUser = this.isMyTurn;
     this.renderer.setTurnIndicator(true, hostPlayerName, isHostPlayerCurrentUser);
+    // Skip roll history since passive player is just syncing state, not rolling
     this.saveGameStateToDb();
 
     // Check if opponent's turn just ended and it's now my turn

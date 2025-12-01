@@ -38,6 +38,7 @@ export interface RepoAsync {
   upsertTournamentPlayerStats(tournamentId: string, userId: string, delta: any): Promise<any>;
   getUserTournamentParticipations(userId: string): Promise<any[]>;
   getTournamentPlayersWithStats(tournamentId: string): Promise<any[]>;
+  saveTournamentAwardWinners(tournamentId: string, awards: any): Promise<void>;
 }
 
 class LocalRepoAsyncAdapter implements RepoAsync {
@@ -115,6 +116,7 @@ class LocalRepoAsyncAdapter implements RepoAsync {
   async upsertTournamentPlayerStats(): Promise<any> { return null; }
   async getUserTournamentParticipations(userId: string): Promise<any[]> { return []; }
   async getTournamentPlayersWithStats(tournamentId: string): Promise<any[]> { return []; }
+  async saveTournamentAwardWinners(): Promise<void> { return; }
 }
 
 export class SupabaseRepoAdapter implements RepoAsync {
@@ -327,6 +329,9 @@ export class SupabaseRepoAdapter implements RepoAsync {
   }
   async getTournamentPlayersWithStats(tournamentId: string): Promise<any[]> {
     return await this.sb.getTournamentPlayersWithStats(tournamentId);
+  }
+  async saveTournamentAwardWinners(tournamentId: string, awards: any): Promise<void> {
+    await this.sb.saveTournamentAwardWinners(tournamentId, awards);
   }
 }
 

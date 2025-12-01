@@ -27,6 +27,15 @@ export class TournamentLobbyController {
   // Feature flag: show awards on leaderboard even before tournament is completed
   private showAwardsEarly: boolean = false;
 
+  // Global user cache to avoid duplicate getUserById calls
+  private userCache: Map<string, { user_name?: string; profile_image_url?: string }> = new Map();
+  // PPR cache to avoid duplicate calculateUserPPRForTournament calls within same render
+  private pprCache: Map<string, number> = new Map();
+  private pprCacheTimestamp: number = 0;
+  // Tournament players cache to avoid duplicate listTournamentPlayers calls
+  private tournamentPlayersCache: Array<{ user_id: string; seed: number | null; stats?: any }> | null = null;
+  private tournamentPlayersCacheTs: number = 0;
+
   constructor(private deps: {
     getTournamentById: (id: string) => Promise<any>;
     listTournamentPlayers: (id: string) => Promise<Array<{ user_id: string; seed: number | null }>>;
@@ -46,6 +55,7 @@ export class TournamentLobbyController {
     showStartMatchModal: (args: { meId: string; opponentId: string; title?: string; matchId?: string; tournamentId: string; round: number; matchIndex: number; startingPlayerId?: string }) => Promise<void>;
     getTournamentMatchGame?: (tournamentId: string, round: number, matchIndex: number) => Promise<{ gameId: string; matchId: string; player1: any; player2: any } | null>;
     initializeAsObserver?: (matchId: string, player1: any, player2: any, opts?: { tournamentId?: string; round?: number; matchIndex?: number }) => Promise<void>;
+    saveTournamentAwardWinners?: (tournamentId: string, awards: any) => Promise<void>;
   }) {
     this.view = new TournamentLobbyView({
       onStart: () => this.start(),
@@ -106,7 +116,7 @@ export class TournamentLobbyController {
       } else if (t?.bracket_data) {
         // Tournament has started - show bracket view directly (hide player list to avoid flash)
         const players = await this.loadPlayers();
-        this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+        this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any, tournamentType: this.tournamentType });
         // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
         try { (window as any).suppressLobbyAutoShow = false; } catch {}
         (this.view as any).setToggleLabels?.("Bracket", (this.status === "completed" ? "Results" : "Leaderboard"));
@@ -160,7 +170,7 @@ export class TournamentLobbyController {
     } else {
       // Tournament is in registration - show player list
       const players = await this.loadPlayers();
-      this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, status: this.status as any });
+      this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, status: this.status as any, tournamentType: this.tournamentType });
       // Tourney view is mounted: re-enable lobby auto-show guard to default behavior
       try { (window as any).suppressLobbyAutoShow = false; } catch {}
       if (this.tournamentType === 'round_robin') {
@@ -190,7 +200,7 @@ export class TournamentLobbyController {
     const nameMap = new Map<string, string>();
     const avatarMap = new Map<string, string | undefined>();
     for (const p of players) {
-      const u = await this.deps.getUserById(p.user_id);
+      const u = await this.getCachedUser(p.user_id);
       nameMap.set(p.user_id, u?.user_name || p.user_id);
       avatarMap.set(p.user_id, u?.profile_image_url || undefined);
     }
@@ -281,8 +291,8 @@ export class TournamentLobbyController {
       console.warn('[RoundRobin] Missing round robin data for tournament', this.tournamentId);
       return;
     }
-    const players = await this.loadPlayers();
-    this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any });
+    const players = await this.loadPlayers(true);
+    this.view.show({ tournamentName: this.name, isCreator: this.isCreator, players, code: this.joinCode, hidePlayerList: true, status: this.status as any, tournamentType: this.tournamentType });
     try { (window as any).suppressLobbyAutoShow = false; } catch {}
     this.view.setToggleLabels?.('Schedule', 'Standings');
     const mode = tournament.status === 'completed' ? 'standings' : this.roundRobinViewMode;
@@ -361,7 +371,7 @@ export class TournamentLobbyController {
       } | undefined;
 
       if (isCompleted) {
-        const statsPlayers = await this.deps.listTournamentPlayers(this.tournamentId);
+        const statsPlayers = await this.getCachedTournamentPlayers();
         const nameMap = new Map<string,string>();
         statsPlayers.forEach(p => {
           nameMap.set(p.user_id, resolveName(p.user_id));
@@ -382,6 +392,11 @@ export class TournamentLobbyController {
           pprRows
         });
         const distributedAwards = this.distributeAwards(candidateAwards, statsPlayers as any[], nameMap, podium.first?.name);
+        try {
+          await this.persistAwardWinners(distributedAwards, nameMap);
+        } catch (err) {
+          console.warn('[Awards] Failed to persist RR award winners', err);
+        }
         awardsData = {
           awards: distributedAwards,
           focusAwardWinnerName: this.currentUserId ? resolveName(this.currentUserId) : undefined,
@@ -505,14 +520,14 @@ export class TournamentLobbyController {
       let avatar: string | undefined = undefined;
       let ppr: number | undefined = undefined;
       try {
-        const u = await this.deps.getUserById(id);
+        const u = await this.getCachedUser(id);
         name = u?.user_name || id;
         avatar = u?.profile_image_url || undefined;
       } catch {
         // keep defaults
       }
       try {
-        ppr = await this.deps.calculateUserPPRForTournament(this.tournamentId, id);
+        ppr = await this.getCachedPPR(id);
       } catch {
         ppr = undefined;
       }
@@ -665,14 +680,14 @@ export class TournamentLobbyController {
     // Show loading state immediately while we fetch leaderboard rows
     this.view.showLeaderboardLoading();
     const t = await this.deps.getTournamentById(this.tournamentId);
-    const players = await this.deps.listTournamentPlayers(this.tournamentId);
+    const players = await this.getCachedTournamentPlayers();
     const rows: Array<{ userId?: string; userName: string; ppr: number; isMe?: boolean }> = [];
     const nameMap = new Map<string, string>();
     for (const p of players) {
-      const u = await this.deps.getUserById(p.user_id);
+      const u = await this.getCachedUser(p.user_id);
       const name = u?.user_name || p.user_id;
       nameMap.set(p.user_id, name);
-      const ppr = await this.deps.calculateUserPPRForTournament(this.tournamentId, p.user_id);
+      const ppr = (await this.getCachedPPR(p.user_id)) ?? 0;
       rows.push({ userId: p.user_id, userName: name, ppr, isMe: p.user_id === this.currentUserId });
     }
     // If tournament is complete and bracket is available, compute podium & awards
@@ -736,8 +751,8 @@ export class TournamentLobbyController {
               const aWon = aScore >= bScore;
               const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
               const loserId = aWon ? final.b?.user_id : final.a?.user_id;
-              const winnerUser = await this.deps.getUserById(winnerId);
-              const loserUser = await this.deps.getUserById(loserId);
+              const winnerUser = await this.getCachedUser(winnerId);
+              const loserUser = await this.getCachedUser(loserId);
               podium.first = { name: winnerUser?.user_name || '', avatar: winnerUser?.profile_image_url || '' };
               podium.second = { name: loserUser?.user_name || '', avatar: loserUser?.profile_image_url || '' };
               if (semiRound && semiRound.matches?.length === 2) {
@@ -755,7 +770,7 @@ export class TournamentLobbyController {
                 if (semiLosers.length === 2) {
                   const best = semiLosers[0].score >= semiLosers[1].score ? semiLosers[0] : semiLosers[1];
                   if (best.uid) {
-                    const thirdUser = await this.deps.getUserById(best.uid);
+                    const thirdUser = await this.getCachedUser(best.uid);
                     podium.third = { name: thirdUser?.user_name || '', avatar: thirdUser?.profile_image_url || '' };
                   }
                 }
@@ -781,8 +796,8 @@ export class TournamentLobbyController {
         const aWon = aScore >= bScore;
         const winnerId = aWon ? final.a?.user_id : final.b?.user_id;
         const loserId = aWon ? final.b?.user_id : final.a?.user_id;
-        const winnerUser = await this.deps.getUserById(winnerId);
-        const loserUser = await this.deps.getUserById(loserId);
+        const winnerUser = await this.getCachedUser(winnerId);
+        const loserUser = await this.getCachedUser(loserId);
         podium.first = { name: winnerUser?.user_name || '', avatar: winnerUser?.profile_image_url || '' };
         podium.second = { name: loserUser?.user_name || '', avatar: loserUser?.profile_image_url || '' };
         // Determine 3rd from the two semi-final losers by higher losing score
@@ -801,7 +816,7 @@ export class TournamentLobbyController {
           if (semiLosers.length === 2) {
             const best = semiLosers[0].score >= semiLosers[1].score ? semiLosers[0] : semiLosers[1];
             if (best.uid) {
-              const thirdUser = await this.deps.getUserById(best.uid);
+              const thirdUser = await this.getCachedUser(best.uid);
               podium.third = { name: thirdUser?.user_name || '', avatar: thirdUser?.profile_image_url || '' };
             }
           }
@@ -851,6 +866,11 @@ export class TournamentLobbyController {
         pickPPR();
 
         const dist = this.distributeAwards(awards, players as any[], nameMap, podium.first?.name);
+        try {
+          await this.persistAwardWinners(dist, nameMap);
+        } catch (err) {
+          console.warn('[Awards] Failed to persist award winners', err);
+        }
         this.view.showLeaderboardWithPodium(podium, rows, dist, nameMap.get(this.currentUserId) || undefined, true);
         (this.view as any).setToggleLabels?.("Bracket", "Results");
         return;
@@ -913,6 +933,24 @@ export class TournamentLobbyController {
     return out;
   }
 
+  private async persistAwardWinners(
+    awards: Array<{ label: string; winner?: string; value?: string }>,
+    nameMap: Map<string, string>
+  ) {
+    if (!this.deps.saveTournamentAwardWinners) return;
+    const idByName = new Map<string, string>();
+    nameMap.forEach((nm, id) => idByName.set(nm, id));
+    const winners = awards
+      .map(a => {
+        const uid = a.winner ? (idByName.get(a.winner) || undefined) : undefined;
+        if (!uid) return null;
+        return { label: a.label, userId: uid, winnerName: a.winner, value: a.value };
+      })
+      .filter(Boolean);
+    if (!winners.length) return;
+    await this.deps.saveTournamentAwardWinners(this.tournamentId, winners);
+  }
+
   private buildAwardCandidates(params: {
     players: Array<{ user_id: string; stats?: any }>;
     nameMap: Map<string,string>;
@@ -968,8 +1006,8 @@ export class TournamentLobbyController {
     return awards;
   }
 
-  private async loadPlayers(): Promise<TournamentPlayerVM[]> {
-    const rows = await this.deps.listTournamentPlayers(this.tournamentId);
+  private async loadPlayers(forceRefresh: boolean = false): Promise<TournamentPlayerVM[]> {
+    const rows = await this.getCachedTournamentPlayers(forceRefresh);
     const players: TournamentPlayerVM[] = [];
     const seenUserIds = new Set<string>();
 
@@ -978,7 +1016,7 @@ export class TournamentLobbyController {
       if (seenUserIds.has(r.user_id)) continue;
       seenUserIds.add(r.user_id);
 
-      const u = await this.deps.getUserById(r.user_id);
+      const u = await this.getCachedUser(r.user_id);
       players.push({ userId: r.user_id, userName: u?.user_name || 'Player', profileImageUrl: u?.profile_image_url, seed: r.seed, isHost: this.creatorId === r.user_id });
     }
     // sort by seed
@@ -1059,11 +1097,67 @@ export class TournamentLobbyController {
     return null;
   }
 
+  /**
+   * Cached listTournamentPlayers to avoid duplicate API calls
+   */
+  private async getCachedTournamentPlayers(forceRefresh: boolean = false): Promise<Array<{ user_id: string; seed: number | null; stats?: any }>> {
+    const now = Date.now();
+    const cacheIsFresh = this.tournamentPlayersCache && (now - this.tournamentPlayersCacheTs) < 10000; // 10s TTL
+    if (this.tournamentPlayersCache && !forceRefresh && cacheIsFresh) {
+      return this.tournamentPlayersCache;
+    }
+    const players = await this.deps.listTournamentPlayers(this.tournamentId);
+    this.tournamentPlayersCache = players as any[];
+    this.tournamentPlayersCacheTs = now;
+    return this.tournamentPlayersCache;
+  }
+
+  /**
+   * Cached getUserById to avoid duplicate API calls
+   */
+  private async getCachedUser(userId: string): Promise<{ user_name?: string; profile_image_url?: string } | null> {
+    if (this.userCache.has(userId)) {
+      return this.userCache.get(userId)!;
+    }
+    try {
+      const user = await this.deps.getUserById(userId);
+      const cached = { user_name: user?.user_name, profile_image_url: user?.profile_image_url };
+      this.userCache.set(userId, cached);
+      return cached;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Cached calculateUserPPRForTournament to avoid duplicate calls within same render
+   * Cache expires after 10 seconds to allow fresh data on next poll
+   */
+  private async getCachedPPR(userId: string): Promise<number | undefined> {
+    const now = Date.now();
+    const cacheAge = now - this.pprCacheTimestamp;
+    if (cacheAge > 10000) {
+      // Cache expired, clear it
+      this.pprCache.clear();
+      this.pprCacheTimestamp = now;
+    }
+    if (this.pprCache.has(userId)) {
+      return this.pprCache.get(userId);
+    }
+    try {
+      const ppr = await this.deps.calculateUserPPRForTournament(this.tournamentId, userId);
+      this.pprCache.set(userId, ppr);
+      return ppr;
+    } catch {
+      return undefined;
+    }
+  }
+
   private async resolvePlayerName(userId?: string | null): Promise<string> {
     if (!userId) return 'Player';
     if (this.playerNameCache.has(userId)) return this.playerNameCache.get(userId)!;
     try {
-      const user = await this.deps.getUserById(userId);
+      const user = await this.getCachedUser(userId);
       const name = user?.user_name || 'Player';
       this.playerNameCache.set(userId, name);
       return name;
@@ -1243,7 +1337,7 @@ export class TournamentLobbyController {
     const cache = new Map<string, string>();
     await Promise.all(Array.from(ids).map(async (id) => {
       try {
-        const u = await this.deps.getUserById(id);
+        const u = await this.getCachedUser(id);
         cache.set(id, u?.user_name || id);
       } catch {
         cache.set(id, id);
@@ -1266,7 +1360,7 @@ export class TournamentLobbyController {
     const cache = new Map<string, string | undefined>();
     await Promise.all(Array.from(ids).map(async (id) => {
       try {
-        const u = await this.deps.getUserById(id);
+        const u = await this.getCachedUser(id);
         cache.set(id, u?.profile_image_url || undefined);
       } catch {
         cache.set(id, undefined);
@@ -1314,7 +1408,7 @@ export class TournamentLobbyController {
               const currentPlayerIndex = gs.currentPlayer ?? 0;
               const currentPlayerId = currentPlayerIndex === 0 ? game.p1_user_id : game.p2_user_id;
               const currentPlayerSide: 'A' | 'B' = (currentPlayerId === (m.a!.user_id)) ? 'A' : 'B';
-              const name = await this.deps.getUserById(currentPlayerId);
+              const name = await this.getCachedUser(currentPlayerId);
               const currentPlayerName = name?.user_name || 'Player';
               statuses[`${r.round}:${m.matchIndex}`] = {
                 aScore,
@@ -1443,7 +1537,7 @@ export class TournamentLobbyController {
         const currentPlayerIndex = gs.currentPlayer ?? 0;
         let currentPlayerId = currentPlayerIndex === 0 ? game.p1_user_id : game.p2_user_id;
         currentPlayerId = currentPlayerId || playerAId;
-        const currentPlayerName = resolveName ? resolveName(currentPlayerId) : (await this.deps.getUserById(currentPlayerId))?.user_name || 'Player';
+        const currentPlayerName = resolveName ? resolveName(currentPlayerId) : (await this.getCachedUser(currentPlayerId))?.user_name || 'Player';
         const currentPlayerSide: 'A' | 'B' = currentPlayerId === playerAId ? 'A' : 'B';
         return {
           aScore,
@@ -1538,8 +1632,8 @@ export class TournamentLobbyController {
   }
 
   private startPolling() {
-    // Poll immediately, then at configured interval for live updates
-    this.pollForUpdates();
+    // Don't poll immediately - we just loaded all data in open()
+    // Start polling after the first interval to avoid duplicate fetches
     this.pollInterval = setInterval(() => this.pollForUpdates(), TIMING.TOURNAMENT_POLL_INTERVAL);
   }
 
@@ -1635,7 +1729,7 @@ export class TournamentLobbyController {
 
       // If still in registration, update player list
       if (this.status === 'registration') {
-        const updated = await this.loadPlayers();
+        const updated = await this.loadPlayers(true);
         this.view.updatePlayers(updated);
       }
     } catch (err) {

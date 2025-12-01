@@ -67,7 +67,7 @@ export class BracketView {
 
     // Layout constants
     const MATCH_H = 90; // px box height approx (increased for bigger padding and font)
-    const GAP = 40;     // px vertical gap (includes bottom margin from CSS)
+    const GAP = 75;     // px vertical gap (includes bottom margin from CSS)
     const positions = new Map<string, number>(); // key `${round}:${matchIndex}` -> top
 
     const totalRounds = data.rounds.length;

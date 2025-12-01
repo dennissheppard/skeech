@@ -705,21 +705,27 @@ export class ProfileManager {
         const completedAt = p.tournaments?.completed_at;
         const date = completedAt ? new Date(completedAt).toLocaleDateString() : '';
 
-        // Fetch all players' stats for this tournament to determine winners
+        const winners = Array.isArray(p.tournaments?.award_winners) ? p.tournaments.award_winners : [];
+        if (winners.length > 0) {
+          for (const award of winners) {
+            if (award.userId !== userId) continue;
+            achievements.push({
+              label: award.label,
+              value: award.value,
+              tournamentName,
+              date,
+              tournamentId
+            });
+          }
+          continue;
+        }
+
+        // Fallback: derive from stats if award_winners missing
         const allPlayers = await this.handlers.getTournamentPlayersWithStats(tournamentId);
         const userStats = p.stats || {};
-
-        // Check each award type to see if this user won it
         const wonAwards = this.determineAwardsWon(userId, userStats, allPlayers);
-
-        // Add won awards to the list
         for (const award of wonAwards) {
-          achievements.push({
-            ...award,
-            tournamentName,
-            date,
-            tournamentId
-          });
+          achievements.push({ ...award, tournamentName, date, tournamentId });
         }
       }
 

@@ -127,6 +127,12 @@ export class LobbyManager {
           clearTimeout(this.refreshDebounceTimer);
         }
         this.refreshDebounceTimer = setTimeout(async () => {
+          // Skip refresh if lobby is hidden (e.g., tournament view is active)
+          const lobbyEl = document.getElementById('skeech-lobby');
+          if (lobbyEl && lobbyEl.style.display === 'none') {
+            this.refreshDebounceTimer = null;
+            return;
+          }
           // Fetch fresh stats from DB for all online users
           const freshPeers = await this.refreshAndGetUserList();
           this.handlers.showLobby?.(freshPeers);
