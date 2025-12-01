@@ -1852,13 +1852,12 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 
 .tourney-schedule-live-block {
   padding: 5px;
-  display: grid;
-  grid-template-columns: 1fr; /* Single column for full width */
-  grid-auto-rows: auto;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  align-items: center;
   border-radius: 6px;
   width: 100%;
+  position: relative; /* For absolute positioning of round indicator */
 }
 .tourney-schedule-live-player-row {
   display: flex;
@@ -1926,17 +1925,22 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   font-size: clamp(22px, 5vw, 26px);
   margin-left: auto; /* Push to far right */
   padding-left: 16px; /* More breathing room from names */
+  padding-right: 60px; /* Make room for round indicator */
 }
 .tourney-schedule-round-indicator {
-  width: 100%;
-  font-size: 12px;
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
   color: #7f8c8d;
-  text-align: center;
   text-transform: uppercase;
-  background: rgba(255, 255, 255, 0.8);
-  padding: 4px 8px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 3px 8px;
   border-radius: 999px;
-  border: 1px solid rgba(0,0,0,0.08);
+  border: 1px solid rgba(0,0,0,0.12);
+  white-space: nowrap;
+  pointer-events: none; /* Don't interfere with clicking */
 }
 
 .tourney-schedule-player {
@@ -1981,6 +1985,11 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-match-ppr {
   font-size: 13px;
   color: #9ea7b3;
+  margin-left: 6px;
+}
+.tourney-match-status-ppr {
+  font-size: 12px;
+  color: #7f8c8d;
   margin-left: 6px;
 }
 

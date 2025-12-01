@@ -74,8 +74,8 @@ export class BracketView {
     this.inner.innerHTML = '';
 
     // Layout constants
-    const MATCH_H = 90; // px box height approx (increased for bigger padding and font)
-    const GAP = 75;     // px vertical gap (includes bottom margin from CSS)
+    const MATCH_H = 140; // px box height approx (accounts for in-progress matches with live status)
+    const GAP = 100;     // px vertical gap (includes bottom margin from CSS, prevents overlap)
     const positions = new Map<string, number>(); // key `${round}:${matchIndex}` -> top
 
     const totalRounds = data.rounds.length;
@@ -208,7 +208,7 @@ export class BracketView {
           const aWon = aScore >= bScore;
           const bWon = bScore >= aScore;
 
-          const createLine = (name: string, score: number, isWinner: boolean) => {
+          const createLine = (name: string, score: number, isWinner: boolean, userId?: string | null) => {
             const lineDiv = document.createElement('div');
             lineDiv.className = 'tourney-match-player-line';
             if (isWinner && aScore !== bScore) {
@@ -227,6 +227,13 @@ export class BracketView {
             const txt = document.createElement('span');
             txt.textContent = name;
             nameEl.appendChild(txt);
+            const ppr = resolveTournamentPPR?.(userId);
+            if (ppr !== undefined && !Number.isNaN(ppr)) {
+              const pprEl = document.createElement('span');
+              pprEl.className = 'tourney-match-status-ppr';
+              pprEl.textContent = `PPR ${ppr.toFixed(2)}`;
+              nameEl.appendChild(pprEl);
+            }
 
             const scoreEl = document.createElement('span');
             scoreEl.className = 'tourney-match-player-score';
@@ -237,8 +244,8 @@ export class BracketView {
             return lineDiv;
           };
 
-          statusEl.appendChild(createLine(aName, aScore, aWon));
-          statusEl.appendChild(createLine(bName, bScore, bWon));
+          statusEl.appendChild(createLine(aName, aScore, aWon, m.a?.user_id));
+          statusEl.appendChild(createLine(bName, bScore, bWon, m.b?.user_id));
 
           const finalLabel = document.createElement('div');
           finalLabel.className = 'tourney-match-final-label';
@@ -259,7 +266,7 @@ export class BracketView {
           const bWon = bScore >= aScore;
 
           // Create line elements with winner styling
-          const createLine = (name: string, score: number, isWinner: boolean) => {
+          const createLine = (name: string, score: number, isWinner: boolean, userId?: string | null) => {
             const lineDiv = document.createElement('div');
             lineDiv.className = 'tourney-match-player-line';
             if (isWinner && aScore !== bScore) {
@@ -284,14 +291,21 @@ export class BracketView {
             const scoreEl = document.createElement('span');
             scoreEl.className = 'tourney-match-player-score';
             scoreEl.textContent = String(score);
+            const ppr = resolveTournamentPPR?.(userId);
+            if (ppr !== undefined && !Number.isNaN(ppr)) {
+              const pprEl = document.createElement('span');
+              pprEl.className = 'tourney-match-status-ppr';
+              pprEl.textContent = `PPR ${ppr.toFixed(2)}`;
+              nameEl.appendChild(pprEl);
+            }
 
             lineDiv.appendChild(nameEl);
             lineDiv.appendChild(scoreEl);
             return lineDiv;
           };
 
-          statusEl.appendChild(createLine(aName, aScore, aWon));
-          statusEl.appendChild(createLine(bName, bScore, bWon));
+          statusEl.appendChild(createLine(aName, aScore, aWon, m.a?.user_id));
+          statusEl.appendChild(createLine(bName, bScore, bWon, m.b?.user_id));
 
           const finalLabel = document.createElement('div');
           finalLabel.className = 'tourney-match-final-label';
@@ -313,7 +327,7 @@ export class BracketView {
               const aWon = aScore >= bScore;
               const bWon = bScore >= aScore;
 
-              const createLine = (name: string, score: number, isWinner: boolean) => {
+              const createLine = (name: string, score: number, isWinner: boolean, userId?: string | null) => {
                 const lineDiv = document.createElement('div');
                 lineDiv.className = 'tourney-match-player-line';
                 if (isWinner && aScore !== bScore) {
@@ -338,14 +352,21 @@ export class BracketView {
                 const scoreEl = document.createElement('span');
                 scoreEl.className = 'tourney-match-player-score';
                 scoreEl.textContent = String(score);
+                const ppr = resolveTournamentPPR?.(userId);
+                if (ppr !== undefined && !Number.isNaN(ppr)) {
+                  const pprEl = document.createElement('span');
+                  pprEl.className = 'tourney-match-status-ppr';
+                  pprEl.textContent = `PPR ${ppr.toFixed(2)}`;
+                  nameEl.appendChild(pprEl);
+                }
 
                 lineDiv.appendChild(nameEl);
                 lineDiv.appendChild(scoreEl);
                 return lineDiv;
               };
 
-              statusEl.appendChild(createLine(aName, aScore, aWon));
-              statusEl.appendChild(createLine(bName, bScore, bWon));
+              statusEl.appendChild(createLine(aName, aScore, aWon, m.a?.user_id));
+              statusEl.appendChild(createLine(bName, bScore, bWon, m.b?.user_id));
 
               const finalLabel = document.createElement('div');
               finalLabel.className = 'tourney-match-final-label';
@@ -415,9 +436,8 @@ export class BracketView {
               statusEl.appendChild(liveBlock);
               const meta = document.createElement('div');
               meta.className = 'tourney-schedule-live-meta-line';
-              const label = ballsLeftRaw >= 0 ? `Balls left ${ballsLeftRaw}` : 'Balls left --';
               const displayIcons = ballDisplay || '—';
-              meta.innerHTML = `<span class="tourney-schedule-ball-display">${label} ${displayIcons}</span>`;
+              meta.innerHTML = `<span class="tourney-schedule-ball-display">${displayIcons}</span>`;
               statusEl.appendChild(meta);
             }
             box.appendChild(statusEl);
