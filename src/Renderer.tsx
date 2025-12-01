@@ -804,7 +804,8 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     const menuItems: Array<{ label: string; handler: () => void | Promise<void> }> = [];
     if (this.isObserver) {
-      // Observers should not be able to restart/quit; provide exit-only
+      // Observers can view scoring summary and exit
+      menuItems.push({ label: "Show scoring summary", handler: async () => { this.hideMenu('bottom-menu-dropdown'); await this.showScoringSummary(); } });
       menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('bottom-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
     } else {
       menuItems.push({ label: "Show scoring summary", handler: async () => { this.hideMenu('bottom-menu-dropdown'); await this.showScoringSummary(); } });
@@ -985,8 +986,9 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
 
     // Observer mode has special menu
     if (this.isObserver) {
+      menuItems.push({ label: "Show scoring summary", handler: async () => { this.hideMenu('game-menu-dropdown'); await this.showScoringSummary(); } });
       menuItems.push({ label: "Exit Observer Mode", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.exitObserverMode?.(); } });
-      // Render and return early - observers only get the exit option
+      // Render and return early - observers get scoring summary and exit options
       renderMenuItems();
       return;
     }

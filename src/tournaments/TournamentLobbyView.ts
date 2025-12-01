@@ -397,6 +397,20 @@ export class TournamentLobbyView {
     this.rightToggle?.classList.add('selected');
     this.leftToggle?.classList.remove('selected');
 
+    const container = document.createElement('div');
+    container.className = 'tourney-standings-container';
+    const headerWrap = document.createElement('div');
+    headerWrap.className = 'tourney-standings-header';
+    const title = document.createElement('div');
+    title.className = 'tourney-standings-title';
+    title.textContent = 'Leaderboard';
+    const subtitle = document.createElement('div');
+    subtitle.className = 'tourney-standings-subtitle';
+    subtitle.textContent = 'Points Per Roll (PPR)';
+    headerWrap.appendChild(title);
+    headerWrap.appendChild(subtitle);
+    container.appendChild(headerWrap);
+
     const wrap = document.createElement('div');
     wrap.className = 'tourney-results';
     wrap.style.display = 'flex';
@@ -412,10 +426,9 @@ export class TournamentLobbyView {
       wrap.appendChild(podiumWrap);
       wrap.appendChild(carousel);
       wrap.appendChild(dots);
-      wrap.appendChild(this.createDividerElement());
-      wrap.appendChild(this.createPPRList(rows));
       this.leaderboardHost.innerHTML = '';
-      this.leaderboardHost.appendChild(wrap);
+      container.appendChild(wrap);
+      this.leaderboardHost.appendChild(container);
       return;
     }
 
@@ -468,10 +481,11 @@ export class TournamentLobbyView {
       wrap.appendChild(awardsEl);
     }
     wrap.appendChild(this.createDividerElement());
-    wrap.appendChild(this.createPPRList(rows));
+    wrap.appendChild(this.createPPRList(rows, 'Leaderboard', 'Points Per Roll (PPR)'));
 
     this.leaderboardHost.innerHTML = '';
-    this.leaderboardHost.appendChild(wrap);
+    container.appendChild(wrap);
+    this.leaderboardHost.appendChild(container);
   }
 
   private createDividerElement(): HTMLDivElement {
@@ -522,7 +536,7 @@ export class TournamentLobbyView {
 
   private createAwardsCarouselElements(
     awards: Array<{ label: string; winner?: string; value?: string }>,
-    rows: Array<{ userName: string; ppr: number; isMe?: boolean }>,
+    pprRowsArg: Array<{ userName: string; ppr: number; isMe?: boolean }>,
     focusAwardWinnerName?: string
   ): { carousel: HTMLDivElement; dots: HTMLDivElement } {
     const carousel = document.createElement('div');
@@ -608,19 +622,14 @@ export class TournamentLobbyView {
     pane2.appendChild(grid);
 
     const pane3 = document.createElement('div');
-    pane3.style.flex = '0 0 100%'; pane3.style.minWidth = '100%'; pane3.style.boxSizing = 'border-box'; pane3.style.padding = '12px';
-    const list3 = document.createElement('div');
-    list3.style.display = 'flex'; list3.style.flexDirection = 'column'; list3.style.gap = '6px';
-    const header3 = document.createElement('div'); header3.style.display='flex'; header3.style.justifyContent='space-between'; header3.style.fontWeight='700'; header3.innerHTML = `<div>Player</div><div>PPR</div>`;
-    list3.appendChild(header3);
-    const rowsCopy = rows.slice().sort((a,b)=> b.ppr - a.ppr);
-    for (const r of rowsCopy) {
-      const row = document.createElement('div'); row.style.display='flex'; row.style.justifyContent='space-between'; row.style.fontFamily='monospace';
-      const nameHtml = r.isMe ? `<strong style="color:#ffd700">* ${r.userName}</strong>` : r.userName;
-      const pprHtml = r.isMe ? `<strong style="color:#ffd700">${r.ppr.toFixed(2)}</strong>` : r.ppr.toFixed(2);
-      row.innerHTML = `<div>${nameHtml}</div><div>${pprHtml}</div>`; list3.appendChild(row);
-    }
-    pane3.appendChild(list3);
+    pane3.style.flex = '0 0 100%';
+    pane3.style.minWidth = '100%';
+    pane3.style.boxSizing = 'border-box';
+    pane3.style.padding = '12px';
+    const leaderboardRows: Array<{ userName: string; ppr: number; isMe?: boolean }> = (pprRowsArg || [])
+      .slice()
+      .sort((a, b) => b.ppr - a.ppr);
+    pane3.appendChild(this.createPPRList(leaderboardRows, 'Leaderboard', 'Points Per Roll (PPR)'));
 
     inner.appendChild(pane1);
     inner.appendChild(pane2);
@@ -651,30 +660,43 @@ export class TournamentLobbyView {
     return { carousel, dots };
   }
 
-  private createPPRList(rows: Array<{ userName: string; ppr: number; isMe?: boolean }>): HTMLDivElement {
-    const list = document.createElement('div');
-    list.style.display = 'flex';
-    list.style.flexDirection = 'column';
-    list.style.gap = '6px';
-    list.style.width = '100%';
-    const header = document.createElement('div');
-    header.style.display = 'flex';
-    header.style.justifyContent = 'space-between';
-    header.style.fontWeight = '700';
-    header.innerHTML = `<div>Player</div><div>PPR</div>`;
-    list.appendChild(header);
+  private createPPRList(rows: Array<{ userName: string; ppr: number; isMe?: boolean }>, titleText: string = 'Leaderboard', subtitleText: string = 'Points Per Roll (PPR)'): HTMLDivElement {
+    const container = document.createElement('div');
+    container.className = 'tourney-standings-container';
+
+    const headerWrap = document.createElement('div');
+    headerWrap.className = 'tourney-standings-header';
+    const title = document.createElement('div');
+    title.className = 'tourney-standings-title';
+    title.textContent = titleText;
+    const subtitle = document.createElement('div');
+    subtitle.className = 'tourney-standings-subtitle';
+    subtitle.textContent = subtitleText;
+    headerWrap.appendChild(title);
+    headerWrap.appendChild(subtitle);
+    container.appendChild(headerWrap);
+
+    const table = document.createElement('table');
+    table.className = 'tourney-standings-table';
     const rowsCopy = rows.slice().sort((a,b)=> b.ppr - a.ppr);
-    for (const r of rowsCopy) {
-      const row = document.createElement('div');
-      row.style.display = 'flex';
-      row.style.justifyContent = 'space-between';
-      row.style.fontFamily = 'monospace';
-      const nameHtml = r.isMe ? `<strong style="color:#ffd700">* ${r.userName}</strong>` : r.userName;
-      const pprHtml = r.isMe ? `<strong style="color:#ffd700">${r.ppr.toFixed(2)}</strong>` : r.ppr.toFixed(2);
-      row.innerHTML = `<div>${nameHtml}</div><div>${pprHtml}</div>`;
-      list.appendChild(row);
-    }
-    return list;
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Player</th>
+          <th>PPR</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rowsCopy.map(r => `
+          <tr class="tourney-standings-row ${r.isMe ? 'current-user' : ''}">
+            <td class="name-col">${r.isMe ? `<strong>* ${r.userName}</strong>` : r.userName}</td>
+            <td class="record-col">${r.ppr.toFixed(2)}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    `;
+    container.appendChild(table);
+    return container;
   }
 
   private pickAwardEmoji(label: string): string {
@@ -711,8 +733,6 @@ export class TournamentLobbyView {
     const { carousel, dots } = this.createAwardsCarouselElements(opts.awards, opts.pprRows || [], opts.focusAwardWinnerName);
     wrap.appendChild(carousel);
     wrap.appendChild(dots);
-    wrap.appendChild(this.createDividerElement());
-    wrap.appendChild(this.createPPRList(opts.pprRows || []));
     return wrap;
   }
 
@@ -862,24 +882,22 @@ export class TournamentLobbyView {
     }
     pane2.appendChild(grid);
 
-    // Pane 3: Standings (with original styling)
+    const pprRows = standingsEntries.map(entry => ({
+      userName: entry.userName,
+      ppr: (entry as any).ppr ?? 0,
+      isMe: entry.userId === currentUserId
+    }));
+    // Pane 3: PPR leaderboard (standings style)
     const pane3 = document.createElement('div');
     pane3.className = 'tourney-carousel-pane tourney-carousel-pane-standings';
     pane3.style.flex = '0 0 100%';
     pane3.style.minWidth = '100%';
     pane3.style.boxSizing = 'border-box';
     pane3.style.padding = '12px';
-
-    // Use StandingsView to render the standings table
-    const standingsView = new StandingsView();
-    const tempDiv = document.createElement('div');
-    standingsView.mount(tempDiv);
-    standingsView.render(standingsEntries, totalMatches, currentUserId);
-
-    // Extract the standings view content and add it to the pane
-    if (tempDiv.firstChild) {
-      pane3.appendChild(tempDiv.firstChild as Node);
-    }
+    const leaderboardRows: Array<{ userName: string; ppr: number; isMe?: boolean }> = pprRows
+      .slice()
+      .sort((a, b) => b.ppr - a.ppr);
+    pane3.appendChild(this.createPPRList(leaderboardRows, 'Leaderboard', 'Points Per Roll (PPR)'));
 
     inner.appendChild(pane1);
     inner.appendChild(pane2);

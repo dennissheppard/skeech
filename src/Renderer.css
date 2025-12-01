@@ -1503,7 +1503,7 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-dot { width: 8px; height: 8px; border-radius: 50%; background: rgba(255,255,255,0.4); }
 .tourney-dot.active { background: #ffd700; }
 #tourney-lobby { max-width: 100vw; overflow-x: hidden; }
-.tourney-leaderboard { max-width: 100%; overflow-x: hidden; }
+.tourney-leaderboard { max-width: 100%; overflow-x: hidden; scrollbar-width: none; }
 .tourney-results { width: 100%; max-width: 100%; box-sizing: border-box; }
 .tourney-results .tourney-awards-table, .tourney-results .tourney-ppr-list { width: 100%; }
 .tourney-list-row > div { min-width: 0; }
