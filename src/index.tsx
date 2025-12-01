@@ -337,7 +337,7 @@ class Skeech {
       this.renderer.showModal({
         title: 'Paused for inactivity',
         body: 'We stopped network calls after 5 minutes idle. Tap to reload and resume.',
-        buttonIcon: '☑',
+        buttonIcon: '⏯️',
         onClose: () => window.location.reload()
       });
     } catch {}
@@ -516,6 +516,7 @@ class Skeech {
               console.error('Failed to show start match modal', e);
             }
           },
+          showUserProfile: (userId: string, userName: string) => this.renderer.profileManager.showUserProfile(userId, userName)
         });
         (this as any).lastTournamentId = tournamentId;
         (this as any).tournamentLobby.open(tournamentId, this.currentUser.id);
@@ -3844,6 +3845,7 @@ class Skeech {
           console.error('Failed to show start match modal', e);
         }
       },
+      showUserProfile: (userId: string, userName: string) => this.renderer.profileManager.showUserProfile(userId, userName)
     });
   }
 
@@ -3963,6 +3965,7 @@ class Skeech {
             console.error('Failed to show start match modal', e);
           }
         },
+        showUserProfile: (userId: string, userName: string) => this.renderer.profileManager.showUserProfile(userId, userName)
       });
       if (tid) {
         (this as any).tournamentLobby.open(tid, this.currentUser.id);
@@ -4583,31 +4586,26 @@ class Skeech {
 
       // If we have a pending turn transition (4th ball completed), execute it now
       if (this.pendingTurnTransition) {
-        if (this.phase === "retribution") {
-          if (this.pendingTurnTransitionTimer) { clearTimeout(this.pendingTurnTransitionTimer); this.pendingTurnTransitionTimer = null; }
-          this.pendingTurnTransition = false;
-        } else {
-          if (this.pendingTurnTransitionTimer) { clearTimeout(this.pendingTurnTransitionTimer); this.pendingTurnTransitionTimer = null; }
-          this.pendingTurnTransition = false;
-          // Always call handleTurnTransition - it will properly handle retribution/sudden death endings
-          this.handleTurnTransition();
-          // Notify opponent of the turn transition by sending updated game state
-          // Use a special "state-only" path chunk with no ball snapshots
-          if (this.matchControls) {
-            const gameState = this.getCurrentGameState();
-            gameState.lastRollPts = undefined;
+        if (this.pendingTurnTransitionTimer) { clearTimeout(this.pendingTurnTransitionTimer); this.pendingTurnTransitionTimer = null; }
+        this.pendingTurnTransition = false;
+        // Always call handleTurnTransition - it will properly handle retribution/sudden death endings
+        this.handleTurnTransition();
+        // Notify opponent of the turn transition by sending updated game state
+        // Use a special "state-only" path chunk with no ball snapshots
+        if (this.matchControls) {
+          const gameState = this.getCurrentGameState();
+          gameState.lastRollPts = undefined;
 
-            // Send turn transition state via special path chunk
-            const turnTransitionChunk: PathChunk = {
-              kind: 'path_chunk',
-              round: this.round,
-              ballIndex: 0, // New turn starting
-              snapshots: [], // No ball movement for turn transition
-              isComplete: true,
-              finalGameState: gameState
-            };
-            this.matchControls.sendPathChunk(turnTransitionChunk);
-          }
+          // Send turn transition state via special path chunk
+          const turnTransitionChunk: PathChunk = {
+            kind: 'path_chunk',
+            round: this.round,
+            ballIndex: 0, // New turn starting
+            snapshots: [], // No ball movement for turn transition
+            isComplete: true,
+            finalGameState: gameState
+          };
+          this.matchControls.sendPathChunk(turnTransitionChunk);
         }
       }
       if (this.waitingForOpponentReady) {

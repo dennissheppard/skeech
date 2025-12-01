@@ -57,6 +57,7 @@ export class TournamentLobbyController {
     getTournamentMatchGame?: (tournamentId: string, round: number, matchIndex: number) => Promise<{ gameId: string; matchId: string; player1: any; player2: any } | null>;
     initializeAsObserver?: (matchId: string, player1: any, player2: any, opts?: { tournamentId?: string; round?: number; matchIndex?: number }) => Promise<void>;
     saveTournamentAwardWinners?: (tournamentId: string, awards: any) => Promise<void>;
+    showUserProfile?: (userId: string, userName: string) => void;
   }) {
     this.view = new TournamentLobbyView({
       onStart: () => this.start(),
@@ -64,6 +65,7 @@ export class TournamentLobbyController {
       onBack: () => this.destroy(),
       onCancel: () => {/* no-op for now */},
       onMatchClick: (info) => this.handleMatchClick(info),
+      onPlayerProfile: (userId, userName) => this.showUserProfile(userId, userName),
       onShowBracket: () => this.showPrimaryView(),
       onShowLeaderboard: () => this.showSecondaryView(),
       onRefresh: () => this.manualRefresh(),
@@ -443,7 +445,8 @@ export class TournamentLobbyController {
         resolveTournamentPPR,
         liveStatuses,
         playerRecords,
-        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match)
+        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match),
+        onPlayerProfile: (userId: string, userName: string) => this.showUserProfile(userId, userName)
       });
     } else {
       this.view.showSchedule(matches, {
@@ -453,7 +456,8 @@ export class TournamentLobbyController {
         resolveTournamentPPR,
         liveStatuses,
         playerRecords,
-        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match)
+        onMatchClick: (match: RoundRobinMatch) => this.handleRoundRobinMatchClick(match),
+        onPlayerProfile: (userId: string, userName: string) => this.showUserProfile(userId, userName)
       });
     }
   }
@@ -1246,6 +1250,16 @@ export class TournamentLobbyController {
       p1Rolls,
       p2Rolls
     });
+  }
+
+  private async showUserProfile(userId?: string | null, userName?: string) {
+    if (!userId || userId === BYE_USER_ID) return;
+    const resolvedName = userName || await this.resolvePlayerName(userId);
+    try {
+      this.deps.showUserProfile?.(userId, resolvedName);
+    } catch (err) {
+      console.warn('[Tournament] Failed to show user profile', err);
+    }
   }
 
   private async handleMatchClick(info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) {

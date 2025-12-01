@@ -43,6 +43,7 @@ export class BracketView {
   private lastPan?: { x: number; y: number };
   private pinchDist0 = 0;
   private onMatchClick?: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) => void;
+  private onPlayerProfile?: (userId: string, userName: string) => void;
 
   public mount(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -70,6 +71,18 @@ export class BracketView {
       const resolved = inlineAvatarResolver?.(userId);
       const safeName = fallbackName || 'player';
       return resolved || avatarDataUriForName(safeName);
+    };
+    const attachProfileClick = (el: HTMLElement | null | undefined, userId?: string | null, userName?: string) => {
+      if (!el || !userId) return;
+      if (!this.onPlayerProfile) return;
+      const displayName = userName || userId;
+      el.dataset.playerId = userId;
+      el.dataset.playerName = displayName;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.onPlayerProfile?.(userId, displayName);
+      });
     };
     this.inner.innerHTML = '';
 
@@ -156,6 +169,7 @@ export class BracketView {
             img.alt = aName;
             img.className = 'tourney-match-avatar';
             rowA.appendChild(img);
+            attachProfileClick(img, m.a?.user_id, aName);
           }
           
           const span = document.createElement('span');
@@ -164,6 +178,7 @@ export class BracketView {
             ? `${aName} <span class="tourney-match-ppr">PPR ${pprA.toFixed(2)}</span>`
             : aName;
           rowA.appendChild(span);
+          attachProfileClick(span, m.a?.user_id, aName);
         }
         const rowB = document.createElement('div');
         rowB.className = 'tourney-match-row';
@@ -174,6 +189,7 @@ export class BracketView {
             img.alt = bName;
             img.className = 'tourney-match-avatar';
             rowB.appendChild(img);
+            attachProfileClick(img, m.b?.user_id, bName);
           }
           
           const span = document.createElement('span');
@@ -182,6 +198,7 @@ export class BracketView {
             ? `${bName} <span class="tourney-match-ppr">PPR ${pprB.toFixed(2)}</span>`
             : bName;
           rowB.appendChild(span);
+          attachProfileClick(span, m.b?.user_id, bName);
         }
 
         const isMyMatch = currentUserId && (m.a?.user_id === currentUserId || m.b?.user_id === currentUserId);
@@ -234,6 +251,10 @@ export class BracketView {
               pprEl.textContent = `PPR ${ppr.toFixed(2)}`;
               nameEl.appendChild(pprEl);
             }
+            attachProfileClick(nameEl, userId, name);
+            attachProfileClick(img, userId, name);
+            attachProfileClick(nameEl, userId, name);
+            attachProfileClick(img, userId, name);
 
             const scoreEl = document.createElement('span');
             scoreEl.className = 'tourney-match-player-score';
@@ -558,6 +579,10 @@ export class BracketView {
 
   public setOnMatchClick(cb: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null; shouldObserve?: boolean }) => void) {
     this.onMatchClick = cb;
+  }
+
+  public setOnPlayerProfile(cb: (userId: string, userName: string) => void) {
+    this.onPlayerProfile = cb;
   }
 }
 

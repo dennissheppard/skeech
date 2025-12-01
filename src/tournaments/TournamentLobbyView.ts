@@ -21,6 +21,7 @@ export type TournamentLobbyViewHandlers = {
   onBack?: () => void;
   onCancel?: () => void;
   onMatchClick?: (info: { round: number; matchIndex: number; aUserId?: string | null; bUserId?: string | null; result?: { aScore?: number; bScore?: number } | null }) => void;
+  onPlayerProfile?: (userId: string, userName: string) => void;
   onShowBracket?: () => void;
   onShowLeaderboard?: () => void;
   onRefresh?: () => void;
@@ -210,6 +211,7 @@ export class TournamentLobbyView {
     this.bracketView = view;
     view.mount(this.bracketHost);
     if (this.handlers.onMatchClick) view.setOnMatchClick(this.handlers.onMatchClick);
+    if (this.handlers.onPlayerProfile) view.setOnPlayerProfile(this.handlers.onPlayerProfile);
     view.render(bracket, currentRound, currentUserId, resolveName, statuses, resolveAvatar, resolveTournamentPPR);
     if (focus?.round && focus.matchIndex) {
       (view as any).focusMatch?.(focus.round, focus.matchIndex);

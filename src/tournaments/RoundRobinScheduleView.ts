@@ -14,6 +14,7 @@ export type RoundRobinScheduleOptions = {
   currentUserId?: string;
   resolveName?: NameResolver;
   onMatchClick?: (match: RoundRobinMatch) => void;
+  onPlayerProfile?: (userId: string, userName: string) => void;
   highlightMatchIndex?: number;
   resolveAvatar?: (userId?: string | null) => string | undefined;
   resolveTournamentPPR?: (userId?: string | null) => number | undefined;
@@ -29,6 +30,7 @@ export class RoundRobinScheduleView {
   private activeRoundIndex = 0;
   private containerPaddingLeft = 0;
   private savedScrollLeft = 0;
+  private playerProfileHandler?: (userId: string, userName: string) => void;
   private roundScrollHandler = () => {
     if (!this.roundContainer || !this.roundElements.length) return;
     const { scrollLeft, clientWidth } = this.roundContainer;
@@ -50,10 +52,12 @@ export class RoundRobinScheduleView {
     this.root = document.createElement('div');
     this.root.className = 'tourney-schedule-viewport';
     parent.appendChild(this.root);
+    this.root.addEventListener('click', this.onPlayerProfileClick, true);
   }
 
   public render(matches: RoundRobinMatch[], options: RoundRobinScheduleOptions = {}) {
     if (!this.root) return;
+    this.playerProfileHandler = options.onPlayerProfile;
     const resolver = options.resolveName ?? ((id) => id ?? 'Unknown');
     const grouped = groupByRound(matches);
     const roundsMarkup = grouped.map(([round, rows]) => `
@@ -105,12 +109,14 @@ export class RoundRobinScheduleView {
       (match.playerA.userId === options.currentUserId || match.playerB.userId === options.currentUserId) ? 'current-user' : ''
     ].filter(Boolean).join(' ');
     const { html, isLiveOrCompleted, statusLabel } = this.buildMatchInner(match, resolver, options);
+    const metaHtml = statusLabel ? `
+        <div class="tourney-schedule-meta">
+          <span>${statusLabel}</span>
+        </div>` : '';
     return `
       <div class="${matchClasses}${isLiveOrCompleted ? ' live' : ''}" data-match-index="${match.matchIndex}">
         ${html}
-        <div class="tourney-schedule-meta">
-          <span>${statusLabel}</span>
-        </div>
+        ${metaHtml}
       </div>
     `;
   }
@@ -122,6 +128,9 @@ export class RoundRobinScheduleView {
   private buildMatchInner(match: RoundRobinMatch, resolver: NameResolver, options: RoundRobinScheduleOptions) {
     const playerAName = formatPlayer(match.playerA, resolver);
     const playerBName = formatPlayer(match.playerB, resolver);
+    const isByeA = match.playerA.userId === BYE_USER_ID;
+    const isByeB = match.playerB.userId === BYE_USER_ID;
+    const isByeMatch = isByeA || isByeB;
     const completed = !!match.result;
     const result = match.result;
     const statusKey = `${match.round}:${match.matchIndex}`;
@@ -135,22 +144,27 @@ export class RoundRobinScheduleView {
     const ballsLeft = showLiveInfo ? Math.max(0, Math.min(liveStatus!.ballsLeft ?? 0, 12)) : 0;
     const ballDisplay = ballsLeft > 0 ? Array(ballsLeft).fill('⚪').join(' ') : '';
     const playerRecord = (userId: string) => {
+      if (userId === BYE_USER_ID) return '';
       const entry = options.playerRecords?.[userId];
       return entry ? `${entry.wins}-${entry.losses}` : '0-0';
     };
-    const avatarFor = (userId: string, fallbackName: string) => options.resolveAvatar?.(userId) || avatarDataUriForName(fallbackName);
+    const avatarFor = (userId: string, fallbackName: string) => {
+      if (userId === BYE_USER_ID) return undefined;
+      return options.resolveAvatar?.(userId) || avatarDataUriForName(fallbackName);
+    };
     const scoreForSide = (side: 'A' | 'B') => {
       if (completed && result) {
         return side === 'A' ? result.aScore : result.bScore;
       }
       return side === 'A' ? (liveStatus?.aScore ?? 0) : (liveStatus?.bScore ?? 0);
     };
-    const pprFor = (userId: string) => options.resolveTournamentPPR?.(userId);
+    const pprFor = (userId: string) => userId === BYE_USER_ID ? undefined : options.resolveTournamentPPR?.(userId);
     const winnerId = completed ? resolveRoundRobinMatchWinner(result!, match.playerA.userId, match.playerB.userId) : null;
     const buildPlayerBlock = (side: 'A' | 'B') => {
       const isA = side === 'A';
       const userId = isA ? match.playerA.userId : match.playerB.userId;
-      const name = isA ? playerAName : playerBName;
+      const name = userId === BYE_USER_ID ? '—' : (isA ? playerAName : playerBName);
+      const isBye = userId === BYE_USER_ID;
       const trailingText = showLiveInfo || completed ? String(scoreForSide(side)) : playerRecord(userId);
       const hasTurn = showLiveInfo && liveStatus?.currentPlayerSide === (isA ? 'A' : 'B');
       const highlightClass = completed && winnerId === userId ? ' winner' : '';
@@ -158,15 +172,26 @@ export class RoundRobinScheduleView {
       const detailParts = [];
       const recordText = playerRecord(userId);
       if (recordText) detailParts.push(`W-L: ${recordText}`);
-      const pprText = formatPPR(pprFor(userId));
-      detailParts.push(pprText);
+      const pprText = isBye ? '' : formatPPR(pprFor(userId));
+      if (pprText) detailParts.push(pprText);
       const detailLine = detailParts.join(' | ');
+      if (isBye) {
+        return `
+          <div class="tourney-schedule-live-player-row bye">
+            <div class="tourney-schedule-live-player-info">
+              <div class="tourney-schedule-live-details">
+                <span class="tourney-schedule-live-name">${name}</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }
       return `
         <div class="tourney-schedule-live-player-row${turnClass}${highlightClass}">
           <div class="tourney-schedule-live-player-info">
-            <img src="${avatarFor(userId, name)}" alt="${name}'s avatar" class="tourney-schedule-live-avatar" />
+            <img src="${avatarFor(userId, name)}" alt="${name}'s avatar" class="tourney-schedule-live-avatar" data-rr-player-id="${userId}" data-rr-player-name="${name}" />
             <div class="tourney-schedule-live-details">
-              <span class="tourney-schedule-live-name">${name}</span>
+              <span class="tourney-schedule-live-name" data-rr-player-id="${userId}" data-rr-player-name="${name}">${name}</span>
               <span class="tourney-schedule-player-ppr">${detailLine}</span>
             </div>
           </div>
@@ -175,11 +200,13 @@ export class RoundRobinScheduleView {
       `;
     };
     const isSuddenDeathFinal = liveStatus?.phase === 'sudden_death' && liveStatus?.isFinal;
-    const indicatorText = completed
-      ? (isSuddenDeathFinal ? 'Final (SD)' : 'Final')
-      : showLiveInfo
-        ? (roundText || 'Live now')
-        : 'vs';
+    const indicatorText = isByeMatch
+      ? 'Bye'
+      : completed
+        ? (isSuddenDeathFinal ? 'Final (SD)' : 'Final')
+        : showLiveInfo
+          ? (roundText || 'Live now')
+          : 'vs';
     const indicatorHtml = indicatorText ? `<div class="tourney-schedule-round-indicator">${indicatorText}</div>` : '';
     const liveLineMarkup = `
       <div class="tourney-schedule-live-block${completed ? ' completed' : ''}">
@@ -193,7 +220,7 @@ export class RoundRobinScheduleView {
     const metaLine = metaParts.length
       ? `<div class="tourney-schedule-live-meta-line">${metaParts.join('')}</div>`
       : '';
-    const statusLabel = completed ? 'Final' : '';
+    const statusLabel = isByeMatch ? '' : (completed ? 'Final' : '');
     return {
       html: `${liveLineMarkup}${metaLine}`,
       isLiveOrCompleted: showLiveInfo || completed,
@@ -216,8 +243,8 @@ export class RoundRobinScheduleView {
     return `
       <div class="tourney-schedule-player">
         <div class="tourney-schedule-player-row">
-          <img class="tourney-schedule-avatar" src="${avatarSrc}" alt="${name}'s avatar" />
-          <span class="tourney-schedule-player-name">${name}</span>
+          <img class="tourney-schedule-avatar" src="${avatarSrc}" alt="${name}'s avatar" data-rr-player-id="${userId}" data-rr-player-name="${name}" />
+          <span class="tourney-schedule-player-name" data-rr-player-id="${userId}" data-rr-player-name="${name}">${name}</span>
         </div>
         <span class="tourney-schedule-player-ppr">${formattedPPR}</span>
       </div>
@@ -226,6 +253,7 @@ export class RoundRobinScheduleView {
 
   public updateMatches(matches: RoundRobinMatch[], options: RoundRobinScheduleOptions = {}) {
     if (!this.root) return;
+    this.playerProfileHandler = options.onPlayerProfile;
     const resolver = options.resolveName ?? ((id) => id ?? 'Unknown');
 
     // Save current scroll position before updating
@@ -327,12 +355,30 @@ export class RoundRobinScheduleView {
     });
   }
 
+  private onPlayerProfileClick = (ev: Event) => {
+    const target = ev.target as HTMLElement | null;
+    if (!target) return;
+    const el = target.closest<HTMLElement>('[data-rr-player-id]');
+    if (!el) return;
+    const userId = el.dataset.rrPlayerId;
+    const userName = el.dataset.rrPlayerName || userId || '';
+    if (!userId || userId === BYE_USER_ID) return;
+    if (!this.playerProfileHandler) return;
+    ev.stopPropagation();
+    ev.preventDefault();
+    this.playerProfileHandler?.(userId, userName);
+  };
+
   public destroy() {
     this.cleanupCarousel();
+    if (this.root) {
+      this.root.removeEventListener('click', this.onPlayerProfileClick, true);
+    }
     if (this.root?.parentElement) {
       this.root.parentElement.removeChild(this.root);
     }
     this.root = undefined;
+    this.playerProfileHandler = undefined;
   }
 }
 
