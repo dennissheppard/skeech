@@ -54,7 +54,15 @@ export class BracketView {
     this.attachInteractions();
   }
 
-  public render(data: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, statuses?: Record<string, MatchLiveStatus | undefined>, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
+  public render(
+    data: BracketData,
+    currentRound: number,
+    currentUserId?: string,
+    resolveName?: NameResolver,
+    statuses?: Record<string, MatchLiveStatus | undefined>,
+    resolveAvatar?: (userId: string | null | undefined) => string | undefined,
+    resolveTournamentPPR?: (userId: string | null | undefined) => number | undefined
+  ) {
     if (!this.inner) return;
     const nameOf: NameResolver = resolveName || ((id) => (!id ? '—' : id));
     const inlineAvatarResolver = resolveAvatar ?? ((window as any).__T_AV_RES as ((id?: string | null) => string | undefined) | undefined);
@@ -151,7 +159,10 @@ export class BracketView {
           }
           
           const span = document.createElement('span');
-          span.textContent = aName;
+          const pprA = resolveTournamentPPR?.(m.a?.user_id);
+          span.innerHTML = (pprA !== undefined && !Number.isNaN(pprA))
+            ? `${aName} <span class="tourney-match-ppr">PPR ${pprA.toFixed(2)}</span>`
+            : aName;
           rowA.appendChild(span);
         }
         const rowB = document.createElement('div');
@@ -166,7 +177,10 @@ export class BracketView {
           }
           
           const span = document.createElement('span');
-          span.textContent = bName;
+          const pprB = resolveTournamentPPR?.(m.b?.user_id);
+          span.innerHTML = (pprB !== undefined && !Number.isNaN(pprB))
+            ? `${bName} <span class="tourney-match-ppr">PPR ${pprB.toFixed(2)}</span>`
+            : bName;
           rowB.appendChild(span);
         }
 
@@ -344,17 +358,67 @@ export class BracketView {
               // In-progress match
               const aCurrent = st2.currentPlayerSide === 'A';
               const bCurrent = st2.currentPlayerSide === 'B';
-              const balls = '●'.repeat(Math.max(0, Math.min(4, st2.ballsLeft || 0)));
-              const phaseLabel = st2.phase === 'retribution' ? 'Retribution' : (st2.phase === 'sudden_death' ? `Sudden Death R${st2.suddenDeathRound || 1}` : `R: ${st2.round}`);
+              const ballsLeftRaw = st2.ballsLeft ?? 0;
+              const ballsLeft = Math.max(0, Math.min(ballsLeftRaw, 12));
+              const ballDisplay = Array(ballsLeft).fill('⚪').join(' ');
+              const phaseLabel = st2.phase === 'retribution'
+                ? 'Retribution'
+                : (st2.phase === 'sudden_death'
+                  ? `Sudden Death R${st2.suddenDeathRound || 1}`
+                  : (st2.round ? `Round ${st2.round}` : 'Live'));
 
-              const line = (label: string, score: number, isCurrent: boolean) => {
-                const star = isCurrent ? ' *' : '';
-                return `${label.padEnd(14, ' ')} ${String(score).padStart(2, ' ')}${star}`;
+              const buildLiveRow = (name: string, userId?: string | null, score?: number, isCurrent?: boolean) => {
+                const row = document.createElement('div');
+                row.className = 'tourney-schedule-live-player-row';
+                if (isCurrent) row.classList.add('current-turn');
+
+                const info = document.createElement('div');
+                info.className = 'tourney-schedule-live-player-info';
+
+                const img = document.createElement('img');
+                img.className = 'tourney-schedule-live-avatar';
+                img.src = avatarSrcFor(userId, name);
+                img.alt = `${name}'s avatar`;
+                info.appendChild(img);
+
+                const details = document.createElement('div');
+                details.className = 'tourney-schedule-live-details';
+                const nameEl = document.createElement('span');
+                nameEl.className = 'tourney-schedule-live-name';
+                nameEl.textContent = name;
+                const ppr = resolveTournamentPPR?.(userId);
+                const pprEl = document.createElement('span');
+                pprEl.className = 'tourney-schedule-player-ppr';
+                pprEl.textContent = `PPR ${ppr !== undefined && !Number.isNaN(ppr) ? ppr.toFixed(2) : '--'}`;
+                details.appendChild(nameEl);
+                details.appendChild(pprEl);
+                info.appendChild(details);
+
+                const scoreEl = document.createElement('span');
+                scoreEl.className = 'tourney-schedule-live-score';
+                scoreEl.textContent = String(score ?? 0);
+
+                row.appendChild(info);
+                row.appendChild(scoreEl);
+                return row;
               };
 
-              const body = `${line(aName, st2.aScore, aCurrent)}\n${line(bName, st2.bScore, bCurrent)}\n${phaseLabel}  skrollrs: ${balls}`;
-              statusEl.textContent = body;
-              statusEl.style.whiteSpace = 'pre';
+              const liveBlock = document.createElement('div');
+              liveBlock.className = 'tourney-schedule-live-block';
+              liveBlock.appendChild(buildLiveRow(aName, m.a?.user_id, st2.aScore, aCurrent));
+              const indicator = document.createElement('div');
+              indicator.className = 'tourney-schedule-round-indicator';
+              indicator.textContent = phaseLabel || 'Live';
+              liveBlock.appendChild(indicator);
+              liveBlock.appendChild(buildLiveRow(bName, m.b?.user_id, st2.bScore, bCurrent));
+
+              statusEl.appendChild(liveBlock);
+              const meta = document.createElement('div');
+              meta.className = 'tourney-schedule-live-meta-line';
+              const label = ballsLeftRaw >= 0 ? `Balls left ${ballsLeftRaw}` : 'Balls left --';
+              const displayIcons = ballDisplay || '—';
+              meta.innerHTML = `<span class="tourney-schedule-ball-display">${label} ${displayIcons}</span>`;
+              statusEl.appendChild(meta);
             }
             box.appendChild(statusEl);
             // When showing a status block, do not duplicate name rows

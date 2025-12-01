@@ -14,7 +14,7 @@ export const TIMING = {
   // No explicit polling needed - see LobbyManager presence sync handler
 
   // Tournament lobby polling interval
-  TOURNAMENT_POLL_INTERVAL: 30 * 1000, // 30 seconds
+  TOURNAMENT_POLL_INTERVAL: 300 * 1000, // 30 seconds
 
   // Add other timing constants here as needed
 } as const;

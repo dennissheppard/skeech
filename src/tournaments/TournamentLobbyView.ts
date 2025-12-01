@@ -174,7 +174,7 @@ export class TournamentLobbyView {
     }
   }
 
-  public showBracket(bracket: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, focus?: { round: number; matchIndex?: number }, statuses?: Record<string, MatchLiveStatus | undefined>, isCompleted?: boolean, resolveAvatar?: (userId: string | null | undefined) => string | undefined) {
+  public showBracket(bracket: BracketData, currentRound: number, currentUserId?: string, resolveName?: NameResolver, focus?: { round: number; matchIndex?: number }, statuses?: Record<string, MatchLiveStatus | undefined>, isCompleted?: boolean, resolveAvatar?: (userId: string | null | undefined) => string | undefined, resolveTournamentPPR?: (userId: string | null | undefined) => number | undefined) {
     if (!this.bracketHost) return;
     this.ensureScheduleHidden();
     this.ensureStandingsHidden();
@@ -210,7 +210,7 @@ export class TournamentLobbyView {
     this.bracketView = view;
     view.mount(this.bracketHost);
     if (this.handlers.onMatchClick) view.setOnMatchClick(this.handlers.onMatchClick);
-    view.render(bracket, currentRound, currentUserId, resolveName, statuses, resolveAvatar);
+    view.render(bracket, currentRound, currentUserId, resolveName, statuses, resolveAvatar, resolveTournamentPPR);
     if (focus?.round && focus.matchIndex) {
       (view as any).focusMatch?.(focus.round, focus.matchIndex);
     } else {
@@ -298,29 +298,43 @@ export class TournamentLobbyView {
     this.rightToggle?.classList.add('selected');
     this.leftToggle?.classList.remove('selected');
 
-    const list = document.createElement('div');
-    list.style.display = 'flex';
-    list.style.flexDirection = 'column';
-    list.style.gap = '6px';
-    const header = document.createElement('div');
-    header.style.display = 'flex';
-    header.style.justifyContent = 'space-between';
-    header.style.fontWeight = '700';
-    header.innerHTML = `<div>Player</div><div>PPR</div>`;
-    list.appendChild(header);
     rows.sort((a,b)=> b.ppr - a.ppr);
-    for (const r of rows) {
-      const row = document.createElement('div');
-      row.style.display = 'flex';
-      row.style.justifyContent = 'space-between';
-      row.style.fontFamily = 'monospace';
-      const nameHtml = r.isMe ? `<strong style="color:#ffd700">* ${r.userName}</strong>` : r.userName;
-      const pprHtml = r.isMe ? `<strong style="color:#ffd700">${r.ppr.toFixed(2)}</strong>` : r.ppr.toFixed(2);
-      row.innerHTML = `<div>${nameHtml}</div><div>${pprHtml}</div>`;
-      list.appendChild(row);
-    }
+    const container = document.createElement('div');
+    container.className = 'tourney-standings-container';
+    const headerWrap = document.createElement('div');
+    headerWrap.className = 'tourney-standings-header';
+    const title = document.createElement('div');
+    title.className = 'tourney-standings-title';
+    title.textContent = 'Leaderboard';
+    const subtitle = document.createElement('div');
+    subtitle.className = 'tourney-standings-subtitle';
+    subtitle.textContent = 'Points Per Roll (PPR)';
+    headerWrap.appendChild(title);
+    headerWrap.appendChild(subtitle);
+
+    const table = document.createElement('table');
+    table.className = 'tourney-standings-table';
+    table.innerHTML = `
+      <thead>
+        <tr>
+          <th>Player</th>
+          <th>PPR</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${rows.map(r => `
+          <tr class="tourney-standings-row ${r.isMe ? 'current-user' : ''}">
+            <td class="name-col">${r.isMe ? `<strong>${r.userName}</strong>` : r.userName}</td>
+            <td class="record-col">${r.ppr.toFixed(2)}</td>
+          </tr>
+        `).join('')}
+      </tbody>
+    `;
+
+    container.appendChild(headerWrap);
+    container.appendChild(table);
     this.leaderboardHost.innerHTML = '';
-    this.leaderboardHost.appendChild(list);
+    this.leaderboardHost.appendChild(container);
   }
 
   private ensureScheduleHidden() {

@@ -1136,10 +1136,13 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 }
 
 .tourney-match-player-name {
+  display: flex;
+  align-items: center;
   flex: 1;
   padding-right: 12px;
   color: #2c3e50;
   font-size: clamp(20px, 5vw, 26px);
+  min-width: 0; /* Allow flex item to shrink below content size */
 }
 
 .tourney-match-player-score {
@@ -1149,6 +1152,8 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   padding-right: 8px;
   color: #2c3e50;
   font-size: clamp(22px, 5vw, 28px);
+  flex-shrink: 0; /* Prevent score from shrinking */
+  margin-left: auto; /* Push to the right edge */
 }
 
 /* Winner highlighting */
@@ -1845,31 +1850,32 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   gap: 8px;
 }
 
-.tourney-schedule-live-block {  
+.tourney-schedule-live-block {
   padding: 5px;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr; /* Single column for full width */
   grid-auto-rows: auto;
-  gap: 12px 4px;
+  gap: 8px;
   align-items: center;
   border-radius: 6px;
+  width: 100%;
 }
 .tourney-schedule-live-player-row {
-  grid-column: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
+  width: 100%;
 }
 .tourney-schedule-live-player-info {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex: 1;
 }
 .tourney-schedule-live-meta-line {
-  grid-column: 1;
   margin-top: 6px;
   display: flex;
   gap: 12px;
@@ -1918,14 +1924,14 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   color: #2c3e50;
   flex-shrink: 0;
   font-size: clamp(22px, 5vw, 26px);
+  margin-left: auto; /* Push to far right */
+  padding-left: 16px; /* More breathing room from names */
 }
 .tourney-schedule-round-indicator {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
-  justify-self: center;
+  width: 100%;
   font-size: 12px;
   color: #7f8c8d;
+  text-align: center;
   text-transform: uppercase;
   background: rgba(255, 255, 255, 0.8);
   padding: 4px 8px;
@@ -1971,6 +1977,11 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
 .tourney-schedule-player-ppr {
   font-size: clamp(12.5px, 2.5vw, 15px);
   color: #9ea7b3;
+}
+.tourney-match-ppr {
+  font-size: 13px;
+  color: #9ea7b3;
+  margin-left: 6px;
 }
 
 .tourney-schedule-vs {

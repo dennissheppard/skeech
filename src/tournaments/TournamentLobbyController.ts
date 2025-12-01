@@ -35,6 +35,7 @@ export class TournamentLobbyController {
   // Tournament players cache to avoid duplicate listTournamentPlayers calls
   private tournamentPlayersCache: Array<{ user_id: string; seed: number | null; stats?: any }> | null = null;
   private tournamentPlayersCacheTs: number = 0;
+  private lobbyMode: 'registration' | 'bracket' | 'leaderboard' | 'schedule' | 'standings' = 'registration';
 
   constructor(private deps: {
     getTournamentById: (id: string) => Promise<any>;
@@ -164,7 +165,9 @@ export class TournamentLobbyController {
           try { await this.maybeShowAwardsShow(); } catch (e) { console.warn('Awards show display failed', e); }
         } else {
           (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
-          this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted, avatarResolver);
+          await this.prefetchBracketPPRs(displayBracket);
+          this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, myFocus || undefined, statuses, isCompleted, avatarResolver, this.resolveTournamentPPRSync);
+          this.lobbyMode = 'bracket';
         }
       }
     } else {
@@ -625,7 +628,8 @@ export class TournamentLobbyController {
     const displayBracket = this.applyFinalsToBracket(this.bracketData!, statuses);
     const isCompleted = this.status === 'completed';
     console.log('[Tournament Refresh] Calling view.showBracket with statuses:', statuses);
-    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver);
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver, this.resolveTournamentPPRSync);
+    this.lobbyMode = 'bracket';
   }
 
   private async refreshBracketDataOnly() {
@@ -672,11 +676,14 @@ export class TournamentLobbyController {
     const currentRound = this.estimateCurrentRound(bracket);
     const statuses = await this.buildLiveStatuses(bracket);
     const displayBracket = this.applyFinalsToBracket(bracket, statuses);
+    await this.prefetchBracketPPRs(displayBracket);
     const isCompleted = (t2?.status === 'completed') || (t?.status === 'completed');
-    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver);
+    this.view.showBracket(displayBracket, currentRound, this.currentUserId, resolver, this.findMyMatchFocus(bracket, this.currentUserId) || undefined, statuses, isCompleted, avatarResolver, this.resolveTournamentPPRSync);
+    this.lobbyMode = 'bracket';
   }
 
   private async showLeaderboard() {
+    this.lobbyMode = 'leaderboard';
     // Show loading state immediately while we fetch leaderboard rows
     this.view.showLeaderboardLoading();
     const t = await this.deps.getTournamentById(this.tournamentId);
@@ -780,6 +787,7 @@ export class TournamentLobbyController {
         } catch {}
         const dist = this.distributeAwards(awards, players as any[], nameMap, podium.first?.name);
         this.view.showLeaderboardWithPodium(podium, rows, dist, nameMap.get(this.currentUserId) || undefined, false);
+        this.lobbyMode = 'leaderboard';
         (this.view as any).setToggleLabels?.('Bracket', 'Leaderboard');
         return;
       } catch {}
@@ -872,6 +880,7 @@ export class TournamentLobbyController {
           console.warn('[Awards] Failed to persist award winners', err);
         }
         this.view.showLeaderboardWithPodium(podium, rows, dist, nameMap.get(this.currentUserId) || undefined, true);
+        this.lobbyMode = 'leaderboard';
         (this.view as any).setToggleLabels?.("Bracket", "Results");
         return;
       }
@@ -1057,6 +1066,7 @@ export class TournamentLobbyController {
       avatarResolver = await this.buildAvatarResolver(bracket);
       try { (window as any).__T_AV_RES = avatarResolver; } catch {}
     } catch {}
+    await this.prefetchBracketPPRs(bracket);
     this.view.showBracket(
       bracket,
       currentRound,
@@ -1065,8 +1075,10 @@ export class TournamentLobbyController {
       this.findMyMatchFocus(bracket, this.currentUserId) || undefined,
       undefined,
       undefined,
-      avatarResolver
+      avatarResolver,
+      this.resolveTournamentPPRSync
     );
+    this.lobbyMode = 'bracket';
   }
 
   private estimateCurrentRound(data: BracketData): number {
@@ -1151,6 +1163,20 @@ export class TournamentLobbyController {
     } catch {
       return undefined;
     }
+  }
+
+  private resolveTournamentPPRSync = (userId?: string | null) => {
+    if (!userId) return undefined;
+    return this.pprCache.get(userId);
+  };
+
+  private async prefetchBracketPPRs(bracket: BracketData) {
+    const ids = new Set<string>();
+    bracket.rounds.forEach(r => r.matches.forEach(m => {
+      if (m.a?.user_id) ids.add(m.a.user_id);
+      if (m.b?.user_id) ids.add(m.b.user_id);
+    }));
+    await Promise.all(Array.from(ids).map(id => this.getCachedPPR(id)));
   }
 
   private async resolvePlayerName(userId?: string | null): Promise<string> {
@@ -1669,6 +1695,7 @@ export class TournamentLobbyController {
           const myFocus = this.findMyMatchFocus(bracket, this.currentUserId);
           const statuses = await this.buildLiveStatuses(bracket);
           const displayBracket = this.applyFinalsToBracket(bracket, statuses);
+          await this.prefetchBracketPPRs(displayBracket);
           this.view.showBracket(
             displayBracket,
             currentRound,
@@ -1677,8 +1704,10 @@ export class TournamentLobbyController {
             myFocus || undefined,
             statuses,
             undefined,
-            avatarResolver
+            avatarResolver,
+            this.resolveTournamentPPRSync
           );
+          this.lobbyMode = 'bracket';
         }
         return; // Bracket view shown, continue polling for live updates
       }
@@ -1711,19 +1740,15 @@ export class TournamentLobbyController {
           }
           return;
         }
-        if (tourneyLobby && tourneyLobby.style.display !== 'none') {
-          // Check if we're on the leaderboard view - don't switch away from it
-          const leaderboardVisible = document.querySelector('.leaderboard-container');
-          if (leaderboardVisible && leaderboardVisible.parentElement?.style.display !== 'none') {
-            // Update bracket data in background without changing view
-            console.log('[Tournament Poll] Updating data in background (leaderboard visible)...');
-            await this.refreshBracketDataOnly();
-          } else {
-            // We're on bracket view, safe to refresh and re-render
-            console.log('[Tournament Poll] Refreshing bracket with live data...');
-            await this.refresh();
+          if (tourneyLobby && tourneyLobby.style.display !== 'none') {
+            if (this.lobbyMode === 'leaderboard') {
+              console.log('[Tournament Poll] Leaderboard active, refreshing bracket data in background...');
+              await this.refreshBracketDataOnly();
+            } else {
+              console.log('[Tournament Poll] Refreshing bracket with live data...');
+              await this.refresh();
+            }
           }
-        }
         return;
       }
 
