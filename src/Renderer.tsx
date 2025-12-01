@@ -864,6 +864,13 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
     let p2Rolls = this.lastP2?.current_game_rolls || [];
     let status: string | undefined;
 
+    console.log('[Boxscore] Initial roll data from player objects:', {
+      p1Rolls: [...p1Rolls],
+      p2Rolls: [...p2Rolls],
+      currentMatchId: this.currentMatchId,
+      isObserver: this.isObserver
+    });
+
     // Fetch freshest roll history if we know the match ID
     if (this.currentMatchId && this.handlers.getGameById) {
       try {
@@ -872,6 +879,14 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
           p1Rolls = Array.isArray(row.p1_roll_history) ? row.p1_roll_history : p1Rolls;
           p2Rolls = Array.isArray(row.p2_roll_history) ? row.p2_roll_history : p2Rolls;
           status = row.status;
+          console.log('[Boxscore] Refreshed roll data from DB:', {
+            matchId: this.currentMatchId,
+            p1Rolls: [...p1Rolls],
+            p2Rolls: [...p2Rolls],
+            status,
+            time_stamp: row.time_stamp,
+            tournament_id: row.tournament_id
+          });
         }
       } catch (e) {
         console.warn('[Boxscore] Failed to refresh roll history for match', this.currentMatchId, e);

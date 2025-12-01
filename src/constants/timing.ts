@@ -14,7 +14,11 @@ export const TIMING = {
   // No explicit polling needed - see LobbyManager presence sync handler
 
   // Tournament lobby polling interval
-  TOURNAMENT_POLL_INTERVAL: 300 * 1000, // 30 seconds
+  TOURNAMENT_POLL_INTERVAL: 15 * 1000, // 30 seconds
+
+  // Idle detection - show warning 30 seconds before pausing
+  IDLE_WARNING_MS: 4.5 * 60 * 1000, // 4.5 minutes
+  IDLE_WARNING_DURATION_MS: 30 * 1000, // 30 seconds to respond
 
   // Add other timing constants here as needed
 } as const;

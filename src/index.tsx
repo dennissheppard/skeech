@@ -24,6 +24,7 @@ import { LobbyController } from './LobbyController';
 import { messageManager, GameState } from './messageManager';
 import { AIPlayer } from './AIPlayer';
 import { initSupabaseInterceptor, setNetworkPaused } from './SupabaseInterceptor';
+import { TIMING } from './constants/timing';
 sw.register();
 
 export {};
@@ -94,8 +95,9 @@ class Skeech {
   currentUser!: IUser;
   lastSeenTime: number = 0;
   private idleTimer: number | null = null;
+  private idleWarningTimer: number | null = null;
   private idlePaused = false;
-  private readonly idleTimeoutMs = 5 * 60 * 1000; // 5 minutes
+  private idleWarningShown = false;
  
   // ---------------------------
   // Game state
@@ -315,14 +317,54 @@ class Skeech {
 
   private resetIdleTimer() {
     if (this.idlePaused) return;
+
+    // Clear any existing timers
     if (this.idleTimer !== null) {
       window.clearTimeout(this.idleTimer);
     }
-    this.idleTimer = window.setTimeout(() => this.handleIdleTimeout(), this.idleTimeoutMs);
+    if (this.idleWarningTimer !== null) {
+      window.clearTimeout(this.idleWarningTimer);
+      this.idleWarningTimer = null;
+    }
+
+    // Reset warning state
+    this.idleWarningShown = false;
+
+    // Set timer to show warning at 4.5 minutes
+    // Note: handleIdleWarning will check if warning should be shown (skips if not logged in or observing)
+    this.idleTimer = window.setTimeout(() => this.handleIdleWarning(), TIMING.IDLE_WARNING_MS);
+  }
+
+  private handleIdleWarning() {
+    if (this.idlePaused) return;
+    // Don't warn if user isn't logged in or is observing a game
+    if (!this.currentUser || this.isObserver) return;
+    if (this.idleWarningShown) return;
+
+    this.idleWarningShown = true;
+    console.warn('[idle] Showing inactivity warning (30 seconds until pause)');
+
+    try {
+      this.renderer.showModal({
+        title: 'Inactivity Warning',
+        body: 'Will pause for inactivity in 30 seconds. We will stop network calls after 5 minutes idle. Tap to remain active.',
+        buttonIcon: '👍',
+        onClose: () => {
+          // User dismissed warning - reset idle timer
+          this.resetIdleTimer();
+        }
+      });
+    } catch {}
+
+    // Set 30-second timer to actually pause if not dismissed
+    this.idleWarningTimer = window.setTimeout(() => this.handleIdleTimeout(), TIMING.IDLE_WARNING_DURATION_MS);
   }
 
   private handleIdleTimeout() {
     if (this.idlePaused) return;
+    // Don't pause if user isn't logged in or is observing a game
+    if (!this.currentUser || this.isObserver) return;
+
     this.idlePaused = true;
     console.warn('[idle] Pausing network after inactivity');
     setNetworkPaused(true);
@@ -334,6 +376,7 @@ class Skeech {
       console.warn('[idle] Failed to detach realtime channels', err);
     }
     try {
+      // Update the modal to show paused state
       this.renderer.showModal({
         title: 'Paused for inactivity',
         body: 'We stopped network calls after 5 minutes idle. Tap to reload and resume.',
@@ -3587,7 +3630,6 @@ class Skeech {
     this.isMultiplayer = true;
     this.players = 2;
     this.observerMatchId = matchId;
-    this.renderer.setCurrentMatchId(matchId);
     this.isMyTurn = false; // Observers are always passive
 
     // Store tournament context if provided
@@ -3629,6 +3671,9 @@ class Skeech {
     // Reset game state
     await this.resetGame();
 
+    // Set matchId AFTER reset (reset clears it to null)
+    this.renderer.setCurrentMatchId(matchId);
+
     // Set player info
     this.player1 = player1;
     this.player2 = player2;
@@ -3636,6 +3681,15 @@ class Skeech {
     // Fetch current game state from database
     try {
       const game = await this.repo.getUnfinishedGameById(matchId);
+      console.log('[Observer Mode] Fetched game record:', {
+        matchId,
+        hasGame: !!game,
+        status: game?.status,
+        p1_roll_history_length: game?.p1_roll_history?.length,
+        p2_roll_history_length: game?.p2_roll_history?.length,
+        time_stamp: game?.time_stamp,
+        tournament_id: game?.tournament_id
+      });
       if (game?.game_state_json) {
         const state = game.game_state_json as GameStateSync;
         console.log('[Observer Mode] Loaded game state from database:', state);
@@ -3665,7 +3719,22 @@ class Skeech {
         if (state.player2PPR !== undefined && this.player2) {
           this.player2.avgPPR = state.player2PPR;
         }
-        
+
+        // Initialize roll histories from database (fixes observer scoring summary)
+        if (this.player1) {
+          this.player1.current_game_rolls = Array.isArray(game.p1_roll_history)
+            ? [...game.p1_roll_history]
+            : [];
+          console.log('[Observer Mode] Loaded P1 roll history:', this.player1.current_game_rolls);
+        }
+        if (this.player2) {
+          this.player2.current_game_rolls = Array.isArray(game.p2_roll_history)
+            ? [...game.p2_roll_history]
+            : [];
+          console.log('[Observer Mode] Loaded P2 roll history:', this.player2.current_game_rolls);
+        }
+        console.log('[Observer Mode] matchId:', matchId);
+
       } else {
         console.warn('[Observer Mode] No game state found in database, using defaults');
       }
@@ -5283,10 +5352,10 @@ class Skeech {
       player.current_game_rolls = [];
     }
 
-    // PROTECTION: For passive players, check if we're receiving a state sync for a roll we already have
+    // PROTECTION: For passive players and observers, check if we're receiving a state sync for a roll we already have
     // Track expected roll count based on game state (ballsPerTurn=4, so each turn should have 1-4 rolls)
     // The issue is that state syncs can arrive multiple times with the same lastRollPts
-    if (!this.isMyTurn && !this.isObserver) {
+    if (!this.isMyTurn) {
       // Calculate expected rolls for current turn
       const expectedRollsThisTurn = this.ballsPerTurn - this.ballsLeft;
       const currentPlayerRolls = player.current_game_rolls.length;
