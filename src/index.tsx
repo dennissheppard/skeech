@@ -133,6 +133,7 @@ class Skeech {
   player2: IUser | null = null;
   opponent: IUser | null = null;
   aiPlayer: AIPlayer | null = null;  // AI opponent for solo games
+  private aiGameId: string | null = null;  // Game ID for AI challenge games
   // Prevent presence-driven lobby flashes during tournament navigation
   private suppressLobbyAutoShow: boolean = false;
 
@@ -2496,34 +2497,45 @@ class Skeech {
   }
 
   private async saveGameStateToDb() {
-    if (!this.isMultiplayer || !this.matchControls?.matchId) {
+    // Handle both multiplayer and AI challenge games
+    const gameId = this.isMultiplayer ? this.matchControls?.matchId : this.aiGameId;
+
+    if (!gameId) {
       return;
     }
 
-    // Both players save the game state after nextBall() completes
-    // At this point, ballsLeft has been decremented and turn transitions have occurred,
-    // so both players have the authoritative state
+    // For multiplayer: both players save state
+    // For AI: only human player saves state
     const gameState = this.getCurrentGameState();
 
     // OPTIMIZATION: Combine game_state_json + roll_history into single PATCH
     // Reduces DB calls from 2 per roll to 1 per roll
-    // Each player ONLY saves their OWN roll history, never the opponent's
-    // This prevents overwriting each other's data during turn transitions
+    // Each player ONLY saves their OWN roll history, never the opponent's (multiplayer)
+    // For AI games: save both histories since we're the only client
     const amIPlayer1 = this.currentUser.id === this.player1?.id;
     const payload: Partial<IGame> = {
       game_state_json: gameState,
-      // Always save MY roll history, never the opponent's
-      ...(amIPlayer1
+      // Multiplayer: save only my roll history
+      // AI game: save both histories
+      ...(this.aiPlayer
+        ? {
+            p1_roll_history: this.player1?.current_game_rolls || [],
+            p2_roll_history: this.player2?.current_game_rolls || []
+          }
+        : amIPlayer1
         ? { p1_roll_history: this.player1?.current_game_rolls || [] }
         : { p2_roll_history: this.player2?.current_game_rolls || [] })
     };
 
     try {
-      await this.repo.updateGame(this.matchControls.matchId, payload);
+      await this.repo.updateGame(gameId, payload);
       this.offlineWarningShown = false;
     } catch (error) {
       console.warn('[saveGameStateToDb] Failed to persist game state:', error);
-      this.showOfflineConnectionMessage('Connection lost; your game progress will sync once you reconnect.');
+      // Only show offline message for multiplayer (not AI games)
+      if (this.isMultiplayer) {
+        this.showOfflineConnectionMessage('Connection lost; your game progress will sync once you reconnect.');
+      }
     }
   }
 
@@ -2791,6 +2803,59 @@ class Skeech {
     console.log('[finishGameSave] Tournament context:', this.currentTournamentContext);
     console.log('[finishGameSave] Scores:', this.scores);
     console.log('[finishGameSave] Phase:', this.phase);
+    console.log('[finishGameSave] Is AI game:', !!this.aiPlayer);
+
+    // Handle AI challenge games
+    if (this.aiPlayer) {
+      console.log('[finishGameSave] Finalizing AI challenge game record');
+
+      if (!this.aiGameId) {
+        console.error('[finishGameSave] No aiGameId found for AI game');
+        return;
+      }
+
+      const p1Rolls = this.player1?.current_game_rolls || [];
+      const p2Rolls = this.player2?.current_game_rolls || [];
+
+      // Determine winner: use sudden death scores if applicable, otherwise regular scores
+      let finalScore1 = this.scores[0];
+      let finalScore2 = this.scores[1];
+      if (this.suddenDeathScores[0] > 0 || this.suddenDeathScores[1] > 0) {
+        finalScore1 = this.suddenDeathScores[0];
+        finalScore2 = this.suddenDeathScores[1];
+        console.log('[finishGameSave] AI game went to sudden death:', finalScore1, 'vs', finalScore2);
+      }
+
+      // Winner ID: only set if human wins (AI doesn't have a valid user ID)
+      const humanWon = finalScore1 > finalScore2;
+      const totalRolls = p1Rolls.length + p2Rolls.length;
+
+      const finalState: Partial<IGame> = {
+        p1Score: this.scores[0],
+        p2Score: this.scores[1],
+        rounds: this.round,
+        rolls: totalRolls,
+        points: this.scores[0] + this.scores[1],
+        skeeches: this.skeechesThisGame,
+        status: 'completed',
+        // Only set winnerId if human won
+        ...(humanWon && this.player1?.id ? { winnerId: this.player1.id } : {}),
+        game_state_json: this.getCurrentGameState(),
+        p1_roll_history: p1Rolls,
+        p2_roll_history: p2Rolls
+      };
+
+      console.log('[finishGameSave] Updating AI game to completed:', this.aiGameId);
+
+      try {
+        await this.repo.updateGame(this.aiGameId, finalState);
+        console.log('[finishGameSave] AI challenge game finalized successfully');
+      } catch (error) {
+        console.error('[finishGameSave] Failed to finalize AI challenge game:', error);
+      }
+
+      return;
+    }
 
     if (this.isMultiplayer) {
       // For multiplayer, update the existing game record to be 'completed'
@@ -3258,15 +3323,25 @@ class Skeech {
   
   // Pointer input
   onDownFromRenderer(p:{x:number;y:number}, t:number) {
-    if (this.ball.rolling || this.phase === 'over' || this.physics.sink.active) return;    
+    if (this.ball.rolling || this.phase === 'over' || this.physics.sink.active) return;
     // Convert screen touch to world coordinates
     const { play:playPx } = this.board.rects(this.renderer.canvas, this.renderer.dpr);
     const { play:playW } = this.world.worldRects();
     const startW = this.world.screenToWorld(p, playPx, playW);
-    
-    this.ball.pos = startW;    
+
+    // Restrict ball launch to ±Y buffer from starting position
+    const launchMarginW = Math.max(this.ball.r * 1.25, 0.03 * playW.h);
+    const expectedLaunchY = playW.y + playW.h - launchMarginW;
+    const yDiff = Math.abs(startW.y - expectedLaunchY);
+
+    if (yDiff > TIMING.LAUNCH_Y_BUFFER) {
+      // Touch is outside allowed Y range - reject launch
+      return;
+    }
+
+    this.ball.pos = startW;
     this.isAiming = true;
-    this.gesture = { points: [p], start: p, tStart: t };    
+    this.gesture = { points: [p], start: p, tStart: t };
   }
 
   onMoveFromRenderer(p:{x:number;y:number}, _t:number) { 
@@ -3393,10 +3468,36 @@ class Skeech {
 
     // Guest (player1 = human) goes first
     this.currentPlayer = 0;
-    this.isMyTurn = true;  // Human starts first (guest when currentPlayer === 0)    
+    this.isMyTurn = true;  // Human starts first (guest when currentPlayer === 0)
+
+    // Create initial AI game record
+    this.aiGameId = v4();
+    const initialAIGame: IGame = {
+      id: this.aiGameId,
+      isSoloGame: true,
+      p1UserId: this.player1.id,
+      p2UserId: null, // AI player is not a real user, so use null
+      p1Score: 0,
+      p2Score: 0,
+      rounds: 1,
+      rolls: 0,
+      points: 0,
+      skeeches: 0,
+      timeStamp: Date.now(),
+      status: 'active',
+      game_state_json: this.getCurrentGameState(),
+    };
+
+    try {
+      await this.repo.addGame(initialAIGame as any);
+      console.log('[startAIChallenge] AI game record created:', this.aiGameId);
+    } catch (error) {
+      console.error('[startAIChallenge] Failed to create AI game record:', error);
+    }
+
     await this.renderer.loadGamePreferences(this.currentUser.id);
     this.renderer.updateHUD(this.currentPlayer, this.getDisplayScores(), this.turnHits, this.isSkeechPossible, this.skeechSuccess, this.wildcardHit, this.player1 || undefined, this.player2 || undefined, this.players, this.phase, this.bustHistory);
-    (window as any).game = this;    
+    (window as any).game = this;
     this.renderer.startPinballLightShow();
     if (tutorial) {
       this.renderer.showTutorialIntroOnBoard(3000, () => this.tutorialManager.onIntroComplete());
@@ -3607,17 +3708,25 @@ class Skeech {
 
       await this.lobbyManager.sendRestartRequest(this.matchControls.matchId, { userId: opponent.id, userName: opponent.userName });
     } else {
+      // Handle AI games and solo practice
       if (this.aiPlayer) {
         this.aiPlayer.cancelTurn();
-      }
-      await this.resetGame();
 
-      // For AI games, reset PPR to 0 so it's game-scoped only
-      if (this.aiPlayer) {
-        if (this.player1) this.player1.avgPPR = 0;
-        if (this.player2) this.player2.avgPPR = 0;
-        // Update UI to reflect the reset PPR values
-        this.renderer.updatePlayerCards(this.player1, this.player2);
+        // If game is over, start fresh AI challenge (creates new game record)
+        // Otherwise, just reset current game (mid-game restart)
+        if (this.renderer.isGameOver) {
+          await this.startAIChallenge(false);
+        } else {
+          await this.resetGame();
+          // For mid-game AI restart, reset PPR to 0 so it's game-scoped only
+          if (this.player1) this.player1.avgPPR = 0;
+          if (this.player2) this.player2.avgPPR = 0;
+          // Update UI to reflect the reset PPR values
+          this.renderer.updatePlayerCards(this.player1, this.player2);
+        }
+      } else {
+        // Solo practice mode (no AI)
+        await this.resetGame();
       }
     }
   }

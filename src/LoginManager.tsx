@@ -41,7 +41,7 @@ export class LoginManager {
                     <button type="submit">Skroll!</button>
                 </form>
             </div>
-            <div class="login-footer">made with ❤️ in the chicago burbs</div>
+            <div class="login-footer">made with ❤️ & 🥲 in the chicago burbs</div>
             `;
 
             document.body.appendChild(this.loginDlg);

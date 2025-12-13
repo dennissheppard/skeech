@@ -20,6 +20,10 @@ export const TIMING = {
   IDLE_WARNING_MS: 4.5 * 60 * 1000, // 4.5 minutes
   IDLE_WARNING_DURATION_MS: 30 * 1000, // 30 seconds to respond
 
+  // Ball launch Y-position restriction (world coordinates)
+  // Set to large value (e.g., 99999) to allow launching from anywhere for testing
+  LAUNCH_Y_BUFFER: 40, // ±10px from starting launch position
+
   // Add other timing constants here as needed
 } as const;
 

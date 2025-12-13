@@ -1024,8 +1024,14 @@ private updateBoardLighting(isSkeechPossible: boolean, turnHits: number[], wildc
       // After game: only Back to Lobby (already added). No Rematch/Restart in tournaments.
     } else {
       if (this.isGameOver) {
-        // After non-tournament game ends, show Rematch
-        menuItems.push({ label: "Rematch", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRematch?.(); } });
+        // After non-tournament game ends
+        if (this.isAIGame) {
+          // AI games: just restart immediately
+          menuItems.push({ label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } });
+        } else {
+          // Multiplayer games: request rematch
+          menuItems.push({ label: "Rematch", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRematch?.(); } });
+        }
       } else {
         // During non-tournament games, show Restart and Quit
         menuItems.push({ label: "Restart", handler: () => { this.hideMenu('game-menu-dropdown'); this.handlers.requestRestart?.(); } });
