@@ -12,7 +12,7 @@ This file provides guidance when working with code in this repository.
 
 ## Project Architecture
 
-This is a **React TypeScript tabletop ball game** with real-time multiplayer capabilities using Supabase for backend services.
+This is a **TypeScript tabletop ball game** with real-time multiplayer capabilities using Supabase for backend services.
 
 ### Core Game Components
 
