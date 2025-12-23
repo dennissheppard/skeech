@@ -487,36 +487,6 @@ export class BracketView {
     });
   }
 
-  public focusRound(roundIndex: number) {
-    const col = this.inner?.querySelector(`.tourney-bracket-col:nth-child(${roundIndex})`) as HTMLElement | null;
-    if (!col || !this.root || !this.inner) return;
-    const targetCenter = col.offsetLeft + (col.offsetWidth / 2);
-    const viewportCenter = this.root.clientWidth / 2;
-    let left = Math.max(0, targetCenter - viewportCenter);
-    const maxLeft = Math.max(0, this.inner.scrollWidth - this.root.clientWidth);
-    if (left > maxLeft) left = maxLeft;
-    this.root.scrollTo({ left, behavior: 'smooth' });
-  }
-
-  public focusMatch(round: number, matchIndex: number) {
-    const col = this.inner?.querySelector(`.tourney-bracket-col:nth-child(${round})`) as HTMLElement | null;
-    if (!col || !this.root || !this.inner) return;
-    const box = Array.from(col.querySelectorAll('.tourney-match')).find((el) => {
-      const mi = (el as HTMLElement).getAttribute('data-mi');
-      return mi === String(matchIndex);
-    }) as HTMLElement | undefined;
-    if (box) {
-      const targetCenter = box.offsetLeft + (box.offsetWidth / 2);
-      const viewportCenter = this.root.clientWidth / 2;
-      let left = Math.max(0, targetCenter - viewportCenter);
-      const maxLeft = Math.max(0, this.inner.scrollWidth - this.root.clientWidth);
-      if (left > maxLeft) left = maxLeft;
-      this.root.scrollTo({ left, behavior: 'smooth' });
-      // Vertical centering within column using scrollIntoView for Y only
-      box.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-    }
-  }
-
   public destroy() {
     if (this.root && this.root.parentElement) this.root.parentElement.removeChild(this.root);
   }

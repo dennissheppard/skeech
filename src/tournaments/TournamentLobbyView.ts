@@ -213,11 +213,6 @@ export class TournamentLobbyView {
     if (this.handlers.onMatchClick) view.setOnMatchClick(this.handlers.onMatchClick);
     if (this.handlers.onPlayerProfile) view.setOnPlayerProfile(this.handlers.onPlayerProfile);
     view.render(bracket, currentRound, currentUserId, resolveName, statuses, resolveAvatar, resolveTournamentPPR);
-    if (focus?.round && focus.matchIndex) {
-      (view as any).focusMatch?.(focus.round, focus.matchIndex);
-    } else {
-      view.focusRound(currentRound);
-    }
   }
 
   public showSchedule(matches: RoundRobinMatch[], options: RoundRobinScheduleOptions = {}) {
