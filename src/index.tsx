@@ -1737,6 +1737,10 @@ class Skeech {
       }
 
       // Refresh UI bits that display PPR
+      // Pass tournament-specific W-L records to renderer for round-robin tournaments
+      if (this.currentTournamentType === 'round_robin') {
+        this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+      }
       this.renderer.updatePlayerCards(this.player1, this.player2);
     } catch (e) {
       console.error('Failed to update persistent PPR after roll:', e);
@@ -5180,6 +5184,10 @@ class Skeech {
     }
 
     // Update player cards with new PPR values
+    // Pass tournament-specific W-L records to renderer for round-robin tournaments
+    if (this.currentTournamentType === 'round_robin') {
+      this.renderer.setTournamentPlayerRecords(this.tournamentPlayerRecords);
+    }
     this.renderer.updatePlayerCards(this.player1, this.player2);
 
     // Update UI immediately
