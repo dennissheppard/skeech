@@ -1818,6 +1818,28 @@ body.tutorial-blocking #skeech-root .topbar-menu-btn * {
   display: flex;
   flex-direction: column;
   gap: clamp(8px, 2vw, 10px);
+  max-height: 60vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(52, 73, 94, 0.3) transparent;
+}
+
+.tourney-schedule-round-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.tourney-schedule-round-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tourney-schedule-round-body::-webkit-scrollbar-thumb {
+  background: rgba(52, 73, 94, 0.3);
+  border-radius: 3px;
+}
+
+.tourney-schedule-round-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(52, 73, 94, 0.5);
 }
 
 .tourney-schedule-match {
